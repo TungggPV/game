@@ -69,7 +69,7 @@ export class Hero extends Actor {
   private readonly pal: Palette;
   private readonly hasWalk: boolean;
   // Procedural animation state: spring-driven squash/stretch, smoothed lean, bob and turn.
-  private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, bob: 0, dust: 0, wasGround: true, lastKey: "" };
+  private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, lastStepHalf: 0, bob: 0, dust: 0, wasGround: true, lastKey: "" };
   readonly afterimages: AfterimageRingBuffer;
   readonly smearArc: ProceduralSmearArc;
   private subFrameSprite: Phaser.GameObjects.Image;
@@ -211,48 +211,9 @@ export class Hero extends Actor {
         this.sprite.flipX,
         this.sprite.originX,
         this.sprite.originY,
-        0.44,
-        0.2,
+        0.42,
+        0.19,
       );
-    } else if (this.state === "free" && Math.abs(this.vx) > this.def.speed * 0.72) {
-      this.ghostTimer -= dt;
-      if (this.ghostTimer <= 0) {
-        this.ghostTimer = 0.052;
-        this.afterimages.push(
-          this.prevX,
-          this.prevY,
-          this.sprite.texture.key,
-          this.sprite.frame?.name,
-          this.pal.main,
-          this.sprite.scaleX,
-          this.sprite.scaleY,
-          this.sprite.rotation,
-          0.18,
-          this.sprite.flipX,
-          this.sprite.originX,
-          this.sprite.originY,
-          0.13,
-        );
-        if (this.scene.textures.exists("streak")) {
-          const wy = this.y - 34 - Math.random() * 88;
-          const wisp = this.scene.add
-            .image(this.x - this.facing * 18, wy, "streak")
-            .setTint(Math.random() < 0.4 ? 0xffffff : this.pal.light)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(0.44 + Math.random() * 0.25, 0.24)
-            .setAlpha(0.48)
-            .setDepth(DEPTH.hero - 1);
-          this.scene.tweens.add({
-            targets: wisp,
-            x: wisp.x - this.facing * (46 + Math.random() * 34),
-            scaleX: 0.1,
-            alpha: 0,
-            duration: 180,
-            ease: "Quad.easeOut",
-            onComplete: () => wisp.destroy(),
-          });
-        }
-      }
     } else {
       this.ghostTimer = 0;
     }
@@ -794,9 +755,25 @@ export class Hero extends Actor {
     a.sx += a.vx * dt;
     a.sy += a.vy * dt;
 
-    // Stride advances briskly at high frame cadence from the very first step (never freezes on startup).
-    if (running) a.stride += Math.max(19.5, speed / 7.8) * dt;
-    else if (speed < 10) a.stride = 0;
+    // Stride advances briskly in sync with physical ground speed; triggers grounded footfalls every 12 frames (left/right boot strike!).
+    if (running) {
+      a.stride += Math.max(18.0, speed / 15.5) * dt;
+      const stepHalf = Math.floor(a.stride / 12);
+      if (stepHalf !== a.lastStepHalf) {
+        a.lastStepHalf = stepHalf;
+        const bootX = this.x + this.facing * 10;
+        this.scene.fx.dust(bootX, this.facing, 0.48);
+        if (speed > this.def.speed * 0.65) {
+          this.scene.fx.sparks(bootX, GROUND_Y - 3, this.pal.light, -this.facing, 3, 210, 26);
+        }
+        if (this.index === 0 || this.scene.mode !== "pk") {
+          sfx.step(this.def.id === "obsidian_warden");
+        }
+      }
+    } else if (speed < 10) {
+      a.stride = 0;
+      a.lastStepHalf = 0;
+    }
 
     const { pose, nextPose, frac } = this.resolveFrame();
     const key = heroKey(this.def.id, pose);
@@ -821,36 +798,32 @@ export class Hero extends Actor {
 
     const t = this.scene.time.now / 1000;
     const walkCycle = (a.stride / 24) * Math.PI * 2;
-    const sinW = Math.sin(walkCycle);
-    const targetBob = running ? -(sinW * sinW) * 2.2 : 0;
+    const targetBob = running ? -Math.abs(Math.sin(walkCycle)) * 1.4 : 0;
     a.bob = expDecay(a.bob, targetBob, 24, dt);
     const yOff = a.bob;
 
     let leanTarget = 0;
     let breathe = 0;
     if (running) {
-      leanTarget = (this.vx / (this.def.speed * 1.15)) * 0.13 + Math.sin(walkCycle) * 0.02 * this.facing;
-      breathe = Math.cos(walkCycle * 2) * 0.022;
-      a.dust -= dt;
-      if (a.dust <= 0) {
-        this.scene.fx.dust(this.x - this.facing * 24, this.facing, 0.42);
-        a.dust = 0.14;
-      }
+      // Subtle athletic forward poise (2-leg articulated sprites already carry upright running form!)
+      leanTarget = (this.vx / (this.def.speed * 1.15)) * 0.026;
+      breathe = Math.cos(walkCycle * 2) * 0.012;
     } else if (!grounded && !this.dead) {
-      leanTarget = Phaser.Math.Clamp(this.vy / 1400, -0.5, 0.5) * 0.25 * this.facing + (this.vx / 2400);
+      // Heroic upright jump posture: gaze slightly UPWARD on ascent, stay proud & level on descent (NEVER bow head down!)
+      leanTarget = this.vy < -60 ? -0.045 * this.facing : 0.012 * this.facing;
     } else if (pose.startsWith("idle")) {
       breathe = Math.sin(t * 3) * 0.015;
     } else if (this.state === "dash" || this.state === "sweep") {
-      leanTarget = this.facing * 0.15;
+      leanTarget = this.facing * 0.08;
     } else if (this.state === "hurt") {
-      leanTarget = -this.facing * 0.18;
+      leanTarget = -this.facing * 0.14;
     }
-    if (this.dead) leanTarget = -this.facing * 0.3;
-    a.lean = expDecay(a.lean, leanTarget, 16, dt);
+    if (this.dead) leanTarget = -this.facing * 0.28;
+    a.lean = expDecay(a.lean, leanTarget, 18, dt);
 
     const base = this.scaleFactor;
-    // Velocity-driven deformation
-    const stretchY = 1 + Math.min(0.25, Math.abs(this.vy) * 0.00015);
+    // Crisp subtle vertical velocity stretch without rubbery distortion
+    const stretchY = 1 + Math.min(0.075, Math.abs(this.vy) * 0.000065);
     const squashX = 1 / Math.sqrt(stretchY);
     const sx = base * a.sx * squashX * (1 - breathe * 0.5) * turnScale;
     const sy = base * a.sy * stretchY * (1 + breathe) * (this.dead ? 0.9 : 1);

@@ -534,4 +534,10 @@ export const sfx = {
     noise(0.32, 0.32, 2400, 0, "bandpass", 360, 2.0, true);
     tone(780, 190, 0.3, { wave: "sine", vol: 0.16, wet: true });
   },
+
+  step: (heavy = false) => {
+    const pitch = (heavy ? 95 : 145) + Math.random() * 28;
+    tone(pitch, pitch * 0.45, heavy ? 0.055 : 0.036, { wave: "triangle", vol: heavy ? 0.11 : 0.065 });
+    noise(heavy ? 0.045 : 0.028, heavy ? 0.09 : 0.055, heavy ? 1200 : 2400, 0, "bandpass", heavy ? 420 : 950, 1.4);
+  },
 };

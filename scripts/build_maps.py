@@ -1,75 +1,156 @@
-"""Build 15 HD seamless multi-layer stage textures for Element Armor.
+"""Build 15 HD seamless multi-layer stage textures + 4 HD painted 2.5D sci-fi arena props.
 
-Reads the 5 AI-generated 16:9 vista artworks and generates per stage (`city`,
-`lab`, `lava`, `orbit`, `void`) in `public/assets/backgrounds_hd/`:
-  1. bg_<id>_vista.png  (1280x720 RGB)  -- seamless wraparound-blended skyline/skybox
-  2. bg_<id>_mid.png    (1280x580 RGBA) -- parallax midground architecture & glowing props
-  3. bg_<id>_deck.png   (1280x210 RGBA) -- realistic 2.5D perspective walkable deck (GROUND_Y = 568 = row 58)
+Upgrades all 5 stages (`city`, `lab`, `lava`, `orbit`, `void`):
+  1. bg_<id>_vista.png (1280x720 RGB)  -- seamless wraparound-blended HD painted skyline/vista
+  2. bg_<id>_mid.png   (1280x580 RGBA) -- volumetric atmospheric light shafts & subtle horizon mist (NO flat cartoon boxes!)
+  3. bg_<id>_deck.png  (1280x210 RGBA) -- genuine HD hand-painted 2.5D combat platform deck aligned flush to GROUND_Y=568 (row 58)
+  4. public/assets/game/prop_{crate,barrel,pylon,chest}.png -- genuine HD hand-painted 2.5D sci-fi destructible props!
 """
 
 from __future__ import annotations
 
+from collections import deque
+import json
 import math
+import os
+import time
 from pathlib import Path
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "public" / "assets" / "backgrounds_hd"
+GAME_DIR = ROOT / "public" / "assets" / "game"
+MANIFEST_PATH = ROOT / "src" / "config" / "sprites.json"
 ARTIFACTS_DIR = Path(r"C:\Users\ADMIN\.gemini\antigravity\brain\5758b681-aadb-4d9f-9bc6-719a159f9220")
+SCRATCH_DIR = ARTIFACTS_DIR / "scratch"
+
+DECK_SHEET_12 = ARTIFACTS_DIR / "platform_decks_asset_sheet_v2_1795766098237.jpg"
+DECK_SHEET_34 = ARTIFACTS_DIR / "environment_platform_decks_sheet_1795766082742.jpg"
+VOID_PROPS_SHEET = ARTIFACTS_DIR / "cosmic_void_platform_props_sheet_1795766091602.jpg"
 
 STAGES = {
     "city": {
         "src": ARTIFACTS_DIR / "stage1_cyberpunk_bg_clean_1795687489049.jpg",
         "accent": (24, 230, 255),
         "accent2": (236, 72, 153),
-        "metal_top": (48, 62, 84),
-        "metal_walk": (28, 38, 56),
-        "metal_front": (16, 22, 34),
-        "rail": (72, 92, 122),
-        "fog": (8, 16, 30),
+        "fog": (6, 13, 26),
+        "sub_dark": (7, 11, 20),
+        "deck_sheet": DECK_SHEET_12,
+        "deck_chroma": "green",
+        "deck_half": "top",
+        "x_crop": (0.01, 0.99),
+        "walk_frac": 0.36,
+        "target_h": 176,
     },
     "lab": {
         "src": ARTIFACTS_DIR / "stage2_bio_cybernetic_reactor_vista_v2_1795687491479.jpg",
         "accent": (55, 255, 176),
         "accent2": (245, 158, 11),
-        "metal_top": (50, 74, 70),
-        "metal_walk": (28, 46, 44),
-        "metal_front": (14, 26, 25),
-        "rail": (82, 108, 102),
-        "fog": (6, 20, 18),
+        "fog": (5, 16, 15),
+        "sub_dark": (6, 13, 13),
+        "deck_sheet": DECK_SHEET_12,
+        "deck_chroma": "green",
+        "deck_half": "bottom",
+        "x_crop": (0.01, 0.99),
+        "walk_frac": 0.34,
+        "target_h": 182,
     },
     "lava": {
         "src": ARTIFACTS_DIR / "stage3_volcanic_forge_bg_1795687475314.jpg",
         "accent": (255, 110, 38),
         "accent2": (255, 210, 70),
-        "metal_top": (76, 56, 48),
-        "metal_walk": (44, 30, 26),
-        "metal_front": (24, 14, 12),
-        "rail": (106, 82, 70),
-        "fog": (24, 10, 6),
+        "fog": (22, 9, 5),
+        "sub_dark": (14, 7, 5),
+        "deck_sheet": DECK_SHEET_34,
+        "deck_chroma": "magenta",
+        "deck_half": "top",
+        "x_crop": (0.13, 0.87),
+        "walk_frac": 0.23,
+        "target_h": 172,
     },
     "orbit": {
         "src": ARTIFACTS_DIR / "stage4_orbital_dreadnought_vista_1795687476012.jpg",
         "accent": (56, 189, 248),
         "accent2": (168, 85, 247),
-        "metal_top": (84, 98, 122),
-        "metal_walk": (46, 56, 76),
-        "metal_front": (20, 26, 40),
-        "rail": (122, 138, 164),
-        "fog": (6, 12, 26),
+        "fog": (5, 10, 24),
+        "sub_dark": (7, 11, 22),
+        "deck_sheet": DECK_SHEET_34,
+        "deck_chroma": "magenta",
+        "deck_half": "bottom",
+        "x_crop": (0.02, 0.98),
+        "walk_frac": 0.30,
+        "target_h": 184,
     },
     "void": {
         "src": ARTIFACTS_DIR / "stage5_cosmic_void_singularity_bg_1795687476667.jpg",
         "accent": (217, 70, 239),
         "accent2": (245, 158, 11),
-        "metal_top": (64, 42, 92),
-        "metal_walk": (32, 18, 52),
-        "metal_front": (14, 7, 26),
-        "rail": (102, 74, 142),
-        "fog": (10, 4, 22),
+        "fog": (9, 4, 20),
+        "sub_dark": (8, 4, 16),
+        "deck_sheet": VOID_PROPS_SHEET,
+        "deck_chroma": "green",
+        "deck_half": "top",
+        "x_crop": (0.14, 0.86),
+        "walk_frac": 0.25,
+        "target_h": 168,
     },
 }
+
+
+def chroma_cutout(rgb_arr: np.ndarray, mode: str, flood_edges_only: bool = False) -> np.ndarray:
+    arr = rgb_arr.astype(np.float32)
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    excess = (g - np.maximum(r, b)) if mode == "green" else (np.minimum(r, b) - g)
+    h, w = excess.shape
+    bg_cand = excess > 24.0
+    vis = np.zeros((h, w), dtype=bool)
+    dq: deque[tuple[int, int]] = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            if bg_cand[y, x] and not vis[y, x]:
+                vis[y, x] = True
+                dq.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if bg_cand[y, x] and not vis[y, x]:
+                vis[y, x] = True
+                dq.append((y, x))
+    while dq:
+        cy, cx = dq.popleft()
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < h and 0 <= nx < w and not vis[ny, nx] and bg_cand[ny, nx]:
+                vis[ny, nx] = True
+                dq.append((ny, nx))
+
+    bg_mask = vis if flood_edges_only else (vis | (excess > 62.0))
+    bg_pil = Image.fromarray((bg_mask.astype(np.uint8) * 255), mode="L")
+    near_bg = np.asarray(bg_pil.filter(ImageFilter.MaxFilter(5)), dtype=np.float32) > 128.0
+
+    alpha = np.ones((h, w), dtype=np.float32)
+    alpha[bg_mask] = 0.0
+    edge = near_bg & (~bg_mask)
+    edge_a = np.clip(1.0 - (excess - 8.0) / 48.0, 0.0, 1.0)
+    alpha[edge] = np.minimum(alpha[edge], edge_a[edge])
+
+    or_, og, ob = r.copy(), g.copy(), b.copy()
+    spill = near_bg & (excess > 0.0)
+    if mode == "green":
+        cap = np.maximum(or_, ob)
+        og[spill] = np.minimum(og[spill], cap[spill])
+    else:
+        over = np.maximum(0.0, np.minimum(or_, ob) - og)
+        or_[spill] = np.clip(or_[spill] - over[spill] * 0.96, 0.0, 255.0)
+        ob[spill] = np.clip(ob[spill] - over[spill] * 0.96, 0.0, 255.0)
+
+    rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    rgba[:, :, 0] = np.clip(or_, 0, 255).astype(np.uint8)
+    rgba[:, :, 1] = np.clip(og, 0, 255).astype(np.uint8)
+    rgba[:, :, 2] = np.clip(ob, 0, 255).astype(np.uint8)
+    rgba[:, :, 3] = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+    rgba[rgba[:, :, 3] < 18] = 0
+    return rgba
 
 
 def cover_resize(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -87,289 +168,290 @@ def cover_resize(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
     return resized.crop((x0, y0, x0 + target_w, y0 + target_h))
 
 
-def build_seamless_vista(src_path: Path, fog_rgb: tuple[int, int, int]) -> Image.Image:
-    """Resize vista to 1280x720, apply gentle horizontal wraparound cross-blend & horizon fog."""
-    im = cover_resize(Image.open(src_path).convert("RGB"), 1280, 720)
-    arr = np.array(im, dtype=np.float32)
-
-    # Smooth 200px wraparound cosine blend so tileSprite scrolling has zero seam
-    blend_w = 200
-    roll = np.roll(arr, shift=blend_w // 2, axis=1)
-    # Cross-fade centered across the seam (leftmost blend_w//2 and rightmost blend_w//2)
-    t = np.linspace(0.0, 1.0, blend_w, dtype=np.float32)
-    w = 0.5 - 0.5 * np.cos(t * math.pi)
-    # Work on rolled buffer where seam is now at x = blend_w // 2, then shift or blend cleanly:
-    orig = arr.copy()
-    left = orig[:, :blend_w, :]
-    right = orig[:, -blend_w:, :]
-    # Linear cosine mix across [0..blend_w]: blends right tail cleanly into left start
-    fade_l = (0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, blend_w, dtype=np.float32)))[None, :, None]
-    seam_strip = right * (1.0 - fade_l) + left * fade_l
+def seamless_wrap_rgba(arr: np.ndarray, half: int = 84) -> np.ndarray:
+    """Smooth symmetric cosine cross-blend at left/right borders so tileSprite scrolling has zero seam."""
+    orig = arr.astype(np.float32)
     out = orig.copy()
-    out[:, :blend_w, :] = seam_strip
-    # Re-center so seam transitions gradually inside first blend_w columns, matching column -1 == column 0
-    # Ensure col 0 == seam_strip[:, -1]? No: at x=0 fade_l=0 -> right[:, 0], at x=blend_w-1 -> left[:, -1].
-    # Better symmetric wraparound: take strip of width W+blend_w by overlapping right edge onto left edge!
-    half = blend_w // 2
-    alpha = (0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, blend_w, dtype=np.float32)))[None, :, None]
-    rolled = np.roll(orig, shift=half, axis=1)
-    # Seam is at x = half in rolled; replace [0:blend_w] with blend of original's right & left shifted properly:
-    left_src = orig[:, :blend_w, :]
-    right_src = orig[:, -blend_w:, :]
-    # Wait: symmetric tileable crossfade on [0..blend_w] directly on `out`:
-    # Let S(x) = orig(x) * s + orig((x + W//2)...) -> simplest mathematically exact tileable blend:
-    # blend last `blend_w` pixels smoothly toward pixel 0 via rolled shifted overlap:
-    src_shift = np.roll(orig, shift=640, axis=1)
-    # Actually wraparound across [W - blend_w : W] and [0 : blend_w] works iff at x = W-1 value == value at x = 0!
-    w_seam = np.linspace(0.0, 1.0, blend_w, dtype=np.float32)[None, :, None]
-    w_seam = 0.5 - 0.5 * np.cos(w_seam * math.pi)
-    # Blend leftmost half and rightmost half toward mirrored average ONLY at boundary? Even simpler:
-    # Replace right end [W - blend_w : W] by blending toward left start wrapped clip [0 : blend_w]?Wait:
-    # Take slice orig[:, :blend_w] and fade orig[:, -blend_w:] into orig[:, :blend_w] OVER the range [-blend_w : 0],
-    # WAIT then at x=W-1 it matches orig[:, blend_w-1]! Instead copy orig[:, :blend_w] and overwrite x=[0..blend_w//2] & [W-blend_w//2..W]:
-    p1 = orig[:, :half, :]  # col 0..half-1
-    p2 = orig[:, -half:, :]  # col W-half..W-1
-    # Blend p2's neighbor region orig[:, W-blend_w : W] -> wait:
-    mid_avg = 0.5 * (orig[:, :1, :] + orig[:, -1:, :])
-    arr_out = orig.copy()
     for i in range(half):
-        k = 0.5 * (1.0 - math.cos((1.0 - i / float(half)) * math.pi))  # 1.0 at border, 0.0 at half
-        arr_out[:, i, :] = arr_out[:, i, :] * (1.0 - k * 0.5) + orig[:, -1 - i, :] * (k * 0.5)
-        arr_out[:, -1 - i, :] = orig[:, -1 - i, :] * (1.0 - k * 0.5) + orig[:, i, :] * (k * 0.5)
-    # Guarantee exact boundary continuity between column 0 and column W-1:
+        k = 0.5 * (1.0 - math.cos((1.0 - i / float(half)) * math.pi))
+        out[:, i, :] = orig[:, i, :] * (1.0 - k * 0.5) + orig[:, -1 - i, :] * (k * 0.5)
+        out[:, -1 - i, :] = orig[:, -1 - i, :] * (1.0 - k * 0.5) + orig[:, i, :] * (k * 0.5)
     boundary = 0.5 * (orig[:, 0, :] + orig[:, -1, :])
-    arr_out[:, 0, :] = boundary
-    arr_out[:, -1, :] = boundary
-    arr = arr_out
+    out[:, 0, :] = boundary
+    out[:, -1, :] = boundary
+    return np.clip(out, 0, 255).astype(np.uint8)
 
-    # Gentle darkening toward horizon/floor (y = 480..720) so hero/enemy contrast pops!
+
+def build_seamless_vista(src_path: Path, fog_rgb: tuple[int, int, int]) -> Image.Image:
+    """Resize HD painted vista to 1280x720 with vivid colors & subtle lower-edge contrast fade (no heavy mud!)."""
+    im = cover_resize(Image.open(src_path).convert("RGB"), 1280, 720)
+    arr = seamless_wrap_rgba(np.array(im, dtype=np.uint8), half=96).astype(np.float32)
+
+    # Subtle lower horizon mist ONLY below y=500 so upper painted skyline/nebula stays 100% vibrant!
     yy = np.linspace(0.0, 1.0, 720, dtype=np.float32)[:, None, None]
-    fog_w = np.clip((yy - 0.60) / 0.40, 0.0, 1.0) ** 1.3 * 0.72
+    fog_w = np.clip((yy - 0.70) / 0.30, 0.0, 1.0) ** 1.5 * 0.55
     fog = np.array(fog_rgb, dtype=np.float32)[None, None, :]
     arr = arr * (1.0 - fog_w) + fog * fog_w
-
-    # Contrast depth: slightly soften background crispness so foreground heroes lead readability
-    img_out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
-    return img_out
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
 
 
 def build_midground(stage_id: str, cfg: dict) -> Image.Image:
-    """Render seamless 1280x580 midground parallax silhouette architecture with rim lights."""
+    """Renders subtle, cinematic volumetric god-rays, atmospheric mist & bokeh (ZERO flat cartoon rectangles!)
+    so the gorgeous HD painted vista artwork shines through with rich 2.5D parallax depth!
+    """
     w, h = 1280, 580
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im, "RGBA")
     ac = cfg["accent"]
     ac2 = cfg["accent2"]
-    fg = cfg["fog"]
 
-    sil = (max(0, fg[0] + 6), max(0, fg[1] + 8), max(0, fg[2] + 12), 232)
-    sil_dark = (max(0, fg[0]), max(0, fg[1] + 2), max(0, fg[2] + 4), 245)
-    rim = (*ac, 145)
-    rim2 = (*ac2, 130)
+    # Diagonal volumetric light shafts blurred smoothly
+    shafts = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shafts, "RGBA")
+    beam_xs = [140, 460, 790, 1080]
+    for idx, bx in enumerate(beam_xs):
+        col = ac if idx % 2 == 0 else ac2
+        top_w = 34 + (idx % 2) * 18
+        bot_w = 110 + (idx % 2) * 36
+        slant = 95 if stage_id != "void" else 0
+        sd.polygon(
+            [
+                (bx - top_w, 0),
+                (bx + top_w, 0),
+                (bx + slant + bot_w, h),
+                (bx + slant - bot_w, h),
+            ],
+            fill=(*col, 24 if stage_id != "orbit" else 16),
+        )
+    shafts = shafts.filter(ImageFilter.GaussianBlur(radius=26.0))
+    im.alpha_composite(shafts)
 
-    if stage_id == "city":
-        # Distant viaduct arch beam + modular skyscraper buttresses & glowing signage panels (no text)
-        d.rectangle([0, 445, w, 468], fill=sil_dark)
-        d.line([0, 445, w, 445], fill=rim, width=2)
-        for bx in range(0, w, 320):
-            # Support pillar
-            d.rectangle([bx + 42, 468, bx + 94, h], fill=sil_dark)
-            d.rectangle([bx + 44, 472, bx + 50, h], fill=(*ac, 75))
-            # Tall sleek midground cyber tower silhouette
-            d.polygon([(bx + 150, h), (bx + 150, 200), (bx + 258, 175), (bx + 272, 210), (bx + 272, h)], fill=sil)
-            d.line([(bx + 150, 200), (bx + 258, 175)], fill=rim, width=2)
-            # Lit geometric holo-window accents (zero gibberish glyphs)
-            for wy in range(230, 430, 26):
-                col = (*ac, 115) if (wy // 26) % 2 == 0 else (*ac2, 105)
-                d.rectangle([bx + 168, wy, bx + 206, wy + 8], fill=col)
-                d.rectangle([bx + 216, wy, bx + 252, wy + 8], fill=(col[0], col[1], col[2], 70))
-            # Streetlamp mast on viaduct
-            lx = bx + 295
-            d.rectangle([lx, 360, lx + 6, 445], fill=sil_dark)
-            d.rectangle([lx - 14, 354, lx + 12, 362], fill=sil)
-            d.ellipse([lx - 16, 356, lx + 4, 368], fill=(255, 240, 190, 210))
-    elif stage_id == "lab":
-        # Overhead steel gantry + riveted columns + glowing emerald coolant conduits
-        d.rectangle([0, 70, w, 96], fill=sil_dark)
-        d.rectangle([0, 108, w, 120], fill=(*ac, 120))
-        d.rectangle([0, 120, w, 134], fill=sil)
-        for bx in range(0, w, 320):
-            # Heavy steel stanchion
-            d.rectangle([bx + 24, 90, bx + 84, h], fill=sil)
-            d.rectangle([bx + 26, 94, bx + 32, h], fill=rim)
-            # Cross-truss diagonal braces
-            d.line([(bx + 84, 150), (bx + 344, 340)], fill=sil_dark, width=10)
-            d.line([(bx + 344, 150), (bx + 84, 340)], fill=sil_dark, width=10)
-            # Midground bio-reactor cylinder silhouette
-            vx = bx + 150
-            d.rectangle([vx, 220, vx + 96, 520], fill=(10, 32, 30, 220), outline=rim, width=2)
-            d.rectangle([vx + 10, 246, vx + 86, 490], fill=(*ac, 65))
-            d.ellipse([vx + 22, 310, vx + 74, 410], fill=(*ac, 95))
-            # Warning beacon amber stripe
-            d.rectangle([bx + 38, 390, bx + 70, 404], fill=(*ac2, 180))
-    elif stage_id == "lava":
-        # Heavy basalt foundry buttresses + overhead iron beam + suspended chains & molten glow
-        d.rectangle([0, 84, w, 118], fill=sil_dark)
-        d.line([0, 118, w, 118], fill=rim, width=2)
-        for bx in range(0, w, 320):
-            # Notched forge pillar
-            d.polygon([(bx + 18, h), (bx + 28, 118), (bx + 104, 118), (bx + 114, h)], fill=sil)
-            d.line([(bx + 28, 118), (bx + 18, h)], fill=rim, width=2)
-            # Glowing vertical magma vent slit inside pillar
-            d.rectangle([bx + 56, 200, bx + 76, 480], fill=(*ac, 155))
-            d.rectangle([bx + 61, 210, bx + 71, 470], fill=(*ac2, 185))
-            # Suspended crucible chain links
-            cx = bx + 220
-            for cy in range(118, 355, 22):
-                d.rounded_rectangle([cx - 6, cy, cx + 6, cy + 16], radius=4, outline=(52, 34, 28, 220), width=4)
-            # Forge crucible cauldron silhouette with molten rim glow
-            d.polygon([(cx - 32, 352), (cx + 32, 352), (cx + 22, 412), (cx - 22, 412)], fill=sil_dark, outline=rim, width=2)
-            d.rectangle([cx - 24, 348, cx + 24, 355], fill=(*ac2, 210))
-    elif stage_id == "orbit":
-        # Outer hull truss ribs & sensor masts catching blue/violet orbital rim light
-        d.rectangle([0, 430, w, 456], fill=sil_dark)
-        d.line([0, 430, w, 430], fill=rim, width=2)
-        for bx in range(0, w, 320):
-            # Diagonal structural hull girder rib
-            d.polygon([(bx + 20, h), (bx + 90, 120), (bx + 135, 120), (bx + 70, h)], fill=sil)
-            d.line([(bx + 90, 120), (bx + 20, h)], fill=rim, width=2)
-            # Comm dish / sensor array spire
-            sx = bx + 235
-            d.rectangle([sx - 4, 290, sx + 4, 430], fill=sil_dark)
-            d.arc([sx - 28, 250, sx + 28, 306], start=20, end=160, fill=rim, width=4)
-            d.ellipse([sx - 4, 268, sx + 4, 276], fill=(*ac2, 220))
-            # Docked hull light beacons
-            d.rectangle([bx + 150, 438, bx + 188, 444], fill=(*ac, 185))
-    else:
-        # Floating carved obsidian monolith pillars & floating rune rings
-        for bx in range(0, w, 320):
-            # Tall left floating obsidian obelisk (well clear of deck)
-            ox = bx + 75
-            d.polygon([(ox, 175), (ox + 32, 130), (ox + 64, 175), (ox + 54, 465), (ox + 10, 465)], fill=sil, outline=rim, width=2)
-            # Etched glowing arcane runic core geometry inside obelisk
-            d.polygon([(ox + 32, 220), (ox + 44, 260), (ox + 32, 300), (ox + 20, 260)], outline=(*ac, 210), width=2)
-            d.line([(ox + 32, 310), (ox + 32, 415)], fill=(*ac2, 185), width=3)
-            # Smaller levitating rune stone on right bay
-            rx = bx + 230
-            d.polygon([(rx, 295), (rx + 22, 265), (rx + 44, 295), (rx + 36, 420), (rx + 8, 420)], fill=sil_dark, outline=rim2, width=2)
-            d.ellipse([rx - 14, 330, rx + 58, 352], outline=(*ac, 150), width=2)
+    # Soft horizon atmospheric glow band right behind the combat deck guardrail (y = 440..580)
+    mist = np.zeros((h, w, 4), dtype=np.uint8)
+    yy = np.arange(h, dtype=np.float32)[:, None]
+    xx = np.arange(w, dtype=np.float32)[None, :]
+    band = np.exp(-((yy - 515.0) / 48.0) ** 2)
+    wave = 0.65 + 0.35 * np.sin(xx * (2.0 * math.pi / 640.0))
+    a_mist = np.clip(band * wave * 44.0, 0, 255).astype(np.uint8)
+    mist[:, :, 0] = ac[0]
+    mist[:, :, 1] = ac[1]
+    mist[:, :, 2] = ac[2]
+    mist[:, :, 3] = a_mist
+    im.alpha_composite(Image.fromarray(mist, "RGBA"))
 
+    # Subtle glowing parallax bokeh motes in mid-air
+    bokeh = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bokeh, "RGBA")
+    for k in range(14):
+        kx = int((k * 97 + 50) % (w - 80)) + 40
+        ky = 140 + int((k * 137) % 340)
+        kr = 5 + (k % 4) * 3
+        c = ac if k % 3 != 0 else ac2
+        bd.ellipse([kx - kr, ky - kr, kx + kr, ky + kr], fill=(*c, 42))
+    bokeh = bokeh.filter(ImageFilter.GaussianBlur(radius=4.5))
+    im.alpha_composite(bokeh)
     return im
 
 
-def build_deck(stage_id: str, cfg: dict) -> Image.Image:
-    """Build 1280x210 seamless 2.5D perspective walkable deck flush with GROUND_Y=568 (row 58)."""
-    w, h = 1280, 210
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im, "RGBA")
+def build_painted_deck(stage_id: str, cfg: dict) -> Image.Image:
+    """Extracts the genuine HD hand-painted 2.5D stage platform strip and aligns its walkable top surface
+    flush to row 58 (GROUND_Y = 568 when deck sprite is placed at y = 510 in GameScene!).
+    """
+    raw_rgb = np.asarray(Image.open(cfg["deck_sheet"]).convert("RGB"))
+    sh, sw = raw_rgb.shape[:2]
+    # Split horizontal mid-gutter near 38%..62%
+    r, g, b = raw_rgb[:, :, 0].astype(np.float32), raw_rgb[:, :, 1].astype(np.float32), raw_rgb[:, :, 2].astype(np.float32)
+    ex = (g - np.maximum(r, b)) if cfg["deck_chroma"] == "green" else (np.minimum(r, b) - g)
+    fg_row = (ex <= 28.0).sum(axis=1)
+    split_y = min(range(int(sh * 0.36), int(sh * 0.64)), key=lambda y: (int(fg_row[y]), abs(y - sh // 2)))
 
-    ac = cfg["accent"]
-    ac2 = cfg["accent2"]
-    top_col = cfg["metal_top"]
-    walk_col = cfg["metal_walk"]
-    front_col = cfg["metal_front"]
-    rail_col = cfg["rail"]
+    half_rgb = raw_rgb[:split_y, :] if cfg["deck_half"] == "top" else raw_rgb[split_y:, :]
+    # Horizontal crop first (e.g. uniform central span on Void & Lava bridges)
+    xc0 = int(half_rgb.shape[1] * cfg["x_crop"][0])
+    xc1 = int(half_rgb.shape[1] * cfg["x_crop"][1])
+    sub_rgb = half_rgb[:, xc0:xc1]
+    cut = chroma_cutout(sub_rgb, cfg["deck_chroma"], flood_edges_only=False)
 
-    # Row geometry (deck sprite is positioned at y = 510 -> walk line GROUND_Y=568 is row 58!)
-    rail_top = 8      # y=518
-    walk_top = 38     # y=548 (back edge of walkable 2.5D floor plane)
-    walk_bot = 74     # y=584 (front lip edge -> center of walk plane is row 56..58 = GROUND_Y 568!)
+    ys, _ = np.where(cut[:, :, 3] >= 40)
+    y0, y1 = max(0, int(ys.min())), min(cut.shape[0], int(ys.max()) + 1)
+    strip = cut[y0:y1, :, :]
 
-    # 1. Back Safety Guardrail / Battlement Parapet (rows 8..38)
-    d.rectangle([0, rail_top, w, rail_top + 4], fill=(*rail_col, 235))
-    d.line([0, rail_top, w, rail_top], fill=(min(255, rail_col[0] + 45), min(255, rail_col[1] + 45), min(255, rail_col[2] + 50), 220), width=1)
-    d.rectangle([0, rail_top + 15, w, rail_top + 18], fill=(*rail_col, 195))
-    for rx in range(0, w, 160):
-        d.rectangle([rx + 4, rail_top - 2, rx + 12, walk_top], fill=(*rail_col, 240))
-        d.rectangle([rx + 80, rail_top + 2, rx + 85, walk_top], fill=(*rail_col, 200))
-        # Subtle glowing waypoint LED on stanchions
-        d.rectangle([rx + 6, rail_top + 6, rx + 10, rail_top + 11], fill=(*ac, 230))
+    target_w = 1280
+    target_h = cfg["target_h"]
+    strip_im = Image.fromarray(strip, mode="RGBA").resize((target_w, target_h), Image.Resampling.LANCZOS)
+    # Crisp unsharp pass on opaque deck metalwork/stonework
+    rgb_sh = strip_im.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.9, percent=70, threshold=3))
+    strip_arr = np.asarray(strip_im, dtype=np.uint8).copy()
+    sh_arr = np.asarray(rgb_sh, dtype=np.uint8)
+    solid = strip_arr[:, :, 3] >= 180
+    strip_arr[solid, :3] = sh_arr[solid]
+    strip_arr = seamless_wrap_rgba(strip_arr, half=80)
 
-    # 2. 2.5D Perspective Walk Plane (rows 38..74) with specular vertical gradient
-    walk_arr = np.zeros((walk_bot - walk_top, w, 4), dtype=np.uint8)
-    rng = np.random.default_rng(42 + len(stage_id))
-    for ry in range(walk_bot - walk_top):
-        t = ry / float(max(1, walk_bot - walk_top - 1))
-        # Slightly brighter brushed sheen across middle/front of walkway
-        sheen = 1.0 + 0.25 * math.sin(t * math.pi)
-        r = int(np.clip(walk_col[0] * (1 - t) + top_col[0] * t * 0.9 * sheen, 0, 255))
-        g = int(np.clip(walk_col[1] * (1 - t) + top_col[1] * t * 0.9 * sheen, 0, 255))
-        b = int(np.clip(walk_col[2] * (1 - t) + top_col[2] * t * 0.9 * sheen, 0, 255))
-        grain = rng.integers(-4, 5, size=w)
-        walk_arr[ry, :, 0] = np.clip(r + grain, 0, 255)
-        walk_arr[ry, :, 1] = np.clip(g + grain, 0, 255)
-        walk_arr[ry, :, 2] = np.clip(b + grain, 0, 255)
-        walk_arr[ry, :, 3] = 255
-    im.paste(Image.fromarray(walk_arr, "RGBA"), (0, walk_top))
-    d = ImageDraw.Draw(im, "RGBA")
+    # Place onto 1280x210 deck canvas so walk_frac * target_h lands on exact row 58 (GROUND_Y = 568)!
+    deck_h = 210
+    walk_row_in_strip = int(round(cfg["walk_frac"] * target_h))
+    paste_y = 58 - walk_row_in_strip
 
-    # Back curb bevel + glowing floor track strip at row 50
-    d.rectangle([0, walk_top, w, walk_top + 3], fill=(*rail_col, 235))
-    d.rectangle([0, walk_top + 11, w, walk_top + 13], fill=(*ac, 145))
+    # Deep dark sub-deck abyss backing below row 56 so girders/arches never leak sky pixels at the bottom of the screen!
+    canvas = np.zeros((deck_h, target_w, 4), dtype=np.uint8)
+    sd_col = cfg["sub_dark"]
+    for ry in range(56, deck_h):
+        t = (ry - 56) / float(max(1, deck_h - 56))
+        canvas[ry, :, 0] = int(sd_col[0] * (1.0 - 0.45 * t))
+        canvas[ry, :, 1] = int(sd_col[1] * (1.0 - 0.45 * t))
+        canvas[ry, :, 2] = int(sd_col[2] * (1.0 - 0.45 * t))
+        canvas[ry, :, 3] = int(min(255, 215 + 40 * t))
 
-    # Perspective diagonal plate seams across walk surface (repeat seamlessly every 160px)
-    for bx in range(0, w, 160):
-        # Diagonal slant simulating depth perspective
-        d.line([(bx + 10, walk_top), (bx, walk_bot)], fill=(8, 10, 16, 210), width=2)
-        d.line([(bx + 12, walk_top), (bx + 2, walk_bot)], fill=(255, 255, 255, 38), width=1)
-        d.line([(bx + 88, walk_top), (bx + 82, walk_bot)], fill=(8, 10, 16, 150), width=1)
+    deck_im = Image.fromarray(canvas, mode="RGBA")
+    src_im = Image.fromarray(strip_arr, mode="RGBA")
+    if paste_y < 0:
+        src_im = src_im.crop((0, -paste_y, target_w, target_h))
+        paste_y = 0
+    if paste_y + src_im.height > deck_h:
+        src_im = src_im.crop((0, 0, target_w, deck_h - paste_y))
+    deck_im.alpha_composite(src_im, (0, paste_y))
+    return deck_im
 
-    # 3. Beveled Front Platform Edge Lip (rows 74..86)
-    d.rectangle([0, walk_bot, w, walk_bot + 5], fill=(min(255, top_col[0] + 35), min(255, top_col[1] + 38), min(255, top_col[2] + 45), 255))
-    d.rectangle([0, walk_bot + 5, w, walk_bot + 10], fill=(*ac, 185))
-    d.rectangle([0, walk_bot + 10, w, walk_bot + 13], fill=(5, 7, 12, 255))
 
-    # 4. Deep Armored Undercarriage Bulkheads (rows 86..210)
-    under_h = h - (walk_bot + 13)
-    under_arr = np.zeros((under_h, w, 4), dtype=np.uint8)
-    for ry in range(under_h):
-        t = ry / float(max(1, under_h - 1))
-        shade = 1.0 - t * 0.68
-        under_arr[ry, :, 0] = int(front_col[0] * shade)
-        under_arr[ry, :, 1] = int(front_col[1] * shade)
-        under_arr[ry, :, 2] = int(front_col[2] * shade)
-        under_arr[ry, :, 3] = 255
-    im.paste(Image.fromarray(under_arr, "RGBA"), (0, walk_bot + 13))
-    d = ImageDraw.Draw(im, "RGBA")
+def extract_hd_props() -> list[tuple[str, np.ndarray]]:
+    """Extracts the 4 HD painted 2.5D sci-fi destructible props from the bottom half of VOID_PROPS_SHEET."""
+    raw_rgb = np.asarray(Image.open(VOID_PROPS_SHEET).convert("RGB"))
+    sh, sw = raw_rgb.shape[:2]
+    r, g, b = raw_rgb[:, :, 0].astype(np.float32), raw_rgb[:, :, 1].astype(np.float32), raw_rgb[:, :, 2].astype(np.float32)
+    ex = g - np.maximum(r, b)
+    fg_row = (ex <= 28.0).sum(axis=1)
+    split_y = min(range(int(sh * 0.38), int(sh * 0.62)), key=lambda y: (int(fg_row[y]), abs(y - sh // 2)))
 
-    # Modular structural bays, rivets & glowing core vents every 160px
-    for bx in range(0, w, 160):
-        # Hazard chevron stripes on Stage 2 & Stage 3 front trim
-        if stage_id in ("lab", "lava"):
-            for hx in range(bx + 14, bx + 146, 18):
-                d.polygon([(hx, walk_bot), (hx + 8, walk_bot), (hx + 3, walk_bot + 6), (hx - 5, walk_bot + 6)], fill=(*ac2, 190))
+    bot_rgba = chroma_cutout(raw_rgb[split_y:, :], "green", flood_edges_only=True)
+    bh, bw = bot_rgba.shape[:2]
 
-        # Vertical bulkhead pillar seam
-        d.rectangle([bx, walk_bot + 13, bx + 12, h], fill=(max(0, front_col[0] - 8), max(0, front_col[1] - 8), max(0, front_col[2] - 8), 255))
-        d.line([bx + 12, walk_bot + 13, bx + 12, h], fill=(*top_col, 95), width=1)
-        # Recessed sub-deck energy vent slit
-        d.rounded_rectangle([bx + 28, walk_bot + 30, bx + 132, walk_bot + 52], radius=4, fill=(4, 6, 10, 240), outline=(*rail_col, 140), width=1)
-        d.rectangle([bx + 36, walk_bot + 38, bx + 124, walk_bot + 44], fill=(*ac, 140))
-        # Secondary horizontal lower girder bar & rivets
-        d.rectangle([bx + 12, walk_bot + 68, bx + 160, walk_bot + 76], fill=(*walk_col, 230))
-        for rx in (bx + 22, bx + 146):
-            d.ellipse([rx - 2, walk_bot + 20, rx + 2, walk_bot + 24], fill=(*rail_col, 200))
-            d.ellipse([rx - 2, walk_bot + 84, rx + 2, walk_bot + 88], fill=(*rail_col, 180))
+    # Dilate opaque mask across 29px so multi-part props (like Pylon Pedestal + Levitating Crystal!) merge into 1 box!
+    op_raw = bot_rgba[:, :, 3] >= 36
+    op_pil = Image.fromarray((op_raw.astype(np.uint8) * 255), mode="L")
+    op = np.asarray(op_pil.filter(ImageFilter.MaxFilter(29)), dtype=np.uint8) > 0
+    vis = np.zeros((bh, bw), dtype=bool)
+    comps: list[tuple[int, int, int, int]] = []
+    for yy in range(bh):
+        for xx in np.nonzero(op[yy] & ~vis[yy])[0]:
+            if vis[yy, xx]:
+                continue
+            pts_y: list[int] = []
+            pts_x: list[int] = []
+            dq = deque([(yy, xx)])
+            vis[yy, xx] = True
+            while dq:
+                cy, cx = dq.popleft()
+                if op_raw[cy, cx]:
+                    pts_y.append(cy)
+                    pts_x.append(cx)
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < bh and 0 <= nx < bw and not vis[ny, nx] and op[ny, nx]:
+                        vis[ny, nx] = True
+                        dq.append((ny, nx))
+            if len(pts_x) >= 1200:
+                comps.append((min(pts_x), max(pts_x) + 1, min(pts_y), max(pts_y) + 1))
 
-    return im
+    comps.sort(key=lambda b_box: b_box[0])
+    if len(comps) < 4:
+        raise RuntimeError(f"Expected 4 painted props in bottom half of {VOID_PROPS_SHEET}, found {len(comps)}")
+    comps = comps[:4]
+
+    prop_specs = [
+        ("prop_crate", 84),
+        ("prop_barrel", 78),
+        ("prop_pylon", 124),
+        ("prop_chest", 84),
+    ]
+
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    saved: list[tuple[str, np.ndarray]] = []
+    for (key, target_h), (x0, x1, y0, y1) in zip(prop_specs, comps):
+        crop = Image.fromarray(bot_rgba[max(0, y0 - 2) : min(bh, y1 + 2), max(0, x0 - 2) : min(bw, x1 + 2)], mode="RGBA")
+        nw = max(1, int(round(crop.width * (target_h / float(max(1, crop.height))))))
+        resized = crop.resize((nw, target_h), Image.Resampling.LANCZOS)
+        rgb_sh = resized.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.8, percent=68, threshold=3))
+        arr = np.asarray(resized, dtype=np.uint8).copy()
+        s_arr = np.asarray(rgb_sh, dtype=np.uint8)
+        solid = arr[:, :, 3] >= 180
+        arr[solid, :3] = s_arr[solid]
+        arr = np.pad(arr, ((2, 0), (2, 2), (0, 0)), mode="constant", constant_values=0)
+
+        fname = f"{key}.png"
+        target = GAME_DIR / fname
+        tmp = GAME_DIR / f".tmp_{fname}"
+        out_im = Image.fromarray(arr, mode="RGBA")
+        for attempt in range(6):
+            try:
+                out_im.save(tmp, optimize=True)
+                os.replace(tmp, target)
+                break
+            except OSError:
+                if attempt == 5:
+                    out_im.save(target, optimize=True)
+                else:
+                    time.sleep(0.15)
+        manifest[key] = {"file": fname, "w": int(arr.shape[1]), "h": int(arr.shape[0]), "ax": 0.5}
+        saved.append((key, arr))
+        print(f"Extracted HD prop '{key}': {arr.shape[1]}x{arr.shape[0]}")
+
+    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return saved
+
+
+def _atomic_save(im: Image.Image, target: Path) -> None:
+    tmp = target.parent / f".tmp_{target.name}"
+    for attempt in range(6):
+        try:
+            im.save(tmp, optimize=False, compress_level=6)
+            os.replace(tmp, target)
+            return
+        except OSError:
+            if attempt == 5:
+                im.save(target, optimize=False, compress_level=6)
+            else:
+                time.sleep(0.15)
 
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    GAME_DIR.mkdir(parents=True, exist_ok=True)
+    SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+
+    previews: list[Image.Image] = []
     for stage_id, cfg in STAGES.items():
-        if not cfg["src"].exists():
-            raise FileNotFoundError(f"Missing generated vista artwork for {stage_id}: {cfg['src']}")
         vista = build_seamless_vista(cfg["src"], cfg["fog"])
         mid = build_midground(stage_id, cfg)
-        deck = build_deck(stage_id, cfg)
+        deck = build_painted_deck(stage_id, cfg)
 
         p_v = OUT_DIR / f"bg_{stage_id}_vista.png"
         p_m = OUT_DIR / f"bg_{stage_id}_mid.png"
         p_d = OUT_DIR / f"bg_{stage_id}_deck.png"
-        vista.save(p_v, optimize=False, compress_level=6)
-        mid.save(p_m, optimize=False, compress_level=6)
-        deck.save(p_d, optimize=False, compress_level=6)
+        _atomic_save(vista, p_v)
+        _atomic_save(mid, p_m)
+        _atomic_save(deck, p_d)
         print(f"Built HD stage '{stage_id}': vista={p_v.stat().st_size//1024}KB, mid={p_m.stat().st_size//1024}KB, deck={p_d.stat().st_size//1024}KB")
+
+        comp = vista.convert("RGBA")
+        comp.alpha_composite(mid, (0, 0))
+        comp.alpha_composite(deck, (0, 510))
+        previews.append(comp.resize((640, 360), Image.Resampling.LANCZOS))
+
+    props = extract_hd_props()
+
+    # Save QA contact sheet of all 5 composited stages + 4 extracted HD props!
+    qa = Image.new("RGBA", (1300, 1140), (8, 14, 24, 255))
+    for idx, pv in enumerate(previews):
+        col = idx % 2
+        row = idx // 2
+        qa.alpha_composite(pv, (10 + col * 645, 10 + row * 370))
+    px_off = 680
+    for pname, parr in props:
+        pim = Image.fromarray(parr, mode="RGBA")
+        qa.alpha_composite(pim, (px_off, 920 - pim.height))
+        px_off += pim.width + 48
+    qa_out = SCRATCH_DIR / "hd_decks_and_props_sheet.png"
+    qa.save(qa_out)
+    print(f"Saved HD stages & props QA contact sheet -> {qa_out}")
 
 
 if __name__ == "__main__":

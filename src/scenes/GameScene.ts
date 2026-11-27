@@ -95,6 +95,8 @@ export class GameScene extends Phaser.Scene {
   private neonGlows: { img: Phaser.GameObjects.Image; baseAlpha: number; speed: number; seed: number }[] = [];
   private weatherSprites: Array<{ img: Phaser.GameObjects.Image; speed: number; seed: number; kind: string }> = [];
   private reflectionSprites: Phaser.GameObjects.Image[] = [];
+  private dynamicLights: Phaser.GameObjects.Image[] = [];
+  private fgDepthBokeh: Array<{ img: Phaser.GameObjects.Image; baseX: number; y: number; parallax: number }> = [];
   private stageOrbitSprites: Phaser.GameObjects.Image[] = [];
   private advanceStreaks: Phaser.GameObjects.Image[] = [];
   private groundVignette?: Phaser.GameObjects.Rectangle;
@@ -219,6 +221,10 @@ export class GameScene extends Phaser.Scene {
     this.weatherSprites = [];
     this.reflectionSprites.forEach((r) => r.destroy());
     this.reflectionSprites = [];
+    this.dynamicLights.forEach((l) => l.destroy());
+    this.dynamicLights = [];
+    this.fgDepthBokeh.forEach((b) => b.img.destroy());
+    this.fgDepthBokeh = [];
     this.stageOrbitSprites.forEach((o) => o.destroy());
     this.stageOrbitSprites = [];
     this.advanceStreaks.forEach((a) => a.destroy());
@@ -599,6 +605,35 @@ export class GameScene extends Phaser.Scene {
           .setDepth(DEPTH.floor + 1)
           .setVisible(false),
       );
+    }
+    // Pre-allocated Zero-GC Real-Time Dynamic Point-Light Pool illuminating the 2.5D deck beneath Heroes, Projectiles, Fields & Bosses!
+    for (let i = 0; i < 14; i += 1) {
+      this.dynamicLights.push(
+        this.add
+          .image(0, GROUND_Y + 2, "glow")
+          .setOrigin(0.5, 0.5)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(DEPTH.floor + 2)
+          .setVisible(false),
+      );
+    }
+    // 2.5D Near-Camera Foreground Parallax Bokeh (1.3x faster scroll depth near bottom edges)
+    for (let i = 0; i < 8; i += 1) {
+      const col = i % 2 === 0 ? stage.accent : 0xffffff;
+      const img = this.add
+        .image(0, 0, "glow")
+        .setScrollFactor(0)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(col)
+        .setScale(1.15 + (i % 3) * 0.45, 0.65 + (i % 2) * 0.25)
+        .setAlpha(0.08)
+        .setDepth(DEPTH.fx + 9);
+      this.fgDepthBokeh.push({
+        img,
+        baseX: i * 240 + 80,
+        y: i % 2 === 0 ? GAME_HEIGHT - 24 - (i % 3) * 14 : 36 + (i % 3) * 12,
+        parallax: 1.28 + (i % 3) * 0.08,
+      });
     }
     for (let i = 0; i < 6; i += 1) {
       this.advanceStreaks.push(
@@ -1208,6 +1243,48 @@ export class GameScene extends Phaser.Scene {
     }
     while (rIdx < this.reflectionSprites.length) {
       this.reflectionSprites[rIdx++].setVisible(false);
+    }
+
+    // 1b. Real-Time Dynamic Point-Light Deck Illumination (Heroes, Projectiles, Fields, Bosses)
+    let lIdx = 0;
+    const emitLight = (lx: number, ly: number, color: number, sx: number, sy: number, alpha: number) => {
+      if (lIdx >= this.dynamicLights.length || lx < camLeft - 180 || lx > camRight + 180) return;
+      this.dynamicLights[lIdx++]
+        .setPosition(lx, ly)
+        .setTint(color)
+        .setScale(sx, sy)
+        .setAlpha(alpha)
+        .setVisible(true);
+    };
+    for (const h of this.heroes) {
+      if (h.dead) continue;
+      const dist = Math.max(0, GROUND_Y - h.y);
+      const reach = Math.max(0.18, 1 - dist / 340);
+      const actionBoost = h.state === "attack" || h.state === "cast" || h.state === "dash" || h.overdriveTimer > 0 ? 1.55 : 1.0;
+      emitLight(h.x, GROUND_Y + 6, PALETTE[h.def.element].main, 1.45 * actionBoost, 0.36 * actionBoost, 0.22 * reach * actionBoost);
+    }
+    for (const p of this.projectileSys.projectiles) {
+      const dist = Math.max(0, GROUND_Y - p.y);
+      if (dist < 260) {
+        const reach = 1 - dist / 260;
+        emitLight(p.x, GROUND_Y + 4, p.color, 1.55, 0.38, 0.28 * reach);
+      }
+    }
+    for (const f of this.fieldSys.fields) {
+      emitLight(f.x, GROUND_Y + 4, f.color, (f.radius / 64) * 1.4, 0.44, 0.32 * Math.min(1, f.time * 2));
+    }
+    if (this.boss && !this.boss.dead) {
+      emitLight(this.boss.x, GROUND_Y + 8, this.boss.enraged ? 0xff2244 : 0xb06cff, 2.2, 0.48, 0.28);
+    }
+    while (lIdx < this.dynamicLights.length) {
+      this.dynamicLights[lIdx++].setVisible(false);
+    }
+
+    // 1c. Near-Camera 1.3x Foreground Depth Bokeh
+    for (const b of this.fgDepthBokeh) {
+      const span = GAME_WIDTH + 320;
+      const screenX = (((b.baseX - camLeft * b.parallax) % span) + span) % span - 160;
+      b.img.setPosition(screenX, b.y).setAlpha(0.07 + 0.03 * Math.sin(nowSec * 1.8 + b.baseX));
     }
 
     // 2. Pooled GPU Weather Sprites (camera-locked)

@@ -253,9 +253,15 @@ export class UIScene extends Phaser.Scene {
     root.add(this.add.rectangle(bx, 41, BAR_W, 17, 0x160910).setOrigin(0, 0).setStrokeStyle(1.2, 0xffffff, 0.28));
     const hpTrail = this.add.rectangle(bx, 41, BAR_W, 17, 0xff4d6d).setOrigin(0, 0);
     const hp = this.add.rectangle(bx, 41, BAR_W, 17, 0x52f08a).setOrigin(0, 0);
-    const hpGloss = this.add.rectangle(bx, 42, BAR_W, 5, 0xffffff, 0.18).setOrigin(0, 0);
+    const hpGloss = this.add.rectangle(bx, 42, BAR_W, 5, 0xffffff, 0.22).setOrigin(0, 0);
+    const hpTicks = this.add.graphics();
+    hpTicks.lineStyle(1.2, 0x030a15, 0.55);
+    for (let s = 1; s < 5; s += 1) {
+      const tx = bx + (BAR_W * s) / 5;
+      hpTicks.lineBetween(tx, 41, tx, 58);
+    }
     const hpText = text(this, bx + BAR_W / 2, 49.5, "", 12, "#ffffff", "900").setOrigin(0.5);
-    root.add([hpTrail, hp, hpGloss, hpText]);
+    root.add([hpTrail, hp, hpGloss, hpTicks, hpText]);
     root.add(this.add.rectangle(bx, 63, BAR_W, 9, 0x081320).setOrigin(0, 0).setStrokeStyle(1, 0x38bdf8, 0.35));
     const energy = this.add.rectangle(bx, 63, BAR_W, 9, 0x3ad6ff).setOrigin(0, 0);
     const energySheen = this.textures.exists("streak")

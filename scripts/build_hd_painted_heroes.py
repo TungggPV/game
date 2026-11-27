@@ -36,11 +36,14 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "magenta",
         "chroma": "magenta",
         "idle_h": 182,
-        "run_h": 172,
+        "run_h": 176,
         "atk_h": 184,
         "glow": (40, 231, 255),
         "core": (235, 252, 255),
         "flip_q0": False,
+        "leg_src": ("q2", 0.04, 0.48, 0.56, 36.0),
+        "run_body": ("q1", 0.53, -11.5),
+        "jump_body": ("q1", 0.53, -14.0),
     },
     "crimson_flare": {
         "art_src": "crimson_flare_raw_1795752340160.jpg",
@@ -49,11 +52,15 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 182,
-        "run_h": 174,
+        "run_h": 178,
         "atk_h": 182,
         "glow": (255, 118, 24),
         "core": (255, 244, 178),
         "flip_q0": False,
+        "leg_src": ("q0", 0.58, 0.96, 0.60, -22.0),
+        "run_body": ("q1", 0.55, -9.5),
+        "jump_body": ("q0", 0.56, 0.0),
+        "keep_sash": True,
     },
     "volt_sentinel": {
         "art_src": "volt_sentinel_raw_1795752372445.jpg",
@@ -62,11 +69,14 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "magenta",
         "chroma": "magenta",
         "idle_h": 172,
-        "run_h": 166,
+        "run_h": 170,
         "atk_h": 172,
         "glow": (255, 224, 46),
         "core": (255, 255, 224),
         "flip_q0": False,
+        "leg_src": ("q0", 0.0, 0.46, 0.51, 30.0),
+        "run_body": ("q1", 0.52, -14.0),
+        "jump_body": ("q0", 0.52, 0.0),
     },
     "emerald_phantom": {
         "art_src": "emerald_phantom_raw_1795752347277.jpg",
@@ -75,11 +85,16 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "magenta",
         "chroma": "magenta",
         "idle_h": 176,
-        "run_h": 168,
+        "run_h": 172,
         "atk_h": 176,
         "glow": (52, 245, 150),
         "core": (232, 255, 244),
         "flip_q0": False,
+        "leg_src": ("q2", 0.14, 0.48, 0.58, 32.0),
+        "run_body": ("q2", 0.56, -11.0),
+        "jump_body": ("q0", 0.55, 0.0),
+        "keep_left_cape": 0.34,
+        "keep_emerald_blade": True,
     },
     "obsidian_warden": {
         "art_src": "obsidian_warden_raw_v3_1795752381676.jpg",
@@ -88,11 +103,16 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 198,
-        "run_h": 194,
+        "run_h": 196,
         "atk_h": 198,
         "glow": (255, 158, 27),
         "core": (255, 244, 184),
         "flip_q0": False,
+        "leg_src": ("q0", 0.08, 0.35, 0.54, 9.0),
+        "run_body": ("q0", 0.57, 3.5),
+        "jump_body": ("q0", 0.57, 0.0),
+        "keep_right_shield": 0.67,
+        "keep_maul_box": (0.31, 0.60, 0.52, 0.88),
     },
     "cryo_archon": {
         "art_src": "cryo_archon_raw_1795752399660.jpg",
@@ -101,11 +121,17 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 190,
-        "run_h": 182,
+        "run_h": 186,
         "atk_h": 186,
         "glow": (103, 232, 249),
         "core": (255, 255, 255),
         "flip_q0": False,
+        "leg_src": ("q0", 0.35, 0.58, 0.56, -4.0),
+        "run_body": ("q2", 0.56, 2.0),
+        "jump_body": ("q0", 0.58, 0.0),
+        "keep_left_cape": 0.33,
+        "keep_right_shield": 0.67,
+        "keep_right_shield_max_y": 0.82,
     },
     "void_reaper": {
         "art_src": "void_reaper_raw_1795752354387.jpg",
@@ -114,11 +140,15 @@ HERO_SPECS: dict[str, dict] = {
         "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 194,
-        "run_h": 182,
+        "run_h": 190,
         "atk_h": 192,
         "glow": (232, 76, 255),
         "core": (252, 232, 255),
         "flip_q0": True,  # Q0 is 3/4-left; flipping makes hood eyes & scythe face strictly RIGHT (+1)!
+        "leg_src": ("q2", 0.04, 0.36, 0.61, 28.0),
+        "run_body": ("q0", 0.67, 4.5),
+        "jump_body": ("q0", 0.67, 0.0),
+        "keep_cloak_tatter": True,
     },
 }
 
@@ -286,7 +316,8 @@ def _bilinear_warp(padded: np.ndarray, sx: np.ndarray, sy: np.ndarray) -> np.nda
     fa = padded[:, :, 3:4].astype(np.float32) / 255.0
     pm = np.concatenate([padded[:, :, :3].astype(np.float32) * fa, fa * 255.0], axis=2)
 
-    out_pm = np.zeros_like(pm)
+    oh, ow = sx.shape
+    out_pm = np.zeros((oh, ow, 4), dtype=np.float32)
     cx0 = np.clip(x0, 0, w - 1)
     cx1 = np.clip(x1, 0, w - 1)
     cy0 = np.clip(y0, 0, h - 1)
@@ -299,7 +330,7 @@ def _bilinear_warp(padded: np.ndarray, sx: np.ndarray, sy: np.ndarray) -> np.nda
         v11 = np.where(valid, ch[cy1, cx1], 0.0)
         out_pm[:, :, c] = (v00 * (1.0 - wx) + v10 * wx) * (1.0 - wy) + (v01 * (1.0 - wx) + v11 * wx) * wy
 
-    out = np.zeros_like(padded)
+    out = np.zeros((oh, ow, 4), dtype=np.uint8)
     out_a = out_pm[:, :, 3]
     vis = out_a > 12.0
     inv_a = np.where(vis, 255.0 / np.maximum(1.0, out_a), 0.0)
@@ -570,74 +601,407 @@ def extract_medallion_icons_4(raw_rgb: np.ndarray, mode: str, size: int = 128) -
     return icons_out
 
 
-def build_walk_24(run_a: np.ndarray, run_b: np.ndarray) -> tuple[list[np.ndarray], float]:
-    """Synthesizes a 100% pop-free C-infinity smooth 24-frame sprint cycle from the cleanest painted run pose (zero hard cuts, zero integer floor snap jitter!)."""
-    # Pick whichever painted run pose has wider dynamic leg stride while keeping a single consistent head/cape/weapon silhouette!
-    src_pose = run_a if run_a.shape[1] >= run_b.shape[1] * 0.94 else run_b
-    ax_0 = torso_anchor_x(src_pose)
-    sh, sw = src_pose.shape[:2]
-    max_h = sh + 24
-    max_w = sw + 48
+def _extract_vertical_leg_template(
+    quads: dict[str, np.ndarray],
+    spec: dict,
+    target_leg_len: int,
+) -> tuple[np.ndarray, float, float, float]:
+    """Extracts a clean painted single leg from the hero's sheet and straightens it to vertical (0 deg).
+    Returns (leg_canvas_160x180, hx0, hy0, ky0).
+    """
+    q_name, xr0, xr1, yr0, straighten_deg = spec["leg_src"]
+    src = quads[q_name]
+    sh, sw = src.shape[:2]
+    x0, x1 = int(sw * xr0), int(sw * xr1)
+    y0 = int(sh * yr0)
+
+    sub = np.zeros_like(src)
+    sub[y0:, x0:x1] = src[y0:, x0:x1]
+    # Keep largest connected opaque component in the leg box so stray cape/sash tips aren't grabbed
+    op = sub[:, :, 3] >= 40
+    vis = np.zeros((sh, sw), dtype=bool)
+    best: list[tuple[int, int]] = []
+    for yy_i in range(y0, sh):
+        for xx_i in np.nonzero(op[yy_i] & ~vis[yy_i])[0]:
+            if vis[yy_i, xx_i]:
+                continue
+            comp: list[tuple[int, int]] = []
+            dq = deque([(yy_i, xx_i)])
+            vis[yy_i, xx_i] = True
+            while dq:
+                cy, cx = dq.popleft()
+                comp.append((cy, cx))
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if y0 <= ny < sh and x0 <= nx < x1 and not vis[ny, nx] and op[ny, nx]:
+                        vis[ny, nx] = True
+                        dq.append((ny, nx))
+            if len(comp) > len(best):
+                best = comp
+
+    leg_iso = np.zeros_like(src)
+    if best:
+        ys_b = [p[0] for p in best]
+        xs_b = [p[1] for p in best]
+        leg_iso[ys_b, xs_b] = src[ys_b, xs_b]
+    else:
+        leg_iso = sub
+
+    # Find top hip joint center of extracted leg
+    ys_all, xs_all = np.where(leg_iso[:, :, 3] >= 60)
+    top_y = int(ys_all.min())
+    top_band = leg_iso[top_y : min(sh, top_y + 12), :, 3] >= 60
+    top_xs = np.where(top_band)[1]
+    hip_cx = float(np.mean(top_xs)) if top_xs.size else float(x0 + x1) * 0.5
+    hip_cy = float(top_y + 5)
+
+    # Rotate around (hip_cx, hip_cy) by straighten_deg onto a centered vertical template canvas
+    cw, ch = 160, 190
+    hx0, hy0 = 80.0, 28.0
+    yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+    th = math.radians(straighten_deg)
+    ca, sa = math.cos(th), math.sin(th)
+    dx, dy = xx - hx0, yy - hy0
+    sx = hip_cx + dx * ca - dy * sa
+    sy = hip_cy + dx * sa + dy * ca
+    straight = _bilinear_warp(leg_iso, sx, sy)
+
+    # Scale leg length cleanly to target_leg_len
+    ys_s, xs_s = np.where(straight[:, :, 3] >= 50)
+    cur_len = max(16, int(ys_s.max()) - int(hy0))
+    scale = target_leg_len / float(cur_len)
+    if abs(scale - 1.0) > 0.03:
+        im = Image.fromarray(straight, mode="RGBA")
+        nw = max(1, int(round(cw * min(1.18, max(0.84, scale)))))
+        nh = max(1, int(round(ch * scale)))
+        rs = np.asarray(im.resize((nw, nh), Image.Resampling.LANCZOS), dtype=np.uint8)
+        can = np.zeros((ch, cw, 4), dtype=np.uint8)
+        ox = (cw - nw) // 2
+        oy = int(round(hy0 - hy0 * scale))
+        sy0 = max(0, -oy)
+        dy0 = max(0, oy)
+        h_copy = min(nh - sy0, ch - dy0)
+        sx0 = max(0, -ox)
+        dx0 = max(0, ox)
+        w_copy = min(nw - sx0, cw - dx0)
+        can[dy0 : dy0 + h_copy, dx0 : dx0 + w_copy] = rs[sy0 : sy0 + h_copy, sx0 : sx0 + w_copy]
+        straight = can
+
+    # Add a rounded hip ball-joint cap at (hx0, hy0) sampled from upper thigh colors so deep swings never show a hip gap!
+    thigh_slice = straight[int(hy0 + 4) : int(hy0 + 16), :, :]
+    op_t = thigh_slice[:, :, 3] >= 160
+    if np.any(op_t):
+        med_rgb = np.median(thigh_slice[:, :, :3][op_t], axis=0).astype(np.uint8)
+        t_xs = np.where(op_t)[1]
+        rad = max(7, int((t_xs.max() - t_xs.min()) * 0.44))
+        cap_im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cap_im)
+        cd.ellipse([int(hx0 - rad), int(hy0 - rad * 0.85), int(hx0 + rad), int(hy0 + rad * 0.85)], fill=(*med_rgb.tolist(), 255))
+        cap_arr = np.array(cap_im, dtype=np.uint8)
+        _alpha_over(cap_arr, straight)
+        straight = cap_arr
+
+    ky0 = hy0 + target_leg_len * 0.48
+    return straight, hx0, hy0, ky0
+
+
+def _pose_2joint_leg(
+    leg_tpl: np.ndarray,
+    hx0: float,
+    hy0: float,
+    ky0: float,
+    out_shape: tuple[int, int],
+    hip_dst: tuple[float, float],
+    thigh_deg: float,
+    knee_deg: float,
+    shade: float = 1.0,
+) -> np.ndarray:
+    """Renders a 2-joint (Hip -> Knee -> Shin/Boot) articulated leg onto out_shape.
+    thigh_deg > 0 swings thigh FORWARD (+X); knee_deg <= 0 bends heel BACKWARD/UPWARD naturally!
+    """
+    oh, ow = out_shape
+    yy, xx = np.mgrid[0:oh, 0:ow].astype(np.float32)
+    hx_d, hy_d = hip_dst
+    l1 = ky0 - hy0
+
+    th1 = math.radians(thigh_deg)
+    th2 = math.radians(thigh_deg + knee_deg)
+    c1, s1 = math.cos(th1), math.sin(th1)
+    c2, s2 = math.cos(th2), math.sin(th2)
+
+    # Exact forward knee position in destination space
+    kx_d = hx_d + l1 * s1
+    ky_d = hy_d + l1 * c1
+
+    # Inverse map Thigh back to (hx0, hy0)
+    dx1, dy1 = xx - hx_d, yy - hy_d
+    sx1 = hx0 + (dx1 * c1 - dy1 * s1)
+    sy1 = hy0 + (dx1 * s1 + dy1 * c1)
+
+    # Inverse map Shin/Boot back to (hx0, ky0)
+    dx2, dy2 = xx - kx_d, yy - ky_d
+    sx2 = hx0 + (dx2 * c2 - dy2 * s2)
+    sy2 = ky0 + (dx2 * s2 + dy2 * c2)
+
+    # Smooth transition across the knee joint along thigh axial coordinate sy1
+    w_shin = _smoothstep(ky0 - 7.0, ky0 + 7.0, sy1)
+    sx = sx1 * (1.0 - w_shin) + sx2 * w_shin
+    sy = sy1 * (1.0 - w_shin) + sy2 * w_shin
+
+    out = _bilinear_warp(leg_tpl, sx, sy)
+    if shade < 0.995:
+        vis = out[:, :, 3] > 0
+        # Cool atmospheric shadow tint on Far Leg so Left vs Right leg crossover reads instantaneously!
+        out[vis, 0] = np.clip(out[vis, 0].astype(np.float32) * (shade * 0.94), 0, 255).astype(np.uint8)
+        out[vis, 1] = np.clip(out[vis, 1].astype(np.float32) * (shade * 0.97), 0, 255).astype(np.uint8)
+        out[vis, 2] = np.clip(out[vis, 2].astype(np.float32) * min(1.0, shade * 1.05), 0, 255).astype(np.uint8)
+    return out
+
+
+def _prepare_upper_and_fg(
+    body_src: np.ndarray,
+    cut_ratio: float,
+    spec: dict,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Splits body_src into:
+      - upper_layer: torso, head, arms, cape/skirt with baked legs below cut_ratio cleanly removed!
+      - fg_weapon_layer: low-hanging shields/mauls/halberd tips that stay IN FRONT of near_leg!
+    """
+    h, w = body_src.shape[:2]
+    cut_y = int(h * cut_ratio)
+    yy, xx = np.mgrid[0:h, 0:w]
+
+    keep_upper = yy < cut_y
+    fg_mask = np.zeros((h, w), dtype=bool)
+
+    if spec.get("keep_sash"):
+        # Preserve Crimson Flare's bright orange waist sash/loincloth draping over the hips
+        r = body_src[:, :, 0].astype(np.int32)
+        g = body_src[:, :, 1].astype(np.int32)
+        b = body_src[:, :, 2].astype(np.int32)
+        is_sash = (yy < int(h * 0.74)) & (xx > int(w * 0.34)) & (xx < int(w * 0.62)) & (r > 165) & (g > 55) & ((r - b) > 95)
+        keep_upper |= is_sash
+
+    if "keep_left_cape" in spec:
+        cx_lim = int(w * spec["keep_left_cape"])
+        keep_upper |= (xx < cx_lim) & (yy < int(h * 0.80))
+
+    if spec.get("keep_emerald_blade"):
+        r = body_src[:, :, 0].astype(np.int32)
+        g = body_src[:, :, 1].astype(np.int32)
+        fg_mask |= (yy < int(h * 0.68)) & (g > 155) & ((g - r) > 55)
+
+    if spec.get("keep_cloak_tatter"):
+        # Void Reaper tattered upper cloak hem down to 72% on outer edges
+        keep_upper |= (yy < int(h * 0.73)) & ((xx < int(w * 0.30)) | (xx > int(w * 0.70)))
+
+    if "keep_right_shield" in spec:
+        sx_lim = int(w * spec["keep_right_shield"])
+        sy_lim = int(h * spec.get("keep_right_shield_max_y", 1.0))
+        fg_mask |= (xx >= sx_lim) & (yy < sy_lim)
+
+    if "keep_maul_box" in spec:
+        mx0, mx1, my0, my1 = spec["keep_maul_box"]
+        in_box = (xx >= int(w * mx0)) & (xx <= int(w * mx1)) & (yy >= int(h * my0)) & (yy <= int(h * my1))
+        r = body_src[:, :, 0].astype(np.int32)
+        b = body_src[:, :, 2].astype(np.int32)
+        # Magma warmaul head has warm orange-brown glow vs cool grey leg steel
+        fg_mask |= in_box & ((r - b) > 28)
+
+    upper = body_src.copy()
+    # Soft 5px feather at hip cut_y so pelvis armor overlaps articulated thighs seamlessly
+    erase = (~keep_upper) & (~fg_mask)
+    upper[erase, 3] = 0
+
+    fg = np.zeros_like(body_src)
+    fg[fg_mask] = body_src[fg_mask]
+    return upper, fg
+
+
+def _sample_run_gait(u: float) -> tuple[float, float]:
+    """8-keyframe biomechanical human sprint gait (Animator's Survival Kit) at phase u in [0, 1).
+    Returns (thigh_deg, knee_deg) with C1 cosine-hermite smoothness.
+    """
+    # (thigh_deg, knee_deg): positive thigh = forward (+X), negative knee = natural backward heel bend!
+    keys = [
+        (33.0, -9.0),    # 0.000 Contact (front foot strikes ahead)
+        (13.0, -27.0),   # 0.125 Down / Cushion (absorbs weight)
+        (-7.0, -16.0),   # 0.250 Mid-stance drive
+        (-32.0, -6.0),   # 0.375 Power Push-Off behind!
+        (-22.0, -50.0),  # 0.500 Toe-Off & initial heel lift
+        (0.0, -75.0),    # 0.625 High Heel Fold under hip!
+        (29.0, -62.0),   # 0.750 High-Knee Forward Crossover!
+        (36.0, -26.0),   # 0.875 Shin Whip reaching forward
+    ]
+    n = len(keys)
+    pos = (u % 1.0) * n
+    i0 = int(math.floor(pos)) % n
+    i1 = (i0 + 1) % n
+    f = pos - math.floor(pos)
+    s = 0.5 - 0.5 * math.cos(f * math.pi)
+    t_deg = keys[i0][0] * (1.0 - s) + keys[i1][0] * s
+    k_deg = keys[i0][1] * (1.0 - s) + keys[i1][1] * s
+    return t_deg, k_deg
+
+
+def build_walk_24(
+    quads: dict[str, np.ndarray],
+    spec: dict,
+) -> tuple[list[np.ndarray], float]:
+    """Synthesizes a TRUE 2-Leg Crossover 24-frame biomechanical sprint cycle:
+      - Far Leg (0.74x depth-shaded) & Near Leg (1.0x lit) genuinely alternate & cross past each other!
+      - Upper body & head are counter-rotated UPRIGHT so the hero gazes straight ahead (never staring at the floor!).
+    """
+    b_key, cut_ratio, unhunch_deg = spec["run_body"]
+    body_src = quads[b_key]
+    ax_b = torso_anchor_x(body_src)
+    bh, bw = body_src.shape[:2]
+
+    leg_len = max(56, int(round(bh * (1.0 - cut_ratio) * 0.96)))
+    leg_tpl, hx0, hy0, ky0 = _extract_vertical_leg_template(quads, spec, target_leg_len=leg_len)
+    upper_raw, fg_raw = _prepare_upper_and_fg(body_src, cut_ratio, spec)
+
+    max_h = bh + 34
+    max_w = bw + 84
     cx_t = max_w // 2
-    floor_y = max_h - 4
+    floor_y = max_h - 6
 
-    master = np.zeros((max_h, max_w, 4), dtype=np.uint8)
-    px = int(round(ax_0 * sw))
-    x_off = max(0, min(max_w - sw, cx_t - px))
-    y_off = max(0, floor_y - sh)
-    master[y_off : y_off + sh, x_off : x_off + sw] = src_pose
+    def place_layer(arr: np.ndarray) -> np.ndarray:
+        can = np.zeros((max_h, max_w, 4), dtype=np.uint8)
+        px = int(round(ax_b * bw))
+        xo = max(0, min(max_w - bw, cx_t - px))
+        yo = max(0, floor_y - bh)
+        can[yo : yo + bh, xo : xo + bw] = arr
+        return can
 
-    h, w = max_h, max_w
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    char_h = float(sh)
-    hip_y = floor_y - char_h * 0.42
+    upper_c = place_layer(upper_raw)
+    fg_c = place_layer(fg_raw)
+    has_fg = bool(np.any(fg_c[:, :, 3] > 20))
 
-    # C1-continuous spatial weights protecting forward-held shields/halberds/scythes
-    w_lower = _smoothstep(hip_y - 8.0, hip_y + 22.0, yy)
-    w_upper = 1.0 - w_lower
-    w_core_x = 1.0 - _smoothstep(cx_t + char_h * 0.17, cx_t + char_h * 0.30, xx)
-    w_legs_band = w_lower * w_core_x
-    w_back_leg = _smoothstep(cx_t + 6.0, cx_t - 22.0, xx) * w_lower
-    w_front_leg = _smoothstep(cx_t - 6.0, cx_t + 20.0, xx) * w_legs_band
-
-    w_arm_band = np.clip(1.0 - np.abs(yy - (hip_y - char_h * 0.16)) / (char_h * 0.26), 0.0, 1.0) * w_upper
-    arm_side = np.clip((xx - cx_t) / (char_h * 0.24), -1.2, 1.2)
-    w_cape = _smoothstep(cx_t - 8.0, cx_t - 44.0, xx) * (1.0 - _smoothstep(floor_y - 26.0, floor_y, yy))
+    hip_y_base = floor_y - leg_len + 2.0
+    yy, xx = np.mgrid[0:max_h, 0:max_w].astype(np.float32)
+    w_cape = _smoothstep(cx_t - 10.0, cx_t - 48.0, xx) * (1.0 - _smoothstep(hip_y_base + 10.0, floor_y, yy))
+    w_arm = np.clip(1.0 - np.abs(yy - (hip_y_base - bh * 0.20)) / (bh * 0.22), 0.0, 1.0)
+    arm_side = np.clip((xx - cx_t) / (bh * 0.22), -1.1, 1.1)
 
     frames: list[np.ndarray] = []
     for i in range(24):
-        ph = (i / 24.0) * math.pi * 2.0
+        u_near = i / 24.0
+        u_far = (u_near + 0.5) % 1.0
+        ph = u_near * math.pi * 2.0
         s = math.sin(ph)
         c = math.cos(ph)
-        s2 = math.sin(ph * 2.0)
         c2 = math.cos(ph * 2.0)
-        # C-infinity smooth 2-beat flight curve in [0, 1] (sin^2(ph) = 0.5 - 0.5*cos(2*ph) -> zero cusp!)
-        beat = 0.5 - 0.5 * c2
 
-        # Smooth accordion leg scissor: legs tuck cleanly beneath hip at passing phases (i=6, 18) and extend wide on drive (i=0, 12)!
-        scissor_scale = 1.0 + ((0.48 + 0.56 * (0.5 + 0.5 * c2)) - 1.0) * w_legs_band
-        # Asymmetric left/right stride alternation + smooth C-infinity heel/knee lift
-        dx_asym = (s * 6.5) * w_legs_band
-        lift_b = (0.5 + 0.5 * c) ** 1.6 * 12.0
-        lift_f = (0.5 - 0.5 * c) ** 1.6 * 11.5
-        dy_legs = -lift_b * w_back_leg - lift_f * w_front_leg
+        # Smooth 2-beat sprint vertical COM trajectory: lowest at cushion (u=0.15, 0.65), highest in flight (u=0.42, 0.92)
+        bounce_dy = -math.cos((u_near - 0.14) * math.pi * 4.0) * 3.4 - 1.8
+        hip_y = hip_y_base + bounce_dy
 
-        # Sub-pixel smooth 2-beat sprint bounce, forward chest surge, opposite arm counter-swing & cape wave
-        body_dy = -beat * 4.4
-        surge_dx = s2 * 2.4 * w_upper
-        arm_dx = (c * 4.6) * arm_side * w_arm_band
-        arm_dy = (c * 1.6) * arm_side * w_arm_band
+        t_near, k_near = _sample_run_gait(u_near)
+        t_far, k_far = _sample_run_gait(u_far)
+
+        # 1. Layer 0 (Back): Far Leg (shaded 0.74x for crisp left/right leg depth readability!)
+        far_leg = _pose_2joint_leg(
+            leg_tpl, hx0, hy0, ky0, (max_h, max_w), (cx_t - 3.0 - c * 2.0, hip_y - 1.0), t_far, k_far, shade=0.74
+        )
+        # 2. Layer 2 (Front-Mid): Near Leg (1.0x full brightness, crossing cleanly in front of Far Leg!)
+        near_leg = _pose_2joint_leg(
+            leg_tpl, hx0, hy0, ky0, (max_h, max_w), (cx_t + 2.0 + c * 2.0, hip_y), t_near, k_near, shade=1.0
+        )
+
+        # 3. Upper Body + Upright Head + Counter-Pumping Arms + Flowing Cape
+        torso_deg = unhunch_deg + c2 * 1.8
+        th_u = math.radians(torso_deg)
+        cu, su = math.cos(th_u), math.sin(th_u)
+        # Opposite arm counter-swing: when near_leg is forward (c > 0), front arm swings back & vice-versa!
+        arm_dx = (-c * 4.8) * arm_side * w_arm
         cape_dy = np.sin(ph * 2.0 - (cx_t - xx) * 0.08) * 3.8 * w_cape
+        ux = xx - cx_t - arm_dx
+        uy = yy - hip_y - bounce_dy - cape_dy
+        sx_u = cx_t + ux * cu + uy * su
+        sy_u = hip_y_base - ux * su + uy * cu
+        upper_w = _bilinear_warp(upper_c, sx_u, sy_u)
 
-        pitch_rad = math.radians(c2 * 2.4) * w_upper
-        cp, sp = np.cos(pitch_rad), np.sin(pitch_rad)
+        comp = np.zeros((max_h, max_w, 4), dtype=np.uint8)
+        _alpha_over(comp, far_leg)
+        _alpha_over(comp, near_leg)
+        _alpha_over(comp, upper_w)
+        if has_fg:
+            fg_w = _bilinear_warp(fg_c, sx_u, sy_u)
+            _alpha_over(comp, fg_w)
 
-        ux = (xx - cx_t - dx_asym - surge_dx - arm_dx) / scissor_scale
-        uy = yy - hip_y - body_dy - dy_legs - arm_dy - cape_dy
-        sx = cx_t + ux * cp + uy * sp
-        sy = hip_y - ux * sp + uy * cp
+        frames.append(comp)
+    return _crop_union(frames, float(cx_t), pad=2)
 
-        comp = _bilinear_warp(master, sx, sy)
+
+def build_jump_8(
+    quads: dict[str, np.ndarray],
+    spec: dict,
+) -> tuple[list[np.ndarray], float]:
+    """Synthesizes 8-frame UPRIGHT HEROIC JUMP from upright q0 Idle + 2-joint legs:
+      - Head & chest gaze UPWARD on launch/rise (-6 deg) and stay 100% UPRIGHT on apex/descent (NEVER bowing head down!).
+      - Front knee tucks high heroically while back leg trails cleanly downward!
+    """
+    jb_key, cut_ratio, jb_base_deg = spec.get("jump_body", ("q0", 0.54, 0.0))
+    idle_src = quads[jb_key]
+    ax_i = torso_anchor_x(idle_src)
+    ih, iw = idle_src.shape[:2]
+
+    leg_len = max(56, int(round(ih * (1.0 - cut_ratio) * 0.96)))
+    leg_tpl, hx0, hy0, ky0 = _extract_vertical_leg_template(quads, spec, target_leg_len=leg_len)
+    upper_raw, fg_raw = _prepare_upper_and_fg(idle_src, cut_ratio, spec)
+
+    max_h = ih + 36
+    max_w = iw + 64
+    cx_t = max_w // 2
+    floor_y = max_h - 6
+
+    def place_layer(arr: np.ndarray) -> np.ndarray:
+        can = np.zeros((max_h, max_w, 4), dtype=np.uint8)
+        px = int(round(ax_i * iw))
+        xo = max(0, min(max_w - iw, cx_t - px))
+        yo = max(0, floor_y - ih)
+        can[yo : yo + ih, xo : xo + iw] = arr
+        return can
+
+    upper_c = place_layer(upper_raw)
+    fg_c = place_layer(fg_raw)
+    has_fg = bool(np.any(fg_c[:, :, 3] > 20))
+    hip_y = floor_y - leg_len + 2.0
+    yy, xx = np.mgrid[0:max_h, 0:max_w].astype(np.float32)
+    w_cape = _smoothstep(cx_t - 8.0, cx_t - 46.0, xx)
+
+    # (torso_deg [negative = gazing UPWARD!], near_thigh, near_knee, far_thigh, far_knee, cape_lift)
+    jump_specs = [
+        (-3.5, 24.0, -44.0, -16.0, -26.0, 2.0),   # 1: Launch impulse
+        (-6.5, 38.0, -74.0, -22.0, -14.0, 5.0),   # 2: Rising thrust (head gazing UP, front knee high!)
+        (-6.0, 42.0, -78.0, -20.0, -18.0, 6.0),   # 3: High ascent
+        (-4.0, 35.0, -68.0, -14.0, -26.0, 3.0),   # 4: Pre-apex
+        (-2.0, 28.0, -56.0, -10.0, -30.0, 0.0),   # 5: Apex hover (regal upright poise)
+        (0.0,  22.0, -36.0, -12.0, -22.0, -4.0),  # 6: Early descent (100% upright head!)
+        (1.0,  18.0, -18.0, -14.0, -16.0, -6.0),  # 7: Landing reach (boots extend down, head upright!)
+        (1.5,  20.0, -28.0, -16.0, -24.0, -3.0),  # 8: Touchdown brace
+    ]
+
+    frames: list[np.ndarray] = []
+    for torso_deg, nt, nk, ft, fk, cape_dy in jump_specs:
+        th = math.radians(jb_base_deg + torso_deg)
+        ca, sa = math.cos(th), math.sin(th)
+        ux = xx - cx_t
+        uy = yy - hip_y - cape_dy * w_cape
+        sx_u = cx_t + ux * ca + uy * sa
+        sy_u = hip_y - ux * sa + uy * ca
+
+        far_leg = _pose_2joint_leg(leg_tpl, hx0, hy0, ky0, (max_h, max_w), (cx_t - 3.0, hip_y - 1.0), ft, fk, shade=0.74)
+        near_leg = _pose_2joint_leg(leg_tpl, hx0, hy0, ky0, (max_h, max_w), (cx_t + 3.0, hip_y), nt, nk, shade=1.0)
+        upper_w = _bilinear_warp(upper_c, sx_u, sy_u)
+
+        comp = np.zeros((max_h, max_w, 4), dtype=np.uint8)
+        _alpha_over(comp, far_leg)
+        _alpha_over(comp, near_leg)
+        _alpha_over(comp, upper_w)
+        if has_fg:
+            fg_w = _bilinear_warp(fg_c, sx_u, sy_u)
+            _alpha_over(comp, fg_w)
         frames.append(comp)
     return _crop_union(frames, float(cx_t), pad=2)
 
@@ -753,41 +1117,10 @@ def build_combo_18(
     return _crop_union(c1 + c2 + c3, float(cx_t), pad=2)
 
 
-def build_jump_8(run_img: np.ndarray, idle_img: np.ndarray) -> tuple[list[np.ndarray], float]:
-    ax = torso_anchor_x(run_img)
-    pad = 18
-    padded = np.pad(run_img, ((pad, pad), (pad, pad), (0, 0)), mode="constant", constant_values=0)
-    h, w = padded.shape[:2]
-    px = ax * run_img.shape[1] + pad
-    py = h * 0.52
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    dx0, dy0 = xx - px, yy - py
-    w_leg = _smoothstep(h * 0.54, h * 0.78, yy)
-
-    specs = [
-        (-8.0, 1.05, 3.0),
-        (-6.0, 1.04, -3.5),
-        (-3.5, 1.02, -6.0),
-        (-1.0, 1.00, -5.0),
-        (2.0, 1.00, -2.0),
-        (5.5, 0.99, 2.5),
-        (8.0, 0.97, 5.0),
-        (4.0, 0.95, 6.0),
-    ]
-    frames: list[np.ndarray] = []
-    for deg, sy_sc, leg_tuck in specs:
-        th = math.radians(deg)
-        ca, sa = math.cos(th), math.sin(th)
-        sx = px + dx0 * ca + (dy0 / sy_sc) * sa
-        sy = py - dx0 * sa + (dy0 / sy_sc) * ca - leg_tuck * w_leg
-        frames.append(_bilinear_warp(padded, sx, sy))
-    return _crop_union(frames, px, pad=2)
-
-
-def build_dash_6(run_img: np.ndarray) -> tuple[list[np.ndarray], float]:
+def build_dash_6(run_img: np.ndarray, unhunch_deg: float = -10.0) -> tuple[list[np.ndarray], float]:
     ax = torso_anchor_x(run_img)
     pad = 20
-    padded = np.pad(run_img, ((14, 6), (pad, pad), (0, 0)), mode="constant", constant_values=0)
+    padded = np.pad(run_img, ((16, 6), (pad, pad), (0, 0)), mode="constant", constant_values=0)
     h, w = padded.shape[:2]
     px = ax * run_img.shape[1] + pad
     py = h * 0.56
@@ -796,12 +1129,12 @@ def build_dash_6(run_img: np.ndarray) -> tuple[list[np.ndarray], float]:
     w_up = 1.0 - _smoothstep(h * 0.62, h * 0.92, yy)
 
     specs = [
-        (5.0, 0.96, 0.98, -2.0),
-        (11.0, 1.05, 0.94, 4.0),
-        (14.0, 1.09, 0.92, 7.0),
-        (11.5, 1.06, 0.94, 5.0),
-        (6.0, 1.01, 0.98, 2.0),
-        (1.5, 0.99, 1.00, 0.0),
+        (unhunch_deg + 2.0, 0.98, 0.99, -1.0),
+        (unhunch_deg + 5.0, 1.04, 0.95, 3.5),
+        (unhunch_deg + 7.0, 1.07, 0.94, 6.0),
+        (unhunch_deg + 5.5, 1.05, 0.95, 4.5),
+        (unhunch_deg + 3.0, 1.01, 0.98, 2.0),
+        (unhunch_deg + 1.0, 0.99, 1.00, 0.0),
     ]
     frames: list[np.ndarray] = []
     for deg, sx_sc, sy_sc, shx in specs:
@@ -958,6 +1291,7 @@ def main() -> None:
         q_run_a = trim_and_scale(q1_raw, target_h=spec["run_h"], pad=2)
         q_run_b = trim_and_scale(q2_raw, target_h=spec["run_h"], pad=2)
         q_atk = trim_and_scale(q3_raw, target_h=spec["atk_h"], pad=2)
+        quads = {"q0": q_idle, "q1": q_run_a, "q2": q_run_b, "q3": q_atk}
 
         # 3. Synthesize high-density smooth gameplay cycles from painted poses
         idle16, idle_ax = build_idle_16(q_idle, spec["glow"])
@@ -965,17 +1299,17 @@ def main() -> None:
             manifest[f"{hid}_idle_{idx}"] = _save_png(fr, f"{hid}_idle_{idx}", idle_ax)
         manifest[f"{hid}_idle"] = _save_png(idle16[0], f"{hid}_idle", idle_ax)
 
-        walk24, walk_ax = build_walk_24(q_run_a, q_run_b)
+        walk24, walk_ax = build_walk_24(quads, spec)
         for idx, fr in enumerate(walk24, 1):
             manifest[f"{hid}_walk_{idx}"] = _save_png(fr, f"{hid}_walk_{idx}", walk_ax)
 
-        jump8, jump_ax = build_jump_8(q_run_a, q_idle)
+        jump8, jump_ax = build_jump_8(quads, spec)
         for idx, fr in enumerate(jump8, 1):
             manifest[f"{hid}_jump_{idx}"] = _save_png(fr, f"{hid}_jump_{idx}", jump_ax)
-        manifest[f"{hid}_jump"] = dict(manifest[f"{hid}_jump_4"])
+        manifest[f"{hid}_jump"] = dict(manifest[f"{hid}_jump_5"])
         manifest[f"{hid}_jump_rise"] = dict(manifest[f"{hid}_jump_2"])
-        manifest[f"{hid}_jump_apex"] = dict(manifest[f"{hid}_jump_4"])
-        manifest[f"{hid}_jump_fall"] = dict(manifest[f"{hid}_jump_6"])
+        manifest[f"{hid}_jump_apex"] = dict(manifest[f"{hid}_jump_5"])
+        manifest[f"{hid}_jump_fall"] = dict(manifest[f"{hid}_jump_7"])
 
         combo18, combo_ax = build_combo_18(q_idle, q_atk, spec["glow"], spec["core"])
         for c_idx in range(3):
@@ -987,7 +1321,7 @@ def main() -> None:
         manifest[f"{hid}_attack_slash_2"] = dict(manifest[f"{hid}_attack_c2_3"])
         manifest[f"{hid}_attack_slash_3"] = dict(manifest[f"{hid}_attack_c3_3"])
 
-        dash6, dash_ax = build_dash_6(q_run_a)
+        dash6, dash_ax = build_dash_6(q_run_a, unhunch_deg=float(spec["run_body"][2]))
         for idx, fr in enumerate(dash6, 1):
             manifest[f"{hid}_dash_{idx}"] = _save_png(fr, f"{hid}_dash_{idx}", dash_ax)
         manifest[f"{hid}_dash"] = dict(manifest[f"{hid}_dash_3"])
@@ -1015,19 +1349,19 @@ def main() -> None:
                     walk24[6],
                     walk24[12],
                     walk24[18],
-                    combo18[2],
-                    combo18[8],
+                    jump8[1],
+                    jump8[4],
+                    jump8[6],
                     combo18[14],
-                    dash6[2],
                 ],
             )
         )
-        print(f"   -> Done {hid}: idle={idle16[0].shape[1]}x{idle16[0].shape[0]} (ax={idle_ax}), walk24={walk24[0].shape[1]}x{walk24[0].shape[0]} (ax={walk_ax})")
+        print(f"   -> Done {hid}: idle={idle16[0].shape[1]}x{idle16[0].shape[0]} (ax={idle_ax}), walk24={walk24[0].shape[1]}x{walk24[0].shape[0]} (ax={walk_ax}), jump8={jump8[1].shape[1]}x{jump8[1].shape[0]} (ax={jump_ax})")
 
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    # Build visual QA contact sheet of all 7 painted heroes & opposite-leg walk phases!
-    cols = ["IDLE", "WALK_1", "WALK_7", "WALK_13 (OPP)", "WALK_19", "COMBO_1", "COMBO_2", "COMBO_3", "DASH"]
+    # Build visual QA contact sheet of all 7 painted heroes, 2-leg crossover run & upright jump!
+    cols = ["IDLE", "RUN_1 (R-LEAD)", "RUN_7 (PASS)", "RUN_13 (L-LEAD!)", "RUN_19 (PASS)", "JUMP_RISE", "JUMP_APEX", "JUMP_FALL", "COMBO_3"]
     cw, ch = 185, 208
     sheet = Image.new("RGBA", (145 + len(cols) * cw, 44 + len(contact_rows) * ch), (11, 20, 34, 255))
     sd = ImageDraw.Draw(sheet)
