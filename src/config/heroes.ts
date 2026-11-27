@@ -1,20 +1,25 @@
 import type { HeroElement } from "../systems/Fx";
 import type { SkillSlot } from "./constants";
 
-export type ArmorSkinId = "default" | "gold" | "blood_moon" | "nebula";
+export type ArmorSkinId = "default" | "gold" | "blood_moon" | "nebula" | "cyber_jade" | "arctic_zero";
 
 export type ArmorSkinDef = {
   id: ArmorSkinId;
   name: string;
   accent: number | null;
   light: number | null;
+  tintTop?: number;
+  tintBottom?: number;
+  sheen?: number;
 };
 
 export const ARMOR_SKINS: ArmorSkinDef[] = [
-  { id: "default", name: "Mặc Định", accent: null, light: null },
-  { id: "gold", name: "Hoàng Kim", accent: 0xfbbf24, light: 0xfff8d6 },
-  { id: "blood_moon", name: "Huyết Nhật", accent: 0xff2255, light: 0xffc2d1 },
-  { id: "nebula", name: "Tinh Vân", accent: 0xc084fc, light: 0xe0f2fe },
+  { id: "default", name: "Nguyên Bản", accent: null, light: null },
+  { id: "gold", name: "Hoàng Kim Thánh Giáp", accent: 0xfbbf24, light: 0xfff8d6, tintTop: 0xfffbeb, tintBottom: 0xf59e0b, sheen: 0xfde047 },
+  { id: "blood_moon", name: "Huyết Nhật Ám Sát", accent: 0xff2255, light: 0xffc2d1, tintTop: 0xffe4e6, tintBottom: 0xe11d48, sheen: 0xff3366 },
+  { id: "nebula", name: "Tinh Vân Vũ Trụ", accent: 0xc084fc, light: 0xe0f2fe, tintTop: 0xbae6fd, tintBottom: 0xa855f7, sheen: 0xd946ef },
+  { id: "cyber_jade", name: "Lục Bảo Ma Trận", accent: 0x10b981, light: 0xd1fae5, tintTop: 0xecfdf5, tintBottom: 0x10b981, sheen: 0x34d399 },
+  { id: "arctic_zero", name: "Bạch Ngân Cực Hàn", accent: 0x38bdf8, light: 0xffffff, tintTop: 0xffffff, tintBottom: 0x38bdf8, sheen: 0x7dd3fc },
 ];
 
 const SKIN_STORAGE_KEY = "element-armor.skin.v1";

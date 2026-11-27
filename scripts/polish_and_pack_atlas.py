@@ -173,10 +173,23 @@ def polish_fx_sprite(im: Image.Image, key: str) -> Image.Image:
     return Image.fromarray(arr.astype(np.uint8), "RGBA")
 
 
+HERO_PREFIXES = (
+    "nova_blade_",
+    "crimson_flare_",
+    "volt_sentinel_",
+    "emerald_phantom_",
+    "obsidian_warden_",
+    "cryo_archon_",
+    "void_reaper_",
+)
+
+
 def polish_sprite(path: Path, key: str, is_actor: bool) -> Image.Image:
     im = Image.open(path).convert("RGBA")
     if key.startswith("fx_"):
         return polish_fx_sprite(im, key)
+    if key.startswith(HERO_PREFIXES):
+        return im
     if is_actor:
         arr = np.array(im, dtype=np.uint8)
         scrub_grey_pockets(arr)
@@ -207,7 +220,8 @@ def main() -> None:
     for key, entry in manifest.items():
         if key.startswith("bg_"):
             continue
-        fname = entry["file"]
+        fname = entry.get("file", f"{key}.png")
+        entry["file"] = fname
         key_to_file[key] = fname
         if fname not in unique_items:
             p = GAME_DIR / fname

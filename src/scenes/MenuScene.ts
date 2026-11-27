@@ -32,7 +32,13 @@ export class MenuScene extends Phaser.Scene {
   private picks: [number, number] = [0, 1];
   private modeButtons: Button[] = [];
   private diffButtons: Button[] = [];
-  private cards: { root: Phaser.GameObjects.Container; frame: Phaser.GameObjects.Rectangle; p1: Phaser.GameObjects.Text; p2: Phaser.GameObjects.Text }[] = [];
+  private cards: {
+    root: Phaser.GameObjects.Container;
+    frame: Phaser.GameObjects.Rectangle;
+    idle: Phaser.GameObjects.Image;
+    p1: Phaser.GameObjects.Text;
+    p2: Phaser.GameObjects.Text;
+  }[] = [];
   private detail!: Phaser.GameObjects.Container;
   private extraOptions!: Phaser.GameObjects.Container;
   private p2Label!: Phaser.GameObjects.Text;
@@ -174,7 +180,7 @@ export class MenuScene extends Phaser.Scene {
       const p2 = text(this, cardW - 5, 4, "P2", 13, "#ff6a8a", "900").setOrigin(1, 0);
       root.add([frame, idle, p1, p2]);
       frame.setInteractive({ useHandCursor: true }).on("pointerdown", () => this.pick(0, i));
-      this.cards.push({ root, frame, p1, p2 });
+      this.cards.push({ root, frame, idle, p1, p2 });
     });
     text(this, 622, 684, "P1: A/D · P2: ←/→ · C: đổi Skin · Tab: chế độ · H: hướng dẫn", 14, "#7f95a8", "700");
 
@@ -194,7 +200,7 @@ export class MenuScene extends Phaser.Scene {
     new Button(this, 125, 668, 170, 34, "BXH Vô Tận", () => this.openEndlessLeaderboard(), 0xffa500);
     new Button(this, 275, 668, 110, 34, "Giúp (H)", () => this.toggleHelp());
     const initSkin = getSkinDef();
-    this.skinButton = new Button(this, 435, 668, 184, 34, `Skin: ${initSkin.name} (C)`, () => this.cycleSkin(), initSkin.accent ?? 0x38bdf8);
+    this.skinButton = new Button(this, 464, 668, 242, 34, `Skin: ${initSkin.name} (C)`, () => this.cycleSkin(), initSkin.accent ?? 0x38bdf8);
 
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = this.input.keyboard!.addKeys({
@@ -332,20 +338,31 @@ export class MenuScene extends Phaser.Scene {
     const twoPlayer = this.isTwoPlayerOrPk();
     const prog = loadProgress();
     const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
+    const skinDef = getSkinDef();
     this.cards.forEach((c, i) => {
       const sel1 = this.picks[0] === i;
       const sel2 = twoPlayer && this.picks[1] === i;
-      c.frame.setStrokeStyle(sel1 || sel2 ? 4 : 2, sel1 ? 0x18e6ff : sel2 ? 0xff6a8a : unlocked[i]?.color ?? 0x18e6ff, sel1 || sel2 ? 1 : 0.35);
+      const cardCol = skinDef.accent ?? unlocked[i]?.color ?? 0x18e6ff;
+      c.frame.setStrokeStyle(sel1 || sel2 ? 4 : 2, sel1 ? (skinDef.accent ?? 0x18e6ff) : sel2 ? 0xff6a8a : cardCol, sel1 || sel2 ? 1 : 0.35);
       c.frame.setFillStyle(sel1 || sel2 ? 0x14304a : 0x0a1a2c, 0.95);
+      if (skinDef.tintTop !== undefined && skinDef.tintBottom !== undefined) {
+        c.idle.setTint(skinDef.tintTop, skinDef.tintTop, skinDef.tintBottom, skinDef.tintBottom);
+      } else {
+        c.idle.clearTint();
+      }
       c.p1.setVisible(sel1);
       c.p2.setVisible(sel2);
       c.root.y = sel1 ? 540 : 548;
     });
 
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
-    const skinDef = getSkinDef();
     const heroCol = skinDef.accent ?? hero.color;
     setTex(this.art, `${hero.id}_art`).setScale(0.85);
+    if (skinDef.tintTop !== undefined && skinDef.tintBottom !== undefined) {
+      this.art.setTint(skinDef.tintTop, skinDef.tintTop, skinDef.tintBottom, skinDef.tintBottom);
+    } else {
+      this.art.clearTint();
+    }
     this.artGlow.setTint(heroCol);
     this.heroSigil?.setTint(heroCol).setScale(0.84);
     this.heroFloorSigil?.setTint(heroCol);

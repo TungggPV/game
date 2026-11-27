@@ -5,7 +5,7 @@ import { STAGES } from "../config/content";
 import type { SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
-import { addImg, heroKey } from "../systems/assets";
+import { addImg, anchorX, heroKey } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
@@ -231,8 +231,14 @@ export class UIScene extends Phaser.Scene {
     const key = heroKey(hero.def.id, "idle");
     const portrait = addImg(this, px, 60, key);
     const src = portrait.frame;
-    // Crop to the helmet so the portrait reads at small size.
-    portrait.setCrop(0, 0, src.width, src.height * 0.42).setOrigin(0.5, 0.2).setScale(120 / src.width).setFlipX(right);
+    const ax = anchorX(key);
+    const headH = Math.max(24, Math.round(src.height * 0.44));
+    // Crop around the head/helmet centered on the hero's spine anchor regardless of weapon span.
+    portrait
+      .setCrop(0, 0, src.width, headH)
+      .setOrigin(right ? 1 - ax : ax, 0.22)
+      .setScale(Math.min(1.08, 72 / headH))
+      .setFlipX(right);
     if (portraitSigil) root.add(portraitSigil);
     root.add([ring, portrait]);
     const tag = text(this, px, 106, `P${index + 1}`, 15, hex(color), "900").setOrigin(0.5);
@@ -713,8 +719,8 @@ export class UIScene extends Phaser.Scene {
     const art = addImg(this, artX, 0, `${hero.def.id}_art`)
       .setScale(0.68)
       .setFlipX(!fromLeft);
-    art.setCrop(0, 24, art.width, 300);
-    ghost.setCrop(0, 24, ghost.width, 300);
+    art.setCrop(0, 10, art.width, 316);
+    ghost.setCrop(0, 10, ghost.width, 316);
 
     // Slammed anime skill title + hero title badge
     const textX = fromLeft ? 465 : GAME_WIDTH - 465;

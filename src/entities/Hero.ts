@@ -17,7 +17,26 @@ import { Actor, type Hit } from "./Actor";
 
 type State = "free" | "attack" | "cast" | "dash" | "hurt" | "sweep" | "down";
 
-const HERO_HEIGHT = 178;
+const HERO_HEIGHT_BY_ID: Record<string, number> = {
+  obsidian_warden: 202,
+  void_reaper: 190,
+  cryo_archon: 185,
+  crimson_flare: 180,
+  nova_blade: 178,
+  emerald_phantom: 170,
+  volt_sentinel: 165,
+};
+
+const HERO_BODY_BY_ID: Record<string, { w: number; h: number }> = {
+  obsidian_warden: { w: 102, h: 188 },
+  void_reaper: { w: 86, h: 178 },
+  cryo_archon: { w: 80, h: 174 },
+  crimson_flare: { w: 92, h: 168 },
+  nova_blade: { w: 84, h: 168 },
+  emerald_phantom: { w: 78, h: 160 },
+  volt_sentinel: { w: 78, h: 156 },
+};
+
 const BUFFER = 0.22;
 const DASH_TIME = 0.18;
 const DASH_SPEED = 1150;
@@ -69,8 +88,9 @@ export class Hero extends Actor {
     readonly controls: Controls,
     hpOverride?: number,
   ) {
-    super(scene, x, heroKey(def.id, "idle"), hpOverride ?? def.hp, { w: 84, h: 168 }, DEPTH.hero + index);
-    this.scaleFactor = HERO_HEIGHT / textureHeight(heroKey(def.id, "idle"));
+    super(scene, x, heroKey(def.id, "idle"), hpOverride ?? def.hp, HERO_BODY_BY_ID[def.id] ?? { w: 84, h: 168 }, DEPTH.hero + index);
+    const targetH = HERO_HEIGHT_BY_ID[def.id] ?? 178;
+    this.scaleFactor = targetH / textureHeight(heroKey(def.id, "idle"));
     this.jumpsLeft = def.jumps;
     this.pal = PALETTE[def.element];
     this.hasWalk = hasTex(scene, heroKey(def.id, "walk_1"));
@@ -684,9 +704,32 @@ export class Hero extends Actor {
         ? 0.55
         : 1;
 
-    // Keep articulated hero body 100% solid & crisp (zero double-limb ghost overlap)
+    // Keep articulated hero body 100% solid & crisp, and apply visible Armor Skin metallic palette + sheen
     this.sprite.setAlpha(baseAlpha);
-    if (this.blendSprite.visible) this.blendSprite.setVisible(false);
+    const activeSkin = getSkinDef();
+    if (this.flashTime <= 0 && !this.isStunned() && !this.isSlowed()) {
+      if (activeSkin.tintTop !== undefined && activeSkin.tintBottom !== undefined) {
+        this.sprite.setTint(activeSkin.tintTop, activeSkin.tintTop, activeSkin.tintBottom, activeSkin.tintBottom);
+      } else {
+        this.sprite.clearTint();
+      }
+    }
+    if (activeSkin.sheen && !this.dead) {
+      if (hasTex(this.scene, key)) setTex(this.blendSprite, key);
+      const pulseSheen = 0.16 + 0.08 * Math.sin(this.scene.time.now / 180);
+      this.blendSprite
+        .setVisible(true)
+        .setFlipX(flip)
+        .setOrigin(flip ? 1 - ax : ax, 1)
+        .setPosition(this.x, this.y + yOff)
+        .setScale(sx, sy)
+        .setRotation(a.lean)
+        .setTint(activeSkin.sheen)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(pulseSheen * baseAlpha);
+    } else if (this.blendSprite.visible) {
+      this.blendSprite.setVisible(false);
+    }
 
     // 60FPS Procedural Energy Cape + Front/Back Armor Sub-Rig (Sprint Streaks, Thrusters, Visor Glint, Orbiting Motes)
     this.drawProceduralRig(t, yOff, running, grounded);
@@ -713,9 +756,9 @@ export class Hero extends Actor {
     }
 
     if (this.hexShield) {
-      this.hexShield.setPosition(this.x + this.facing * 34, this.y - 75);
-      const pulse = 0.7 + 0.25 * Math.sin(this.scene.time.now / 240);
-      this.hexShield.setScale(0.85 * pulse, 0.85 * pulse).setAlpha(this.dead ? 0 : 0.65 + 0.3 * pulse);
+      this.hexShield.setPosition(this.x + this.facing * 32, this.y - 84);
+      const pulse = 0.52 + 0.14 * Math.sin(this.scene.time.now / 260);
+      this.hexShield.setScale(pulse, pulse).setAlpha(this.dead ? 0 : 0.24 + 0.12 * pulse);
     }
   }
 
@@ -948,6 +991,37 @@ export class Hero extends Actor {
         back.strokePath();
         back.fillStyle(light, 0.2);
         back.fillCircle(wx, wy, r * 0.6);
+      }
+    } else if (skinId === "cyber_jade") {
+      // Floating Emerald Matrix Cyber-Fins + Digital Diamond Crest
+      for (let i = 0; i < 3; i += 1) {
+        const wy = sy - 22 + i * 16 + Math.sin(t * 5.2 + i) * 4;
+        const wx = sx - dir * (18 + i * 10);
+        back.fillStyle(0x10b981, 0.44 - i * 0.08);
+        back.fillPoints(
+          [
+            { x: wx, y: wy - 5 },
+            { x: wx - dir * 28, y: wy - 12 },
+            { x: wx - dir * 36, y: wy },
+            { x: wx - dir * 24, y: wy + 6 },
+          ],
+          true,
+        );
+        back.lineStyle(1.4, 0x6ee7b7, 0.85);
+        back.lineBetween(wx, wy - 3, wx - dir * 34, wy - 2);
+      }
+    } else if (skinId === "arctic_zero") {
+      // Floating Zero-Kelvin Diamond Snowflake Halo behind shoulders
+      const cx = sx - dir * 10;
+      const cy = sy - 8;
+      for (let i = 0; i < 6; i += 1) {
+        const a = t * 1.1 + (i * Math.PI) / 3;
+        const tx = cx + Math.cos(a) * 34;
+        const ty = cy + Math.sin(a) * 34;
+        back.lineStyle(2.0, 0x7dd3fc, 0.68);
+        back.lineBetween(cx + Math.cos(a) * 12, cy + Math.sin(a) * 12, tx, ty);
+        back.fillStyle(0xffffff, 0.82);
+        back.fillCircle(tx, ty, 3.0);
       }
     }
   }
