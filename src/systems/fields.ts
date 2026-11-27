@@ -24,6 +24,7 @@ export type Field = {
   sigil?: Phaser.GameObjects.Image;
   sprite?: Phaser.GameObjects.Image;
   blendSprite?: Phaser.GameObjects.Image;
+  orbitals?: Phaser.GameObjects.Image[];
   animKeys?: string[];
   animFps?: number;
   age: number;
@@ -76,6 +77,7 @@ export class FieldSystem {
         f.sigil?.destroy();
         f.sprite?.destroy();
         f.blendSprite?.destroy();
+        f.orbitals?.forEach((o) => o.destroy());
         this.scene.fx.stopTrail(f.particles, 500);
       }
     }
@@ -88,6 +90,7 @@ export class FieldSystem {
       f.sigil?.destroy();
       f.sprite?.destroy();
       f.blendSprite?.destroy();
+      f.orbitals?.forEach((o) => o.destroy());
       this.scene.fx.stopTrail(f.particles, 100);
     });
     this.fields = [];
@@ -156,7 +159,31 @@ export class FieldSystem {
         blendMode: Phaser.BlendModes.ADD,
       });
     }
-    this.fields.push({ ...spec, g, sigil, sprite, blendSprite, animKeys, animFps, age: 0, particles, anchor, time: spec.duration, acc: 0 });
+    const orbitals: Phaser.GameObjects.Image[] = [];
+    if (spec.style === "spiral" && this.scene.textures.exists("blade_crescent")) {
+      for (let i = 0; i < 3; i += 1) {
+        orbitals.push(
+          this.scene.add
+            .image(spec.x, GROUND_Y - 76, "blade_crescent")
+            .setTint(i === 0 ? 0xffffff : pal.main)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(0.46)
+            .setDepth(DEPTH.fx + 2),
+        );
+      }
+    } else if (spec.style === "blizzard") {
+      for (let i = 0; i < 4; i += 1) {
+        orbitals.push(
+          this.scene.add
+            .image(spec.x, GROUND_Y - 70, "shard")
+            .setTint(i % 2 === 0 ? 0xffffff : 0x7dd3fc)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(0.9)
+            .setDepth(DEPTH.fx + 2),
+        );
+      }
+    }
+    this.fields.push({ ...spec, g, sigil, sprite, blendSprite, orbitals, animKeys, animFps, age: 0, particles, anchor, time: spec.duration, acc: 0 });
   }
 
   private drawField(f: Field) {
@@ -198,9 +225,50 @@ export class FieldSystem {
     const g = f.g;
     g.clear();
     if (f.style === "blizzard") {
-      g.lineStyle(1.6, 0x7dd3fc, 0.38 * fade).strokeEllipse(f.x, GROUND_Y - 4, f.radius * 2, f.radius * 0.34);
+      g.lineStyle(2.0, 0x7dd3fc, 0.55 * fade).strokeEllipse(f.x, GROUND_Y - 4, f.radius * 2, f.radius * 0.36);
+      // Rotating 6-ray sacred crystalline snowflake geometry on floor!
+      for (let i = 0; i < 6; i += 1) {
+        const a = f.age * 1.6 + (i * Math.PI) / 3;
+        const rx = f.x + Math.cos(a) * f.radius * 0.92;
+        const ry = GROUND_Y - 4 + Math.sin(a) * f.radius * 0.17;
+        g.lineStyle(2.2, i % 2 === 0 ? 0xffffff : 0x7dd3fc, 0.65 * fade);
+        g.lineBetween(f.x, GROUND_Y - 4, rx, ry);
+      }
+      f.orbitals?.forEach((orb, idx) => {
+        const a = f.age * 3.8 + (idx * Math.PI) / 2;
+        orb
+          .setPosition(f.x + Math.cos(a) * (f.radius * 0.72), GROUND_Y - 68 + Math.sin(a * 2) * 28)
+          .setRotation(a + Math.PI * 0.5)
+          .setAlpha(0.85 * fade);
+      });
     } else if (f.style === "cage") {
-      g.lineStyle(2, PALETTE.volt.main, 0.45 * fade).strokeEllipse(f.x, GROUND_Y - 2, f.radius * 1.9, f.radius * 0.34);
+      // Hexagonal 6-pillar Tesla Thunder Prison Dome!
+      const mainCol = PALETTE.volt.main;
+      g.lineStyle(2.4, mainCol, 0.62 * fade).strokeEllipse(f.x, GROUND_Y - 2, f.radius * 1.95, f.radius * 0.34);
+      g.lineStyle(1.8, 0xffffff, 0.55 * fade).strokeEllipse(f.x, GROUND_Y - 128, f.radius * 1.5, f.radius * 0.26);
+      for (let i = 0; i < 6; i += 1) {
+        const a = f.age * 1.4 + (i * Math.PI) / 3;
+        const bx = f.x + Math.cos(a) * f.radius * 0.96;
+        const by = GROUND_Y - 2 + Math.sin(a) * f.radius * 0.17;
+        const tx = f.x + Math.cos(a) * f.radius * 0.75;
+        const ty = GROUND_Y - 128 + Math.sin(a) * f.radius * 0.13;
+        g.lineStyle(2.6, i % 2 === 0 ? 0xffffff : mainCol, 0.78 * fade);
+        g.beginPath();
+        g.moveTo(bx, by);
+        g.lineTo((bx + tx) * 0.5 + (Math.random() - 0.5) * 10, (by + ty) * 0.5);
+        g.lineTo(tx, ty);
+        g.strokePath();
+        g.fillStyle(0xffffff, 0.9 * fade);
+        g.fillCircle(tx, ty, 3.2);
+      }
+    } else if (f.style === "spiral") {
+      f.orbitals?.forEach((orb, idx) => {
+        const a = f.age * 9.5 + (idx * Math.PI * 2) / 3;
+        orb
+          .setPosition(f.x + Math.cos(a) * (f.radius * 0.42), GROUND_Y - 76 + Math.sin(a) * 24)
+          .setRotation(a + 0.8)
+          .setAlpha(0.82 * fade);
+      });
     }
   }
 }

@@ -8,6 +8,7 @@ Outputs:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections import deque
@@ -234,6 +235,17 @@ def main() -> None:
     # Sort tallest first (FFD Shelf / MaxRects shelf packing) for tight 2048x2048 packing
     sorted_files = sorted(unique_items.keys(), key=lambda k: (-unique_items[k]["h"], -unique_items[k]["w"]))
 
+    # Compute deterministic 8-char content digest across all packed sprites so atlas filenames bust HTTP/CDN cache automatically!
+    hasher = hashlib.sha1()
+    for fname in sorted_files:
+        it = unique_items[fname]
+        hasher.update(fname.encode("utf-8"))
+        hasher.update(f"{it['w']}x{it['h']}".encode("utf-8"))
+        # Sample stride of RGBA bytes for fast (<50ms) deterministic content fingerprinting
+        raw_b = it["img"].tobytes()
+        hasher.update(raw_b[::97])
+    batch_tag = hasher.hexdigest()[:8]
+
     pages: list[dict] = []
     cur_canvas = Image.new("RGBA", (ATLAS_SIZE, ATLAS_SIZE), (0, 0, 0, 0))
     cur_frames: dict[str, dict] = {}
@@ -243,7 +255,7 @@ def main() -> None:
 
     def flush_page() -> None:
         idx = len(pages)
-        name = f"game_atlas_{idx}"
+        name = f"game_atlas_{idx}_{batch_tag}"
         png_path = ATLAS_DIR / f"{name}.png"
         json_path = ATLAS_DIR / f"{name}.json"
         cur_canvas.save(png_path, optimize=False, compress_level=6)
@@ -286,7 +298,7 @@ def main() -> None:
             "spriteSourceSize": {"x": 0, "y": 0, "w": w, "h": h},
             "sourceSize": {"w": w, "h": h},
         }
-        file_to_atlas[fname] = f"game_atlas_{len(pages)}"
+        file_to_atlas[fname] = f"game_atlas_{len(pages)}_{batch_tag}"
         x += w + PAD
         row_h = max(row_h, h)
 

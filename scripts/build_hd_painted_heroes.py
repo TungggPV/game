@@ -32,6 +32,8 @@ HERO_SPECS: dict[str, dict] = {
     "nova_blade": {
         "art_src": "nova_blade_raw_v2_1795752362919.jpg",
         "sheet_src": "nova_blade_spritesheet_v2_1795759914199.jpg",
+        "icons_src": "nova_blade_skills_1795761814536.jpg",
+        "icons_chroma": "magenta",
         "chroma": "magenta",
         "idle_h": 182,
         "run_h": 172,
@@ -43,6 +45,8 @@ HERO_SPECS: dict[str, dict] = {
     "crimson_flare": {
         "art_src": "crimson_flare_raw_1795752340160.jpg",
         "sheet_src": "crimson_flare_spritesheet_v3_1795759981180.jpg",
+        "icons_src": "crimson_flare_skill_icons_1795761818358.jpg",
+        "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 182,
         "run_h": 174,
@@ -54,6 +58,8 @@ HERO_SPECS: dict[str, dict] = {
     "volt_sentinel": {
         "art_src": "volt_sentinel_raw_1795752372445.jpg",
         "sheet_src": "volt_sentinel_sheet_1795759940361.jpg",
+        "icons_src": "volt_sentinel_icons_1795761871575.jpg",
+        "icons_chroma": "magenta",
         "chroma": "magenta",
         "idle_h": 172,
         "run_h": 166,
@@ -65,6 +71,8 @@ HERO_SPECS: dict[str, dict] = {
     "emerald_phantom": {
         "art_src": "emerald_phantom_raw_1795752347277.jpg",
         "sheet_src": "emerald_phantom_spritesheet_1795759900156.jpg",
+        "icons_src": "emerald_phantom_skill_icons_v2_1795761848037.jpg",
+        "icons_chroma": "magenta",
         "chroma": "magenta",
         "idle_h": 176,
         "run_h": 168,
@@ -76,6 +84,8 @@ HERO_SPECS: dict[str, dict] = {
     "obsidian_warden": {
         "art_src": "obsidian_warden_raw_v3_1795752381676.jpg",
         "sheet_src": "obsidian_warden_spritesheet_2x2_v3_1795759947607.jpg",
+        "icons_src": "obsidian_warden_skill_icons_2x2_1795761830204.jpg",
+        "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 198,
         "run_h": 194,
@@ -87,6 +97,8 @@ HERO_SPECS: dict[str, dict] = {
     "cryo_archon": {
         "art_src": "cryo_archon_raw_1795752399660.jpg",
         "sheet_src": "cryo_archon_spritesheet_1795759955542.jpg",
+        "icons_src": "cryo_archon_skill_icons_1795761877511.jpg",
+        "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 190,
         "run_h": 182,
@@ -98,6 +110,8 @@ HERO_SPECS: dict[str, dict] = {
     "void_reaper": {
         "art_src": "void_reaper_raw_1795752354387.jpg",
         "sheet_src": "void_reaper_sheet_v3_1795759958340.jpg",
+        "icons_src": "void_reaper_skills_v3_1795761876594.jpg",
+        "icons_chroma": "green",
         "chroma": "green",
         "idle_h": 194,
         "run_h": 182,
@@ -458,37 +472,133 @@ def build_idle_16(base_idle: np.ndarray, glow_rgb: tuple[int, int, int]) -> tupl
     return _crop_union(frames, pivot_x, pad=2)
 
 
+def extract_medallion_icons_4(raw_rgb: np.ndarray, mode: str, size: int = 128) -> list[np.ndarray]:
+    """Splits a 2x2 painted RPG skill icon sheet and extracts 4 crisp 128x128 RGBA medallions (border-only flood cutout so interiors stay 100% solid!)."""
+    arr = raw_rgb.astype(np.float32)
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    excess_full = (g - np.maximum(r, b)) if mode == "green" else (np.minimum(r, b) - g)
+
+    # Find cleanest horizontal and vertical gutters near 35%..65%
+    fg_approx = (excess_full <= 32.0).astype(np.int32)
+    h_tot, w_tot = fg_approx.shape
+    proj_y = fg_approx.sum(axis=1)
+    proj_x = fg_approx.sum(axis=0)
+    sy = min(range(int(h_tot * 0.36), int(h_tot * 0.64)), key=lambda i: (int(proj_y[i]), abs(i - h_tot // 2)))
+    sx = min(range(int(w_tot * 0.36), int(w_tot * 0.64)), key=lambda i: (int(proj_x[i]), abs(i - w_tot // 2)))
+
+    quads = [
+        raw_rgb[:sy, :sx],
+        raw_rgb[:sy, sx:],
+        raw_rgb[sy:, :sx],
+        raw_rgb[sy:, sx:],
+    ]
+
+    icons_out: list[np.ndarray] = []
+    for q_rgb in quads:
+        qf = q_rgb.astype(np.float32)
+        qr, qg, qb = qf[:, :, 0], qf[:, :, 1], qf[:, :, 2]
+        ex = (qg - np.maximum(qr, qb)) if mode == "green" else (np.minimum(qr, qb) - qg)
+        qh, qw = ex.shape
+        bg_cand = ex > 24.0
+        vis = np.zeros((qh, qw), dtype=bool)
+        dq: deque[tuple[int, int]] = deque()
+        for x in range(qw):
+            for y in (0, qh - 1):
+                if bg_cand[y, x] and not vis[y, x]:
+                    vis[y, x] = True
+                    dq.append((y, x))
+        for y in range(qh):
+            for x in (0, qw - 1):
+                if bg_cand[y, x] and not vis[y, x]:
+                    vis[y, x] = True
+                    dq.append((y, x))
+        while dq:
+            cy, cx = dq.popleft()
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < qh and 0 <= nx < qw and not vis[ny, nx] and bg_cand[ny, nx]:
+                    vis[ny, nx] = True
+                    dq.append((ny, nx))
+
+        # Strictly exterior background -> interior artwork stays 100% opaque!
+        bg_pil = Image.fromarray((vis.astype(np.uint8) * 255), mode="L")
+        near_bg = np.asarray(bg_pil.filter(ImageFilter.MaxFilter(5)), dtype=np.float32) > 128.0
+        alpha = np.ones((qh, qw), dtype=np.float32)
+        alpha[vis] = 0.0
+        edge = near_bg & (~vis)
+        edge_a = np.clip(1.0 - (ex - 6.0) / 48.0, 0.0, 1.0)
+        alpha[edge] = np.minimum(alpha[edge], edge_a[edge])
+
+        or_, og, ob = qr.copy(), qg.copy(), qb.copy()
+        spill = near_bg & (ex > 0.0)
+        if mode == "green":
+            cap = np.maximum(or_, ob)
+            og[spill] = np.minimum(og[spill], cap[spill])
+        else:
+            over = np.maximum(0.0, np.minimum(or_, ob) - og)
+            or_[spill] = np.clip(or_[spill] - over[spill] * 0.96, 0.0, 255.0)
+            ob[spill] = np.clip(ob[spill] - over[spill] * 0.96, 0.0, 255.0)
+
+        q_rgba = np.zeros((qh, qw, 4), dtype=np.uint8)
+        q_rgba[:, :, 0] = np.clip(or_, 0, 255).astype(np.uint8)
+        q_rgba[:, :, 1] = np.clip(og, 0, 255).astype(np.uint8)
+        q_rgba[:, :, 2] = np.clip(ob, 0, 255).astype(np.uint8)
+        q_rgba[:, :, 3] = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+        q_rgba[q_rgba[:, :, 3] < 20] = 0
+
+        ys, xs = np.where(q_rgba[:, :, 3] >= 32)
+        x0, x1 = max(0, int(xs.min()) - 2), min(qw, int(xs.max()) + 3)
+        y0, y1 = max(0, int(ys.min()) - 2), min(qh, int(ys.max()) + 3)
+        crop = Image.fromarray(q_rgba[y0:y1, x0:x1], mode="RGBA")
+
+        inner = size - 4
+        sc = min(inner / max(1, crop.width), inner / max(1, crop.height))
+        tw = max(1, int(round(crop.width * sc)))
+        th = max(1, int(round(crop.height * sc)))
+        resized = crop.resize((tw, th), Image.Resampling.LANCZOS)
+        sharp_rgb = resized.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.85, percent=75, threshold=3))
+        r_arr = np.asarray(resized, dtype=np.uint8).copy()
+        s_arr = np.asarray(sharp_rgb, dtype=np.uint8)
+        solid = r_arr[:, :, 3] >= 180
+        r_arr[solid, :3] = s_arr[solid]
+
+        canvas = np.zeros((size, size, 4), dtype=np.uint8)
+        ox = (size - tw) // 2
+        oy = (size - th) // 2
+        canvas[oy : oy + th, ox : ox + tw] = r_arr
+        icons_out.append(canvas)
+
+    return icons_out
+
+
 def build_walk_24(run_a: np.ndarray, run_b: np.ndarray) -> tuple[list[np.ndarray], float]:
-    """Synthesizes a seamless 24-frame continuous-field sprint cycle from painted RUN_A and RUN_B sprites (zero hard cuts or torn weapons!)."""
-    ax_a = torso_anchor_x(run_a)
-    ax_b = torso_anchor_x(run_b)
-    max_h = max(run_a.shape[0], run_b.shape[0]) + 22
-    max_w = max(run_a.shape[1], run_b.shape[1]) + 44
+    """Synthesizes a 100% pop-free C-infinity smooth 24-frame sprint cycle from the cleanest painted run pose (zero hard cuts, zero integer floor snap jitter!)."""
+    # Pick whichever painted run pose has wider dynamic leg stride while keeping a single consistent head/cape/weapon silhouette!
+    src_pose = run_a if run_a.shape[1] >= run_b.shape[1] * 0.94 else run_b
+    ax_0 = torso_anchor_x(src_pose)
+    sh, sw = src_pose.shape[:2]
+    max_h = sh + 24
+    max_w = sw + 48
     cx_t = max_w // 2
     floor_y = max_h - 4
 
-    aligned: list[np.ndarray] = []
-    for src, ax in [(run_a, ax_a), (run_b, ax_b)]:
-        sh, sw = src.shape[:2]
-        can = np.zeros((max_h, max_w, 4), dtype=np.uint8)
-        px = int(round(ax * sw))
-        x_off = max(0, min(max_w - sw, cx_t - px))
-        y_off = max(0, floor_y - sh)
-        can[y_off : y_off + sh, x_off : x_off + sw] = src
-        aligned.append(can)
+    master = np.zeros((max_h, max_w, 4), dtype=np.uint8)
+    px = int(round(ax_0 * sw))
+    x_off = max(0, min(max_w - sw, cx_t - px))
+    y_off = max(0, floor_y - sh)
+    master[y_off : y_off + sh, x_off : x_off + sw] = src_pose
 
     h, w = max_h, max_w
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    char_h = float(max(run_a.shape[0], run_b.shape[0]))
+    char_h = float(sh)
     hip_y = floor_y - char_h * 0.42
 
-    # Smooth spatial weights (100% C1-continuous -> zero torn armor, shields, halberds, or stray boot pixels!)
-    w_lower = _smoothstep(hip_y - 10.0, hip_y + 22.0, yy)
+    # C1-continuous spatial weights protecting forward-held shields/halberds/scythes
+    w_lower = _smoothstep(hip_y - 8.0, hip_y + 22.0, yy)
     w_upper = 1.0 - w_lower
-    # Protect far-forward held shields/halberds/scythes (xx > cx_t + char_h*0.20) from leg-gait bending
-    w_core_x = 1.0 - _smoothstep(cx_t + char_h * 0.18, cx_t + char_h * 0.32, xx)
+    w_core_x = 1.0 - _smoothstep(cx_t + char_h * 0.17, cx_t + char_h * 0.30, xx)
+    w_legs_band = w_lower * w_core_x
     w_back_leg = _smoothstep(cx_t + 6.0, cx_t - 22.0, xx) * w_lower
-    w_front_leg = _smoothstep(cx_t - 6.0, cx_t + 20.0, xx) * w_lower * w_core_x
+    w_front_leg = _smoothstep(cx_t - 6.0, cx_t + 20.0, xx) * w_legs_band
 
     w_arm_band = np.clip(1.0 - np.abs(yy - (hip_y - char_h * 0.16)) / (char_h * 0.26), 0.0, 1.0) * w_upper
     arm_side = np.clip((xx - cx_t) / (char_h * 0.24), -1.2, 1.2)
@@ -499,45 +609,35 @@ def build_walk_24(run_a: np.ndarray, run_b: np.ndarray) -> tuple[list[np.ndarray
         ph = (i / 24.0) * math.pi * 2.0
         s = math.sin(ph)
         c = math.cos(ph)
+        s2 = math.sin(ph * 2.0)
+        c2 = math.cos(ph * 2.0)
+        # C-infinity smooth 2-beat flight curve in [0, 1] (sin^2(ph) = 0.5 - 0.5*cos(2*ph) -> zero cusp!)
+        beat = 0.5 - 0.5 * c2
 
-        # Alternate smoothly between painted RUN_A and RUN_B at passing phases
-        src = aligned[0] if (i < 6 or i >= 18) else aligned[1]
-
-        # Opposite-phase vigorous leg drive + alternating high-knee/boot lift
-        dx_legs = (s * 17.5) * w_back_leg + (-s * 17.5) * w_front_leg
-        lift_b = max(0.0, c) * 13.5
-        lift_f = max(0.0, -c) * 13.5
+        # Smooth accordion leg scissor: legs tuck cleanly beneath hip at passing phases (i=6, 18) and extend wide on drive (i=0, 12)!
+        scissor_scale = 1.0 + ((0.48 + 0.56 * (0.5 + 0.5 * c2)) - 1.0) * w_legs_band
+        # Asymmetric left/right stride alternation + smooth C-infinity heel/knee lift
+        dx_asym = (s * 6.5) * w_legs_band
+        lift_b = (0.5 + 0.5 * c) ** 1.6 * 12.0
+        lift_f = (0.5 - 0.5 * c) ** 1.6 * 11.5
         dy_legs = -lift_b * w_back_leg - lift_f * w_front_leg
 
-        # Energetic 2-beat sprint bounce, forward pitch surge, opposite arm pump & flowing cape/wing wave
-        body_dy = -abs(s) * 5.2
-        surge_dx = math.sin(ph * 2.0) * 3.0 * w_upper
-        arm_dx = (c * 5.8) * arm_side * w_arm_band
-        arm_dy = (c * 2.0) * arm_side * w_arm_band
-        cape_dy = np.sin(ph * 2.0 - (cx_t - xx) * 0.08) * 4.4 * w_cape
+        # Sub-pixel smooth 2-beat sprint bounce, forward chest surge, opposite arm counter-swing & cape wave
+        body_dy = -beat * 4.4
+        surge_dx = s2 * 2.4 * w_upper
+        arm_dx = (c * 4.6) * arm_side * w_arm_band
+        arm_dy = (c * 1.6) * arm_side * w_arm_band
+        cape_dy = np.sin(ph * 2.0 - (cx_t - xx) * 0.08) * 3.8 * w_cape
 
-        pitch_rad = math.radians(math.cos(ph * 2.0) * 3.2) * w_upper
+        pitch_rad = math.radians(c2 * 2.4) * w_upper
         cp, sp = np.cos(pitch_rad), np.sin(pitch_rad)
 
-        ux = xx - cx_t - dx_legs - surge_dx - arm_dx
+        ux = (xx - cx_t - dx_asym - surge_dx - arm_dx) / scissor_scale
         uy = yy - hip_y - body_dy - dy_legs - arm_dy - cape_dy
         sx = cx_t + ux * cp + uy * sp
         sy = hip_y - ux * sp + uy * cp
 
-        comp = _bilinear_warp(src, sx, sy)
-
-        # Keep lowest planted boot smoothly kissing floor_y (with 2px airborne flight at peak drive)
-        ys_op = np.nonzero(comp[:, :, 3] > 90)[0]
-        if ys_op.size:
-            flight = int(round(abs(s) * 2.5))
-            dy_shift = (floor_y - flight) - int(ys_op.max())
-            if dy_shift != 0:
-                sh_arr = np.zeros_like(comp)
-                sy0, sy1 = max(0, -dy_shift), min(h, h - dy_shift)
-                dy0, dy1 = max(0, dy_shift), min(h, h + dy_shift)
-                sh_arr[dy0:dy1] = comp[sy0:sy1]
-                comp = sh_arr
-
+        comp = _bilinear_warp(master, sx, sy)
         frames.append(comp)
     return _crop_union(frames, float(cx_t), pad=2)
 
@@ -820,9 +920,17 @@ def main() -> None:
     manifest: dict[str, dict] = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
     contact_rows: list[tuple[str, list[np.ndarray]]] = []
+    icon_rows: list[tuple[str, list[np.ndarray]]] = []
 
     for hid, spec in HERO_SPECS.items():
-        print(f"[{hid}] Extracting painted 2x2 combat sheet & HD animated splash...")
+        print(f"[{hid}] Extracting painted 2x2 combat sheet, 4 HD skill icons & HD animated splash...")
+        # 0. Extract 4 Hand-Painted 128x128 RPG Skill Medallion Icons (<id>_icon_{basic,skill1,skill2,ultimate})
+        raw_icons = np.asarray(Image.open(ARTIFACT_DIR / spec["icons_src"]).convert("RGB"))
+        medallions = extract_medallion_icons_4(raw_icons, spec["icons_chroma"], size=128)
+        for slot_name, icon_arr in zip(("basic", "skill1", "skill2", "ultimate"), medallions):
+            manifest[f"{hid}_icon_{slot_name}"] = _save_png(icon_arr, f"{hid}_icon_{slot_name}", 0.5)
+        icon_rows.append((hid, medallions))
+
         # 1. Splash Art + 12-frame Animated Menu Showcase (<id>_art_1..12)
         raw_art = np.asarray(Image.open(ARTIFACT_DIR / spec["art_src"]).convert("RGB"))
         art_cut = chroma_cutout_rgba(raw_art, spec["chroma"])
@@ -942,6 +1050,23 @@ def main() -> None:
     sheet_out = SCRATCH_DIR / "all_7_painted_heroes_sheet.png"
     sheet.save(sheet_out)
     print(f"Saved HD painted contact sheet -> {sheet_out}")
+
+    # Build visual QA contact sheet for all 28 painted HD skill icons!
+    ic_cols = ["J · BASIC", "K · SKILL 1", "L · SKILL 2", "U · ULTIMATE"]
+    iw, ih = 152, 148
+    ic_sheet = Image.new("RGBA", (150 + len(ic_cols) * iw, 44 + len(icon_rows) * ih), (9, 17, 29, 255))
+    idraw = ImageDraw.Draw(ic_sheet)
+    for ci, cname in enumerate(ic_cols):
+        idraw.text((155 + ci * iw + 24, 14), cname, fill=(255, 228, 92, 255))
+    for ri, (hid, icons) in enumerate(icon_rows):
+        y_top = 42 + ri * ih
+        idraw.text((14, y_top + 56), hid.replace("_", "\n").upper(), fill=(255, 255, 255, 255))
+        for ci, ic_arr in enumerate(icons):
+            ic_im = Image.fromarray(ic_arr, mode="RGBA")
+            ic_sheet.alpha_composite(ic_im, (155 + ci * iw + (iw - 128) // 2, y_top + (ih - 128) // 2))
+    ic_out = SCRATCH_DIR / "all_28_painted_skill_icons.png"
+    ic_sheet.save(ic_out)
+    print(f"Saved 28 HD painted skill icons contact sheet -> {ic_out}")
 
 
 if __name__ == "__main__":

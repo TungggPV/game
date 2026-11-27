@@ -530,12 +530,19 @@ export class MenuScene extends Phaser.Scene {
       ...(["skill1", "skill2", "ultimate"] as const).map((s, i) => ({ key: ["K", "L", "U"][i], slot: s, name: hero.skills[s].name, desc: hero.skills[s].desc })),
     ];
     skills.forEach((s, i) => {
-      const y = 128 + i * 40;
-      const rowBg = this.add.rectangle(0, y - 2, 536, 36, 0x071525, 0.72).setOrigin(0).setStrokeStyle(1, hero.color, s.slot === "ultimate" ? 0.55 : 0.22);
-      d.add(rowBg);
-      d.add(addImg(this, 20, y + 16, `${hero.id}_icon_${s.slot}`).setDisplaySize(30, 30));
-      d.add(text(this, 44, y, `${s.key} · ${s.name}`, 14, s.slot === "ultimate" ? "#ffe45c" : "#ffffff", "800"));
-      d.add(text(this, 44, y + 17, s.desc, 12, "#9fb8cc", "600"));
+      const y = 126 + i * 41;
+      const isUlt = s.slot === "ultimate";
+      const rowBg = this.add
+        .rectangle(0, y - 3, 540, 38, isUlt ? 0x101c30 : 0x071525, 0.82)
+        .setOrigin(0)
+        .setStrokeStyle(isUlt ? 1.6 : 1, isUlt ? 0xffe45c : hero.color, isUlt ? 0.72 : 0.3);
+      const slotBezel = this.add
+        .rectangle(22, y + 16, 36, 36, 0x030913, 0.95)
+        .setStrokeStyle(1.5, isUlt ? 0xffe45c : hero.color, 0.85);
+      const iconImg = addImg(this, 22, y + 16, `${hero.id}_icon_${s.slot}`).setDisplaySize(34, 34);
+      d.add([rowBg, slotBezel, iconImg]);
+      d.add(text(this, 48, y - 1, `${s.key} · ${s.name}`, 14, isUlt ? "#ffe45c" : "#ffffff", "800"));
+      d.add(text(this, 48, y + 16, s.desc, 12, "#9fb8cc", "600"));
     });
     if (twoPlayer) {
       const p2 = unlocked[this.picks[1]] ?? unlocked[0];

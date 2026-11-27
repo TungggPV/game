@@ -296,6 +296,7 @@ export class Enemy extends Actor {
         this.x,
         this.y,
         this.sprite.texture.key,
+        this.sprite.frame?.name,
         this.isBoss ? 0xff3355 : 0xaa44ff,
         this.sprite.scaleX,
         this.sprite.scaleY,

@@ -74,6 +74,16 @@ const castScreenUltimate = (scene: GameScene, hero: Hero, skill: BurstSkill, pal
         sfx.elementImpact("earth", true);
       });
     }
+    if (scene.textures.exists("hex_shield")) {
+      const bastion = scene.add
+        .image(hero.x + dir * 70, GROUND_Y - 92, "hex_shield")
+        .setTint(0xffc94a)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.4)
+        .setAlpha(0.95)
+        .setDepth(DEPTH.fx + 6);
+      scene.tweens.add({ targets: bastion, scale: 2.9, alpha: 0, duration: 540, ease: "Cubic.easeOut", onComplete: () => bastion.destroy() });
+    }
     scene.areaHit(hero, midX, cy, skill.radius, { ...base, knock: 520, launch: skill.launch }, true);
     scene.time.delayedCall(440, () => {
       if (hero.dead) return;
@@ -158,6 +168,23 @@ const castScreenUltimate = (scene: GameScene, hero: Hero, skill: BurstSkill, pal
       scene.fx.groundScorch(px, pal.main, 1.05, 950);
     });
   }
+  // Rapid crisscrossing full-screen Odachi Judgement Cuts along the railgun beam!
+  if (scene.textures.exists("blade_crescent")) {
+    for (let k = 0; k < 8; k += 1) {
+      scene.time.delayedCall(45 + k * 38, () => {
+        const jx = Phaser.Math.Linear(minX + 140, maxX - 140, ((k * 3) % 8) / 7);
+        const jy = cy - 45 + (k % 3) * 42;
+        const cut = scene.add
+          .image(jx, jy, "blade_crescent")
+          .setTint(k % 2 === 0 ? 0xffffff : pal.main)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setRotation((k % 2 === 0 ? 0.55 : -0.55) + (k * 0.35))
+          .setScale(0.45, 0.85)
+          .setDepth(DEPTH.fx + 6);
+        scene.tweens.add({ targets: cut, scaleX: 1.25, scaleY: 1.35, alpha: 0, duration: 240, ease: "Cubic.easeOut", onComplete: () => cut.destroy() });
+      });
+    }
+  }
   scene.fx.shards(hero.cx, cy, pal, 28, 1300);
   scene.fx.embers(hero.cx, cy, pal, 36, 320);
   scene.areaHit(hero, midX, cy, skill.radius, { ...base, knock: 520, launch: skill.launch }, true);
@@ -191,6 +218,10 @@ const castLocalBurst = (scene: GameScene, hero: Hero, skill: BurstSkill, pal: Pa
     for (const off of [-60, 0, 65]) {
       scene.fx.pillar(cx + dir * off, pal.main, 0.95, 0.85, 360);
     }
+    // Twin erupting volcanic magma geysers punching forward with the Dragon Gauntlet uppercut!
+    [35, 115].forEach((ms, gi) => {
+      scene.time.delayedCall(ms, () => scene.fx.lavaGeyser(cx + dir * (gi * 72 - 12)));
+    });
     [0, 50, 100].forEach((ms, idx) => {
       scene.time.delayedCall(ms, () => {
         scene.fx.slash(cx + dir * (idx - 1) * 18, cy - idx * 8, dir, pal, {
@@ -239,14 +270,53 @@ const castLocalBurst = (scene: GameScene, hero: Hero, skill: BurstSkill, pal: Pa
       duration: 380,
       depth: DEPTH.fx + 3,
     });
-    scene.fx.slash(cx - dir * 8, cy - 8, dir, pal, { scale: 2.15, tilt: -0.34, sweep: 0.85, duration: 280, cross: true });
-    scene.fx.screenShatter(cx, cy, pal, 16, 200);
-    scene.fx.groundScorch(cx, pal.main, 1.35, 1000);
+    scene.fx.slash(cx - dir * 8, cy - 8, dir, pal, { scale: 2.35, tilt: -0.36, sweep: 0.9, duration: 300, cross: true });
+    scene.fx.screenShatter(cx, cy, pal, 18, 220);
+    scene.fx.groundScorch(cx, pal.main, 1.45, 1000);
+    // Visible crimson-violet Soul-Leech Wisps flying back into Void Reaper's chest!
+    for (let w = 0; w < 3; w += 1) {
+      const wisp = scene.add
+        .image(cx + (w - 1) * 28, cy - 18 + (w % 2) * 26, "core")
+        .setTint(w === 1 ? 0xffffff : 0xf0abfc)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.55)
+        .setDepth(DEPTH.fx + 6);
+      scene.tweens.add({
+        targets: wisp,
+        x: hero.x,
+        y: hero.cy,
+        scale: 0.18,
+        duration: 280 + w * 55,
+        ease: "Cubic.easeIn",
+        onComplete: () => wisp.destroy(),
+      });
+    }
     hero.heal(8);
     scene.fx.label(hero.x, hero.y - 165, "+8 HP", "#f0abfc");
     scene.fx.shake(0.015, 210);
     sfx.elementImpact("void", true);
   } else if (hero.def.element === "earth") {
+    // Bastion Hexagonal Greatshield Wall + projectile deflection + 5 erupting rock bulwarks!
+    scene.projectileSys.deflectAt(new Phaser.Geom.Rectangle(cx - 120, GROUND_Y - 190, 240, 195), hero);
+    if (scene.textures.exists("hex_shield")) {
+      for (const [ox, oy, sc] of [[0, -86, 2.25], [-46, -68, 1.35], [46, -68, 1.35]] as const) {
+        const wall = scene.add
+          .image(hero.x + dir * 56 + ox * 0.4, GROUND_Y + oy, "hex_shield")
+          .setTint(ox === 0 ? 0xffd166 : pal.main)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(sc * 0.5)
+          .setAlpha(0.95)
+          .setDepth(DEPTH.fx + 5);
+        scene.tweens.add({
+          targets: wall,
+          scale: sc,
+          alpha: 0,
+          duration: 520,
+          ease: "Cubic.easeOut",
+          onComplete: () => wall.destroy(),
+        });
+      }
+    }
     [-90, -45, 0, 45, 90].forEach((off, idx) => {
       scene.time.delayedCall(Math.abs(off) * 0.55, () => {
         scene.fx.playAnim(cx + off, GROUND_Y + 6, fxSeq("fx_earth_spire", 8), {
@@ -265,12 +335,28 @@ const castLocalBurst = (scene: GameScene, hero: Hero, skill: BurstSkill, pal: Pa
     scene.fx.shake(0.017, 240);
     sfx.elementImpact("earth", true);
   } else {
-    // Rising Blade: 4 ascending cyan plasma crescents + base vortex + towering pillar
-    [0, 1, 2, 3].forEach((i) => {
-      scene.time.delayedCall(i * 46, () =>
-        scene.fx.slash(cx, cy + 36 - i * 36, dir, pal, { scale: 1.6 + i * 0.24, tilt: -0.3, sweep: 0.82, duration: 260, thin: i % 2 === 1 }),
+    // Rising Blade: 5 ascending spiral cyan plasma crescents + twin rail-beams + base vortex + towering pillar
+    [0, 1, 2, 3, 4].forEach((i) => {
+      scene.time.delayedCall(i * 40, () =>
+        scene.fx.slash(cx + dir * ((i % 2) * 14 - 7), cy + 44 - i * 34, i % 2 === 0 ? dir : -dir, pal, {
+          scale: 1.65 + i * 0.22,
+          tilt: -0.28,
+          sweep: 0.86,
+          duration: 270,
+          thin: i % 2 === 1,
+        }),
       );
     });
+    for (const bOff of [-22, 22]) {
+      const upBeam = scene.add
+        .image(cx + bOff, GROUND_Y - 140, "beam")
+        .setTint(bOff < 0 ? 0xffffff : pal.main)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setRotation(Math.PI * 0.5)
+        .setDisplaySize(290, bOff < 0 ? 10 : 20)
+        .setDepth(DEPTH.fx + 4);
+      scene.tweens.add({ targets: upBeam, displayHeight: 2, alpha: 0, duration: 360, ease: "Cubic.easeOut", onComplete: () => upBeam.destroy() });
+    }
     scene.fx.playAnim(cx, GROUND_Y + 6, fxSeq("fx_nova_vortex", 8), {
       originY: 1,
       scale: 1.25,
@@ -376,11 +462,13 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
         });
         return;
       }
-      // Storm Breaker: multi-branch lightning + crackling pillar + impact burst
+      // Storm Breaker: multi-branch lightning + Raijin X-slash + crackling pillar + impact burst
       sfx.elementImpact("volt", false);
       const top = scene.cameras.main.worldView.y - 20;
-      scene.fx.lightning(x + Phaser.Math.Between(-60, 60), top, x, GROUND_Y - 6, pal.main, 1.35, 3, 250);
-      scene.fx.playAnim(x, GROUND_Y + 8, fxSeq("fx_volt_bolt", 8), { originY: 1, scale: 1.4, endScale: 1.62, duration: 360 });
+      scene.fx.lightning(x + Phaser.Math.Between(-60, 60), top, x, GROUND_Y - 6, pal.main, 1.45, 3, 250);
+      scene.fx.lightning(x + Phaser.Math.Between(-30, 30), top, x, GROUND_Y - 6, 0xffffff, 0.95, 2, 210);
+      scene.fx.slash(x, GROUND_Y - 72, i % 2 === 0 ? 1 : -1, pal, { scale: 1.42, tilt: -0.32, sweep: 0.78, duration: 200, cross: true });
+      scene.fx.playAnim(x, GROUND_Y + 8, fxSeq("fx_volt_bolt", 8), { originY: 1, scale: 1.45, endScale: 1.68, duration: 360 });
       scene.fx.playAnim(x, GROUND_Y - 30, fxSeq("fx_boom_energy", 8), { scale: 0.98, endScale: 1.28, tint: pal.main, duration: 320 });
       scene.fx.groundScorch(x, pal.main, 0.95, 900);
       scene.fx.flashCore(x, GROUND_Y - 30, 1.45, 160);
@@ -448,11 +536,34 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
   const midArenaX = (minX + maxX) / 2;
   const step = 0.13;
   const isVoid = hero.def.element === "void";
+  const totalSweepMs = skill.hits * step * 1000;
   hero.enterSweep(skill.hits * step + 0.28);
   sfx.skillCast(hero.def.element, "ultimate");
   scene.fx.castSigil(midArenaX, hero.y - 80, pal, 1.9, 760, true);
-  scene.fx.rimGlow(pal.main, skill.hits * step * 1000 + 360, 0.45);
-  scene.fx.speedLines(pal.main, skill.hits * step * 1000 + 260, 28);
+  scene.fx.rimGlow(pal.main, totalSweepMs + 360, 0.45);
+  scene.fx.speedLines(pal.main, totalSweepMs + 260, 28);
+
+  // Dimension Eclipse: Summon a colossal Black-Sun Eclipse sphere in the sky above the arena!
+  let eclipseSun: Phaser.GameObjects.Container | undefined;
+  if (isVoid) {
+    eclipseSun = scene.add.container(midArenaX, GROUND_Y - 235).setDepth(DEPTH.fx + 2).setScale(0.78);
+    const corona = scene.add.image(0, 0, "glow").setTint(0xd946ef).setBlendMode(Phaser.BlendModes.ADD).setScale(5.4);
+    const sig = scene.textures.exists("magic_sigil")
+      ? scene.add.image(0, 0, "magic_sigil").setTint(0xf0abfc).setBlendMode(Phaser.BlendModes.ADD).setScale(1.22)
+      : undefined;
+    const ringA = scene.textures.exists("blade_crescent")
+      ? scene.add.image(0, 0, "blade_crescent").setTint(0xd946ef).setBlendMode(Phaser.BlendModes.ADD).setScale(0.95)
+      : undefined;
+    const ringB = scene.textures.exists("blade_crescent")
+      ? scene.add.image(0, 0, "blade_crescent").setTint(0xffffff).setBlendMode(Phaser.BlendModes.ADD).setScale(0.82).setRotation(Math.PI)
+      : undefined;
+    const blackCore = scene.add.circle(0, 0, 82, 0x030109, 0.97).setStrokeStyle(5, 0xf0abfc, 1);
+    eclipseSun.add([corona, ...(sig ? [sig] : []), ...(ringA ? [ringA] : []), ...(ringB ? [ringB] : []), blackCore]);
+    scene.tweens.add({ targets: eclipseSun, scale: 1.18, duration: 240, ease: "Back.easeOut" });
+    if (sig) scene.tweens.add({ targets: sig, rotation: 3.4, duration: totalSweepMs + 300 });
+    if (ringA) scene.tweens.add({ targets: ringA, rotation: 5.2, duration: totalSweepMs + 300 });
+    if (ringB) scene.tweens.add({ targets: ringB, rotation: -4.8, duration: totalSweepMs + 300 });
+  }
 
   for (let i = 0; i < skill.hits; i += 1) {
     scene.time.delayedCall(i * step * 1000, () => {
@@ -535,16 +646,21 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
     if (hero.dead) return;
     const cy = hero.y - 80;
     if (isVoid) {
-      for (const rot of [-0.45, 0.45]) {
-        scene.fx.playAnim(midArenaX, cy, fxSeq("fx_void_rift", 8), { scale: 1.95, endScale: 2.45, rotation: rot, duration: 420, depth: DEPTH.fx + 5 });
+      if (eclipseSun) {
+        scene.tweens.add({ targets: eclipseSun, scale: 1.75, alpha: 0, duration: 320, ease: "Cubic.easeOut", onComplete: () => eclipseSun?.destroy() });
       }
-      scene.fx.impactBurst(midArenaX, cy, pal, 2.0);
-      scene.fx.screenShatter(midArenaX, cy, pal, 28, 340);
+      for (const rot of [-0.45, 0.45]) {
+        scene.fx.playAnim(midArenaX, cy, fxSeq("fx_void_rift", 8), { scale: 2.05, endScale: 2.55, rotation: rot, duration: 420, depth: DEPTH.fx + 5 });
+      }
+      scene.fx.slash(midArenaX, cy - 20, hero.facing, pal, { scale: 2.65, tilt: -0.32, sweep: 0.92, duration: 320, cross: true });
+      scene.fx.impactBurst(midArenaX, cy, pal, 2.1);
+      scene.fx.screenShatter(midArenaX, cy, pal, 30, 350);
     } else {
-      scene.fx.playAnim(hero.x, GROUND_Y + 6, fxSeq("fx_wind_tornado", 8), { originY: 1, scale: 1.75, endScale: 2.15, duration: 420 });
-      scene.fx.slash(hero.x + hero.facing * 40, cy, hero.facing, pal, { scale: 2.4, tilt: -0.28, sweep: 0.85, duration: 300, cross: true });
-      scene.fx.impactBurst(hero.cx, cy, pal, 1.72);
-      scene.fx.screenShatter(hero.cx, cy, pal, 18, 260);
+      scene.fx.playAnim(hero.x, GROUND_Y + 6, fxSeq("fx_wind_tornado", 8), { originY: 1, scale: 1.85, endScale: 2.25, duration: 420 });
+      scene.fx.slash(hero.x + hero.facing * 40, cy, hero.facing, pal, { scale: 2.5, tilt: -0.28, sweep: 0.88, duration: 300, cross: true });
+      scene.fx.slash(hero.x + hero.facing * 40, cy, -hero.facing, pal, { scale: 2.1, tilt: 0.34, sweep: 0.85, duration: 300, cross: true });
+      scene.fx.impactBurst(hero.cx, cy, pal, 1.8);
+      scene.fx.screenShatter(hero.cx, cy, pal, 20, 270);
     }
     scene.fx.speedLines(pal.light, 500, 26);
     scene.fx.zoomPunch(0.085, 340);

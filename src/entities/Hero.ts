@@ -72,6 +72,7 @@ export class Hero extends Actor {
   private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, bob: 0, dust: 0, wasGround: true, lastKey: "" };
   readonly afterimages: AfterimageRingBuffer;
   readonly smearArc: ProceduralSmearArc;
+  private subFrameSprite: Phaser.GameObjects.Image;
   private blendSprite: Phaser.GameObjects.Image;
   private comboAura?: Phaser.GameObjects.Image;
   private hexShield?: Phaser.GameObjects.Image;
@@ -100,6 +101,7 @@ export class Hero extends Actor {
     this.energy = 30 + Math.max(0, Math.round(upEnergy));
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.hero - 1);
     this.smearArc = new ProceduralSmearArc(scene);
+    this.subFrameSprite = addImg(scene, x, this.y, heroKey(def.id, "idle")).setDepth(DEPTH.hero + index).setVisible(false);
     this.blendSprite = addImg(scene, x, this.y, heroKey(def.id, "idle")).setDepth(DEPTH.hero + index).setVisible(false);
     this.comboAura = scene.add.image(0, 0, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero - 1).setVisible(false);
     this.energyScarf = scene.add.graphics().setDepth(DEPTH.hero + index - 1);
@@ -193,13 +195,14 @@ export class Hero extends Actor {
     this.physics(dt, this.state === "dash" || this.state === "sweep" ? 0 : friction);
 
     const disp = Math.hypot(this.x - this.prevX, this.y - this.prevY);
-    if (disp > 16 && (this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0)) {
+    if (disp > 10 && (this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0)) {
       this.afterimages.emitIntermediate(
         this.prevX,
         this.prevY,
         this.x,
         this.y,
         this.sprite.texture.key,
+        this.sprite.frame?.name,
         this.pal.main,
         this.sprite.scaleX,
         this.sprite.scaleY,
@@ -208,7 +211,50 @@ export class Hero extends Actor {
         this.sprite.flipX,
         this.sprite.originX,
         this.sprite.originY,
+        0.44,
+        0.2,
       );
+    } else if (this.state === "free" && Math.abs(this.vx) > this.def.speed * 0.72) {
+      this.ghostTimer -= dt;
+      if (this.ghostTimer <= 0) {
+        this.ghostTimer = 0.052;
+        this.afterimages.push(
+          this.prevX,
+          this.prevY,
+          this.sprite.texture.key,
+          this.sprite.frame?.name,
+          this.pal.main,
+          this.sprite.scaleX,
+          this.sprite.scaleY,
+          this.sprite.rotation,
+          0.18,
+          this.sprite.flipX,
+          this.sprite.originX,
+          this.sprite.originY,
+          0.13,
+        );
+        if (this.scene.textures.exists("streak")) {
+          const wy = this.y - 34 - Math.random() * 88;
+          const wisp = this.scene.add
+            .image(this.x - this.facing * 18, wy, "streak")
+            .setTint(Math.random() < 0.4 ? 0xffffff : this.pal.light)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(0.44 + Math.random() * 0.25, 0.24)
+            .setAlpha(0.48)
+            .setDepth(DEPTH.hero - 1);
+          this.scene.tweens.add({
+            targets: wisp,
+            x: wisp.x - this.facing * (46 + Math.random() * 34),
+            scaleX: 0.1,
+            alpha: 0,
+            duration: 180,
+            ease: "Quad.easeOut",
+            onComplete: () => wisp.destroy(),
+          });
+        }
+      }
+    } else {
+      this.ghostTimer = 0;
     }
 
     this.render(dt);
@@ -287,26 +333,86 @@ export class Hero extends Actor {
   private freeMove() {
     const dir = (this.controls.down("right") ? 1 : 0) - (this.controls.down("left") ? 1 : 0);
     const target = dir * this.speed;
-    const accel = this.onGround ? 18 : 10;
+    const accel = this.onGround ? (dir === 0 ? 17 : 23) : 13;
+    if (dir !== 0 && dir !== this.facing && this.onGround && Math.abs(this.vx) > 155) {
+      // Crisp kinetic turn-pivot skid spark + echo
+      this.scene.fx.dust(this.x, -dir, 0.95);
+      if (this.scene.textures.exists("shock_wave")) {
+        this.scene.fx.ring(this.x, GROUND_Y - 3, this.pal.light, 64, 180, 0.34, "shock_wave");
+      }
+      this.afterimages.push(
+        this.x,
+        this.y,
+        this.sprite.texture.key,
+        this.sprite.frame?.name,
+        this.pal.light,
+        this.sprite.scaleX,
+        this.sprite.scaleY,
+        this.sprite.rotation,
+        0.3,
+        this.sprite.flipX,
+        this.sprite.originX,
+        this.sprite.originY,
+        0.15,
+      );
+      this.impulse(0.94, 1.06);
+    }
     this.vx += (target - this.vx) * Math.min(1, accel * this.scene.dt);
     if (dir !== 0) this.facing = dir;
 
     if (this.take("jump") && this.jumpsLeft > 0) {
       const air = !this.onGround;
       this.jumpsLeft -= 1;
-      this.vy = -JUMP_SPEED * (air ? 0.85 : 1);
+      this.vy = -JUMP_SPEED * (air ? 0.86 : 1);
       this.y = Math.min(this.y, GROUND_Y - 1);
-      this.impulse(0.8, 1.25);
+      this.impulse(0.84, 1.2);
       sfx.jump();
+      this.afterimages.push(
+        this.x,
+        this.y,
+        this.sprite.texture.key,
+        this.sprite.frame?.name,
+        this.pal.main,
+        this.sprite.scaleX,
+        this.sprite.scaleY,
+        this.sprite.rotation,
+        0.34,
+        this.sprite.flipX,
+        this.sprite.originX,
+        this.sprite.originY,
+        0.18,
+      );
       if (air) {
-        this.scene.fx.ring(this.x, this.y - 10, this.pal.main, 70, 300, 0.35);
+        this.scene.fx.ring(this.x, this.y - 10, this.pal.light, 96, 260, 0.42, this.scene.textures.exists("magic_sigil") ? "magic_sigil" : "ring");
+        if (this.scene.textures.exists("blade_crescent")) {
+          const gust = this.scene.add
+            .image(this.x, this.y - 18, "blade_crescent")
+            .setTint(this.pal.main)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setRotation(Math.PI * 0.5)
+            .setScale(0.32, 0.22)
+            .setAlpha(0.8)
+            .setDepth(DEPTH.fx + 1);
+          this.scene.tweens.add({
+            targets: gust,
+            y: gust.y + 26,
+            scaleX: 0.54,
+            alpha: 0,
+            duration: 210,
+            ease: "Cubic.easeOut",
+            onComplete: () => gust.destroy(),
+          });
+        }
         this.scene.fx.particles(this.x, this.y - 10, "streak", {
-          speed: { min: 120, max: 260 }, angle: { min: 60, max: 120 }, lifespan: 240,
-          scale: { start: 0.5, end: 0 }, color: [0xffffff, this.pal.main], blendMode: Phaser.BlendModes.ADD, rotate: 90,
-        }, 6);
+          speed: { min: 130, max: 280 }, angle: { min: 60, max: 120 }, lifespan: 230,
+          scale: { start: 0.52, end: 0 }, color: [0xffffff, this.pal.light, this.pal.main], blendMode: Phaser.BlendModes.ADD, rotate: 90,
+        }, 7);
       } else {
-        this.scene.fx.dust(this.x, 1, 0.8);
-        this.scene.fx.dust(this.x, -1, 0.8);
+        this.scene.fx.dust(this.x, 1, 0.82);
+        this.scene.fx.dust(this.x, -1, 0.82);
+        if (this.scene.textures.exists("shock_wave")) {
+          this.scene.fx.ring(this.x, GROUND_Y - 3, this.pal.main, 78, 210, 0.3, "shock_wave");
+        }
       }
     }
     if (this.tryDash()) return;
@@ -391,17 +497,72 @@ export class Hero extends Actor {
     const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x - 10 : this.x - range + 10, this.y - 150, range, 140);
     const step = this.comboStep;
     const tilt = step === 1 ? -0.24 : step === 2 ? 0.24 : -0.22;
-    const fxX = this.x + this.facing * range * 0.44;
+    const fxX = this.x + this.facing * range * 0.46;
     const fxY = this.y - 88;
 
+    // 60-240Hz Procedural Weapon Smear Arc synchronized with every combo strike!
+    const smearR = range * (finisher ? 0.72 : 0.6);
+    const sAng = this.facing > 0 ? (step === 2 ? 0.68 : -1.05) : (step === 2 ? Math.PI - 0.68 : Math.PI + 1.05);
+    const eAng = this.facing > 0 ? (step === 2 ? -0.92 : 0.78) : (step === 2 ? Math.PI + 0.92 : Math.PI - 0.78);
+    this.smearArc.trigger(this.x + this.facing * 20, fxY, this.facing, smearR, sAng, eAng, this.pal);
+
     this.scene.fx.slash(fxX, fxY, this.facing, this.pal, {
-      scale: finisher ? 1.58 : step === 2 ? 1.24 : 1.12,
+      scale: finisher ? 1.72 : step === 2 ? 1.34 : 1.2,
       tilt,
-      sweep: finisher ? 0.88 : 0.68,
-      duration: finisher ? 270 : 195,
+      sweep: finisher ? 0.92 : 0.74,
+      duration: finisher ? 280 : 210,
       thin: step === 1,
       cross: finisher,
     });
+
+    // Per-hero bespoke weapon trail accent on every swing (not only finisher!)
+    const tipMidX = this.x + this.facing * range * 0.68;
+    switch (this.def.element) {
+      case "plasma":
+        this.scene.fx.sparks(tipMidX, fxY, this.pal.light, this.facing, finisher ? 14 : 7, 560, 42);
+        break;
+      case "fire":
+        this.scene.fx.embers(tipMidX, fxY, this.pal, finisher ? 18 : 8, 36);
+        break;
+      case "volt":
+        this.scene.fx.lightning(this.x + this.facing * 18, fxY - 12, tipMidX, fxY + (step === 2 ? -18 : 16), this.pal.light, finisher ? 1.2 : 0.75, 1, 140);
+        break;
+      case "wind":
+        if (this.scene.textures.exists("blade_wave")) {
+          const wArc = this.scene.add
+            .image(fxX, fxY, "blade_wave")
+            .setTint(this.pal.light)
+            .setFlipX(this.facing < 0)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(0.42, 0.36)
+            .setRotation(tilt * this.facing)
+            .setDepth(DEPTH.fx + 3);
+          this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 55, scaleX: 0.68, alpha: 0, duration: 170, onComplete: () => wArc.destroy() });
+        }
+        break;
+      case "earth":
+        if (this.scene.textures.exists("shock_wave")) {
+          this.scene.fx.ring(tipMidX, GROUND_Y - 4, this.pal.main, finisher ? 130 : 76, 200, 0.35, "shock_wave");
+        }
+        break;
+      case "cryo":
+        this.scene.fx.shards(tipMidX, fxY, this.pal, finisher ? 12 : 5, 420);
+        break;
+      case "void":
+        if (this.scene.textures.exists("blade_crescent")) {
+          const vSlash = this.scene.add
+            .image(fxX + this.facing * 14, fxY, "blade_crescent")
+            .setTint(0xd946ef)
+            .setFlipX(this.facing < 0)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setScale(finisher ? 0.62 : 0.46)
+            .setRotation(tilt * this.facing)
+            .setAlpha(0.75)
+            .setDepth(DEPTH.fx + 3);
+          this.scene.tweens.add({ targets: vSlash, scale: vSlash.scaleX * 1.25, alpha: 0, duration: 200, onComplete: () => vSlash.destroy() });
+        }
+        break;
+    }
 
     if (finisher) {
       this.scene.fx.dust(this.x, this.facing, 1.3);
@@ -492,6 +653,7 @@ export class Hero extends Actor {
     } else {
       sfx.skillCast(this.def.element, slot);
       voice.playSkill(this.def.id);
+      this.scene.events.emit("skillCast", this, slot, skill);
     }
     if (this.onGround) this.vx = 0;
     else this.vy = Math.min(this.vy, 0);
@@ -633,10 +795,10 @@ export class Hero extends Actor {
     a.sy += a.vy * dt;
 
     // Stride advances briskly at high frame cadence from the very first step (never freezes on startup).
-    if (running) a.stride += Math.max(18.5, speed / 8.2) * dt;
+    if (running) a.stride += Math.max(19.5, speed / 7.8) * dt;
     else if (speed < 10) a.stride = 0;
 
-    const { pose } = this.resolveFrame();
+    const { pose, nextPose, frac } = this.resolveFrame();
     const key = heroKey(this.def.id, pose);
     if (key !== a.lastKey) {
       if (hasTex(this.scene, key)) setTex(this.sprite, key);
@@ -648,19 +810,20 @@ export class Hero extends Actor {
       a.lastKey = key;
     }
 
-    // Turning squeezes through zero width instead of snapping.
-    a.turn = expDecay(a.turn, this.facing, 28, dt);
+    // Crisp turn transition without squashing weapons into paper-thin sticks.
+    a.turn = expDecay(a.turn, this.facing, 36, dt);
     const sign = a.turn >= 0 ? 1 : -1;
-    const turnScale = Math.max(0.2, Math.abs(a.turn));
+    const turnScale = Math.max(0.76, Math.abs(a.turn));
 
     const ax = anchorX(key);
     const flip = (sign < 0) !== artFacesLeft(key);
     this.sprite.setFlipX(flip).setOrigin(flip ? 1 - ax : ax, 1);
 
     const t = this.scene.time.now / 1000;
-    const walkCycle = (a.stride / 16) * Math.PI * 2;
-    const targetBob = running ? -Math.abs(Math.sin(walkCycle)) * 4.2 : 0;
-    a.bob = expDecay(a.bob, targetBob, 22, dt);
+    const walkCycle = (a.stride / 24) * Math.PI * 2;
+    const sinW = Math.sin(walkCycle);
+    const targetBob = running ? -(sinW * sinW) * 2.2 : 0;
+    a.bob = expDecay(a.bob, targetBob, 24, dt);
     const yOff = a.bob;
 
     let leanTarget = 0;
@@ -701,15 +864,44 @@ export class Hero extends Actor {
         ? 0.55
         : 1;
 
-    // Keep articulated hero body 100% solid & crisp, and apply visible Armor Skin metallic palette + sheen
+    // Keep articulated hero body 100% solid & crisp, plus sub-frame 60-240Hz optical pose blending during walk/idle/jump!
     this.sprite.setAlpha(baseAlpha);
     const activeSkin = getSkinDef();
+    const hasSkinTint = this.flashTime <= 0 && !this.isStunned() && !this.isSlowed() && activeSkin.tintTop !== undefined && activeSkin.tintBottom !== undefined;
     if (this.flashTime <= 0 && !this.isStunned() && !this.isSlowed()) {
-      if (activeSkin.tintTop !== undefined && activeSkin.tintBottom !== undefined) {
-        this.sprite.setTint(activeSkin.tintTop, activeSkin.tintTop, activeSkin.tintBottom, activeSkin.tintBottom);
+      if (hasSkinTint) {
+        this.sprite.setTint(activeSkin.tintTop!, activeSkin.tintTop!, activeSkin.tintBottom!, activeSkin.tintBottom!);
       } else {
         this.sprite.clearTint();
       }
+    }
+
+    const nextKey = heroKey(this.def.id, nextPose);
+    const canSubBlend =
+      !this.dead &&
+      this.flashTime <= 0 &&
+      nextKey !== key &&
+      frac > 0.04 &&
+      (pose.startsWith("walk") || pose.startsWith("idle") || pose.startsWith("jump")) &&
+      hasTex(this.scene, nextKey);
+    if (canSubBlend) {
+      setTex(this.subFrameSprite, nextKey);
+      const axNext = anchorX(nextKey);
+      this.subFrameSprite
+        .setVisible(true)
+        .setFlipX(flip)
+        .setOrigin(flip ? 1 - axNext : axNext, 1)
+        .setPosition(this.x, this.y + yOff)
+        .setScale(sx, sy)
+        .setRotation(a.lean)
+        .setAlpha(baseAlpha * frac * 0.38);
+      if (hasSkinTint) {
+        this.subFrameSprite.setTint(activeSkin.tintTop!, activeSkin.tintTop!, activeSkin.tintBottom!, activeSkin.tintBottom!);
+      } else {
+        this.subFrameSprite.clearTint();
+      }
+    } else if (this.subFrameSprite.visible) {
+      this.subFrameSprite.setVisible(false);
     }
     if (activeSkin.sheen && !this.dead) {
       if (hasTex(this.scene, key)) setTex(this.blendSprite, key);
@@ -784,75 +976,26 @@ export class Hero extends Actor {
     back.fillStyle(main, rimPulse);
     back.fillEllipse(this.x, GROUND_Y + 2, 74 * hRatio, 10 * hRatio);
 
-    // 2. Smooth Translucent Energy Scarf Ribbon behind neck/collar (skip for heroes whose sprite paints a cape)
-    if (this.def.id !== "emerald_phantom" && this.def.id !== "void_reaper") {
-      const ox = this.x - dir * 12;
-      const oy = this.y - 130 + yOff;
-      const speedMag = Math.hypot(this.vx, this.vy);
-      const windBoost = Math.min(1.6, 1 + speedMag / 700);
-      const pts: Array<{ x: number; y: number }> = [{ x: ox, y: oy }];
-      for (let i = 1; i <= 5; i += 1) {
-        const sway = Math.sin(t * 8.5 - i * 1.1) * (3.8 * i);
-        const tx = ox - dir * (i * 15 * windBoost) - this.vx * 0.015 * i;
-        const ty = oy + i * 7.0 + sway - this.vy * 0.01 * i;
-        pts.push({ x: tx, y: ty });
-      }
-      for (let i = 0; i < pts.length - 1; i += 1) {
-        const p1 = pts[i];
-        const p2 = pts[i + 1];
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
-        const len = Math.max(1, Math.hypot(dx, dy));
-        const nx = -dy / len;
-        const ny = dx / len;
-        const w1 = (1 - i / pts.length) * 9;
-        const w2 = (1 - (i + 1) / pts.length) * 9;
-        const poly = [
-          { x: p1.x + nx * w1, y: p1.y + ny * w1 },
-          { x: p2.x + nx * w2, y: p2.y + ny * w2 },
-          { x: p2.x - nx * w2, y: p2.y - ny * w2 },
-          { x: p1.x - nx * w1, y: p1.y - ny * w1 },
-        ];
-        back.fillStyle(main, 0.28 - i * 0.045);
-        back.fillPoints(poly, true);
-      }
-    }
-
-    // 3. Thruster Jet Cones & 60 FPS Sprint Wind-Streaks / Footstep Sparks during sprint, airborne, dash, or Overdrive
-    if (running) {
-      const spdRatio = Math.min(1, Math.abs(this.vx) / Math.max(1, this.def.speed));
-      for (const [kIdx, syOff] of [-18, -54, -92].entries()) {
-        const phase = (t * 7.5 + kIdx * 0.33) % 1;
-        const streakLen = (18 + spdRatio * 24) * (1 - phase * 0.4);
-        const startX = this.x - dir * (14 + phase * 18);
-        const startY = this.y + syOff + yOff;
-        back.lineStyle(2.0 - kIdx * 0.3, light, (0.36 - kIdx * 0.06) * (1 - phase) * spdRatio);
+    // 2. Silky High-FPS Wind-Slipstream Lines & Luminous Boot Sparks (replaces legacy flat polygon triangles!)
+    if (running || this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0) {
+      const spdRatio = this.state === "dash" || this.state === "sweep" ? 1.35 : Math.min(1, Math.abs(this.vx) / Math.max(1, this.def.speed));
+      for (const [kIdx, syOff] of [-22, -62, -106, -138].entries()) {
+        const phase = (t * 8.2 + kIdx * 0.27) % 1;
+        const env = Math.sin(phase * Math.PI);
+        const streakLen = (24 + spdRatio * 34) * (0.55 + 0.45 * env);
+        const startX = this.x - dir * (16 + phase * 26);
+        const startY = this.y + syOff + yOff + Math.sin(t * 14 + kIdx) * 2;
+        back.lineStyle(2.2 - kIdx * 0.25, kIdx % 2 === 0 ? light : main, 0.34 * env * Math.min(1, spdRatio));
         back.beginPath();
         back.moveTo(startX, startY);
-        back.lineTo(startX - dir * streakLen, startY + 2);
+        back.lineTo(startX - dir * streakLen, startY + 1.5);
         back.strokePath();
       }
-      if (Math.random() < 0.35 * spdRatio) {
+      if (grounded && Math.random() < 0.38 * Math.min(1, spdRatio)) {
+        const sparkX = this.x - dir * (8 + Math.random() * 18);
+        const sparkY = GROUND_Y - 2 - Math.random() * 8;
         back.fillStyle(light, 0.72);
-        back.fillCircle(this.x - dir * (10 + Math.random() * 14), GROUND_Y - 3 - Math.random() * 6, 2.2);
-      }
-    }
-    if (running || !grounded || this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0) {
-      const flicker = 0.75 + Math.sin(t * 48) * 0.25;
-      const jetLen = (this.state === "dash" || this.overdriveTimer > 0 ? 34 : 20) * flicker;
-      const jx = this.x - dir * 18;
-      const jy = this.y - 102 + yOff;
-      back.fillStyle(main, 0.55);
-      back.fillTriangle(jx, jy - 6, jx, jy + 6, jx - dir * jetLen, jy + this.vy * 0.015);
-      back.fillStyle(0xffffff, 0.7);
-      back.fillTriangle(jx, jy - 3, jx, jy + 3, jx - dir * jetLen * 0.58, jy + this.vy * 0.008);
-      if (!grounded) {
-        for (const bxOff of [-12, 10]) {
-          const bx = this.x + bxOff;
-          const by = this.y - 6 + yOff;
-          front.fillStyle(main, 0.5);
-          front.fillTriangle(bx - 5, by, bx + 5, by, bx, by + 18 * flicker);
-        }
+        back.fillCircle(sparkX, sparkY, 2.0);
       }
     }
 
@@ -990,6 +1133,7 @@ export class Hero extends Actor {
   }
 
   override destroy() {
+    this.subFrameSprite.destroy();
     this.blendSprite.destroy();
     this.hexShield?.destroy();
     this.energyScarf.destroy();

@@ -20,6 +20,7 @@ export type AfterimageSnapshot = {
   scaleY: number;
   rotation: number;
   texture: string;
+  frame?: string;
   tint: number;
   alpha: number;
   life: number;
@@ -30,10 +31,10 @@ export type AfterimageSnapshot = {
   active: boolean;
 };
 
-/** Pre-allocated Ring Buffer for 8 Afterimages per Actor (Zero-GC) */
+/** Pre-allocated Ring Buffer for 12 Afterimages per Actor (Zero-GC, Atlas-Frame Aware) */
 export class AfterimageRingBuffer {
   readonly pool: AfterimageSnapshot[] = [];
-  private poolSize = 8;
+  private poolSize = 12;
   private head = 0;
   private ghosts: Phaser.GameObjects.Image[] = [];
 
@@ -46,6 +47,7 @@ export class AfterimageRingBuffer {
         scaleY: 1,
         rotation: 0,
         texture: "",
+        frame: undefined,
         tint: 0xffffff,
         alpha: 0,
         life: 0,
@@ -67,6 +69,7 @@ export class AfterimageRingBuffer {
     toX: number,
     toY: number,
     texture: string,
+    frame: string | undefined,
     tint: number,
     scaleX: number,
     scaleY: number,
@@ -75,12 +78,14 @@ export class AfterimageRingBuffer {
     flipX = false,
     originX = 0.5,
     originY = 1,
+    startAlpha = 0.42,
+    maxLife = 0.18,
   ) {
     for (let s = 1; s <= steps; s += 1) {
       const t = s / (steps + 1);
       const ix = fromX + (toX - fromX) * t;
       const iy = fromY + (toY - fromY) * t;
-      this.push(ix, iy, texture, tint, scaleX, scaleY, rotation, 0.45, flipX, originX, originY);
+      this.push(ix, iy, texture, frame, tint, scaleX, scaleY, rotation, startAlpha * (0.65 + 0.35 * t), flipX, originX, originY, maxLife);
     }
   }
 
@@ -88,25 +93,29 @@ export class AfterimageRingBuffer {
     x: number,
     y: number,
     texture: string,
+    frame: string | undefined,
     tint: number,
     scaleX: number,
     scaleY: number,
     rotation: number,
-    startAlpha = 0.5,
+    startAlpha = 0.45,
     flipX = false,
     originX = 0.5,
     originY = 1,
+    maxLife = 0.18,
   ) {
     const snap = this.pool[this.head];
     snap.x = x;
     snap.y = y;
     snap.texture = texture;
+    snap.frame = frame;
     snap.tint = tint;
     snap.scaleX = scaleX;
     snap.scaleY = scaleY;
     snap.rotation = rotation;
     snap.alpha = startAlpha;
-    snap.life = snap.maxLife;
+    snap.maxLife = maxLife;
+    snap.life = maxLife;
     snap.flipX = flipX;
     snap.originX = originX;
     snap.originY = originY;
@@ -131,7 +140,13 @@ export class AfterimageRingBuffer {
       }
       const progress = snap.life / snap.maxLife;
       ghost.setVisible(true);
-      if (hasTex(this.scene, snap.texture)) {
+      if (snap.frame !== undefined) {
+        if (this.scene.textures.exists(snap.texture)) {
+          if (ghost.texture.key !== snap.texture || ghost.frame.name !== snap.frame) {
+            ghost.setTexture(snap.texture, snap.frame);
+          }
+        }
+      } else if (hasTex(this.scene, snap.texture)) {
         setTex(ghost, snap.texture);
       }
       ghost.setFlipX(snap.flipX);
@@ -140,7 +155,7 @@ export class AfterimageRingBuffer {
       ghost.setScale(snap.scaleX, snap.scaleY);
       ghost.setRotation(snap.rotation);
       ghost.setTint(snap.tint);
-      ghost.setAlpha(snap.alpha * progress);
+      ghost.setAlpha(snap.alpha * progress * progress);
     }
   }
 

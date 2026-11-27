@@ -674,13 +674,14 @@ export class BootScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.load.on("progress", (p: number) => (bar.width = 480 * p));
 
+    const atlasTag = ATLAS_NAMES[0]?.split("_").pop() ?? "v2";
     for (const atlas of ATLAS_NAMES) {
       this.load.atlas(atlas, `/assets/atlases/${atlas}.png`, `/assets/atlases/${atlas}.json`);
     }
     for (const id of STAGE_THEMES) {
-      this.load.image(`bg_${id}_vista`, `/assets/backgrounds_hd/bg_${id}_vista.png`);
-      this.load.image(`bg_${id}_mid`, `/assets/backgrounds_hd/bg_${id}_mid.png`);
-      this.load.image(`bg_${id}_deck`, `/assets/backgrounds_hd/bg_${id}_deck.png`);
+      this.load.image(`bg_${id}_vista`, `/assets/backgrounds_hd/bg_${id}_vista.png?v=${atlasTag}`);
+      this.load.image(`bg_${id}_mid`, `/assets/backgrounds_hd/bg_${id}_mid.png?v=${atlasTag}`);
+      this.load.image(`bg_${id}_deck`, `/assets/backgrounds_hd/bg_${id}_deck.png?v=${atlasTag}`);
     }
   }
 

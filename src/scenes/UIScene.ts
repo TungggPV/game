@@ -32,7 +32,7 @@ type Panel = {
     baseScaleY: number;
     shade: Phaser.GameObjects.Graphics;
     cd: Phaser.GameObjects.Text;
-    frame: Phaser.GameObjects.Arc;
+    frame: Phaser.GameObjects.Rectangle;
     ultHalo?: Phaser.GameObjects.Image;
     slot: SkillSlot;
     hadCd?: boolean;
@@ -83,6 +83,8 @@ export class UIScene extends Phaser.Scene {
   private overlay?: { root: Phaser.GameObjects.Container; group: ButtonGroup; extraKeys?: Phaser.Input.Keyboard.Key[] };
   private pauseKeys: Phaser.Input.Keyboard.Key[] = [];
   private activeToasts: Phaser.GameObjects.Text[] = [];
+  private skillCallouts: Record<number, Phaser.GameObjects.Container | undefined> = {};
+  public activeCutin?: Phaser.GameObjects.Container;
   private switchingScene = false;
 
   constructor() {
@@ -172,6 +174,7 @@ export class UIScene extends Phaser.Scene {
       ["go", (on: boolean) => this.goArrow.setVisible(on)],
       ["boss", (b: Enemy | null) => this.setBoss(b)],
       ["cutin", (h: Hero, s: SkillDef) => this.cutin(h, s)],
+      ["skillCast", (h: Hero, slot: SkillSlot, s: SkillDef) => this.showSkillCallout(h, slot, s)],
       ["pause", () => this.openPause()],
       ["upgrade", (c: Upgrade[]) => this.openUpgrade(c)],
       ["coreUpgrade", (c: ArmorCore[]) => this.openCoreUpgrade(c)],
@@ -272,21 +275,23 @@ export class UIScene extends Phaser.Scene {
 
     const slots: Panel["slots"] = [];
     SLOTS.forEach((slot, i) => {
-      const sx = right ? bx + BAR_W - 22 - (3 - i) * 56 : bx + 22 + i * 56;
-      const sy = 124;
+      const sx = right ? bx + BAR_W - 23 - (3 - i) * 58 : bx + 23 + i * 58;
+      const sy = 123;
+      const isUlt = slot === "ultimate";
       const ultHalo =
-        slot === "ultimate" && this.textures.exists("magic_sigil")
-          ? this.add.image(sx, sy, "magic_sigil").setTint(0xffe45c).setBlendMode(Phaser.BlendModes.ADD).setScale(0.155).setAlpha(0)
+        isUlt && this.textures.exists("magic_sigil")
+          ? this.add.image(sx, sy, "magic_sigil").setTint(0xffe45c).setBlendMode(Phaser.BlendModes.ADD).setScale(0.17).setAlpha(0)
           : undefined;
-      const frame = this.add.circle(sx, sy, 21, 0x02070d).setStrokeStyle(2, color, 0.65);
-      const icon = addImg(this, sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(38, 38);
+      const frame = this.add.rectangle(sx, sy, 46, 46, 0x030a15, 0.94).setStrokeStyle(2, isUlt ? 0xffe45c : color, 0.78);
+      const icon = addImg(this, sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(43, 43);
       const baseScaleX = icon.scaleX;
       const baseScaleY = icon.scaleY;
       const shade = this.add.graphics();
       const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
-      const keyLabel = text(this, sx + 16, sy + 14, SLOT_KEYS[index as 0 | 1][i], 11, "#ffe45c", "900").setOrigin(0.5);
+      const keyBg = this.add.rectangle(sx + 16, sy + 16, 16, 14, 0x02070d, 0.92).setStrokeStyle(1, isUlt ? 0xffe45c : color, 0.85);
+      const keyLabel = text(this, sx + 16, sy + 16, SLOT_KEYS[index as 0 | 1][i], 10, "#ffe45c", "900").setOrigin(0.5);
       if (ultHalo) root.add(ultHalo);
-      root.add([frame, icon, shade, cd, keyLabel]);
+      root.add([frame, icon, shade, cd, keyBg, keyLabel]);
       slots.push({ icon, baseScaleX, baseScaleY, shade, cd, frame, ultHalo, slot });
     });
 
@@ -544,7 +549,9 @@ export class UIScene extends Phaser.Scene {
         const pct = max > 0 ? cd / max : 0;
         if (s.lastCdPct === undefined || Math.abs(pct - s.lastCdPct) >= 0.025) {
           s.shade.clear();
-          s.shade.fillStyle(0x000000, 0.65).slice(s.icon.x, s.icon.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct, false).fillPath();
+          const sh = Math.max(2, Math.round(42 * pct));
+          s.shade.fillStyle(0x02060e, 0.74).fillRect(s.icon.x - 21, s.icon.y + 21 - sh, 42, sh);
+          s.shade.lineStyle(1.5, h.def.color, 0.85).lineBetween(s.icon.x - 21, s.icon.y + 21 - sh, s.icon.x + 21, s.icon.y + 21 - sh);
           s.lastCdPct = pct;
         }
         this.setTextFast(s.cd, cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1));
@@ -641,14 +648,98 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
+  private showSkillCallout(hero: Hero, slot: SkillSlot, skill: SkillDef) {
+    const idx = hero.index;
+    this.skillCallouts[idx]?.destroy();
+    const fromLeft = idx === 0;
+    const dir = fromLeft ? 1 : -1;
+    const baseX = fromLeft ? 24 : GAME_WIDTH - 24;
+    const baseY = 172;
+    const w = 296;
+    const h = 56;
+    const cut = 12;
+
+    const root = this.add.container(baseX - dir * 120, baseY).setDepth(52).setAlpha(0);
+    this.skillCallouts[idx] = root;
+
+    const plate = this.add.graphics();
+    const x0 = fromLeft ? 0 : -w;
+    const pts = [
+      { x: x0 + cut, y: 0 },
+      { x: x0 + w, y: 0 },
+      { x: x0 + w, y: h - cut },
+      { x: x0 + w - cut, y: h },
+      { x: x0, y: h },
+      { x: x0, y: cut },
+    ];
+    plate.fillStyle(0x030a16, 0.9).fillPoints(pts, true);
+    plate.fillStyle(hero.def.color, 0.18).fillRect(x0 + 4, 3, w - 8, 18);
+    plate.lineStyle(2, hero.def.color, 0.92).strokePoints(pts, true);
+    plate.lineStyle(2.5, 0xffffff, 0.85).lineBetween(x0 + cut, 0, x0 + cut + 76, 0);
+    root.add(plate);
+
+    const iconX = fromLeft ? 32 : -32;
+    const iconGlow = this.add
+      .image(iconX, h / 2, "glow")
+      .setTint(hero.def.color)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScale(0.55)
+      .setAlpha(0.75);
+    const iconFrame = this.add.rectangle(iconX, h / 2, 46, 46, 0x02070d, 0.95).setStrokeStyle(1.8, 0xffffff, 0.8);
+    const icon = addImg(this, iconX, h / 2, `${hero.def.id}_icon_${slot}`).setDisplaySize(44, 44);
+    root.add([iconGlow, iconFrame, icon]);
+
+    if (this.textures.exists("shock_wave")) {
+      const pulse = this.add
+        .image(iconX, h / 2, "shock_wave")
+        .setTint(hero.def.color)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.14);
+      root.add(pulse);
+      this.tweens.add({ targets: pulse, scale: 0.48, alpha: 0, duration: 260, ease: "Cubic.easeOut", onComplete: () => pulse.destroy() });
+    }
+
+    const tx = fromLeft ? 64 : -64;
+    const align = fromLeft ? 0 : 1;
+    const slotKey = slot === "skill1" ? (idx === 0 ? "K" : "2") : idx === 0 ? "L" : "3";
+    const sub = text(this, tx, 13, `KỸ NĂNG ${slotKey} · ${hero.def.name.toUpperCase()}`, 10, "#9fe8ff", "900").setOrigin(align, 0.5);
+    const title = this.add
+      .text(tx, 35, skill.name.toUpperCase(), {
+        fontFamily: FONT,
+        fontSize: "19px",
+        fontStyle: "900",
+        color: "#ffffff",
+        stroke: "#020812",
+        strokeThickness: 4,
+      })
+      .setOrigin(align, 0.5);
+    root.add([sub, title]);
+
+    this.tweens.add({ targets: root, x: baseX, alpha: 1, duration: 135, ease: "Back.easeOut" });
+    this.tweens.add({
+      targets: root,
+      x: baseX + dir * 24,
+      alpha: 0,
+      delay: 760,
+      duration: 200,
+      ease: "Cubic.easeIn",
+      onComplete: () => {
+        if (this.skillCallouts[idx] === root) this.skillCallouts[idx] = undefined;
+        root.destroy();
+      },
+    });
+  }
+
   private cutin(hero: Hero, skill: SkillDef) {
     const fromLeft = hero.index === 0;
+    this.activeCutin?.destroy();
     const root = this.add.container(0, GAME_HEIGHT / 2).setDepth(65);
+    this.activeCutin = root;
     const dir = fromLeft ? 1 : -1;
 
     // Cinematic letterbox bars framing top and bottom of screen
-    const topBar = this.add.rectangle(GAME_WIDTH / 2, -GAME_HEIGHT / 2 - 28, GAME_WIDTH, 56, 0x02070d, 0.88).setDepth(64);
-    const botBar = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 28, GAME_WIDTH, 56, 0x02070d, 0.88).setDepth(64);
+    const topBar = this.add.rectangle(GAME_WIDTH / 2, -GAME_HEIGHT / 2 - 28, GAME_WIDTH, 56, 0x02070d, 0.9).setDepth(64);
+    const botBar = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 28, GAME_WIDTH, 56, 0x02070d, 0.9).setDepth(64);
     root.add([topBar, botBar]);
     this.tweens.add({ targets: topBar, y: -GAME_HEIGHT / 2 + 24, duration: 150, ease: "Cubic.easeOut" });
     this.tweens.add({ targets: botBar, y: GAME_HEIGHT / 2 - 24, duration: 150, ease: "Cubic.easeOut" });
@@ -656,100 +747,130 @@ export class UIScene extends Phaser.Scene {
     // Dynamic slanted diagonal splash ribbon
     const ribbon = this.add.graphics();
     const skew = 48 * dir;
-    ribbon.fillStyle(0x030914, 0.9);
+    ribbon.fillStyle(0x030914, 0.92);
     ribbon.fillPoints(
       [
-        { x: -40, y: -112 - skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: -112 + skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: 112 + skew * 0.25 },
-        { x: -40, y: 112 - skew * 0.25 },
+        { x: -40, y: -118 - skew * 0.25 },
+        { x: GAME_WIDTH + 40, y: -118 + skew * 0.25 },
+        { x: GAME_WIDTH + 40, y: 118 + skew * 0.25 },
+        { x: -40, y: 118 - skew * 0.25 },
       ],
       true,
     );
-    ribbon.fillStyle(hero.def.color, 0.22);
+    ribbon.fillStyle(hero.def.color, 0.24);
     ribbon.fillPoints(
       [
-        { x: -40, y: -92 - skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: -92 + skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: 92 + skew * 0.25 },
-        { x: -40, y: 92 - skew * 0.25 },
+        { x: -40, y: -96 - skew * 0.25 },
+        { x: GAME_WIDTH + 40, y: -96 + skew * 0.25 },
+        { x: GAME_WIDTH + 40, y: 96 + skew * 0.25 },
+        { x: -40, y: 96 - skew * 0.25 },
       ],
       true,
     );
-    ribbon.lineStyle(4, hero.def.color, 0.95);
-    ribbon.lineBetween(-40, -112 - skew * 0.25, GAME_WIDTH + 40, -112 + skew * 0.25);
-    ribbon.lineBetween(-40, 112 - skew * 0.25, GAME_WIDTH + 40, 112 + skew * 0.25);
-    ribbon.lineStyle(2, 0xffffff, 0.85);
-    ribbon.lineBetween(-40, -96 - skew * 0.25, GAME_WIDTH + 40, -96 + skew * 0.25);
-    ribbon.lineBetween(-40, 96 - skew * 0.25, GAME_WIDTH + 40, 96 + skew * 0.25);
+    ribbon.lineStyle(4, hero.def.color, 0.98);
+    ribbon.lineBetween(-40, -118 - skew * 0.25, GAME_WIDTH + 40, -118 + skew * 0.25);
+    ribbon.lineBetween(-40, 118 - skew * 0.25, GAME_WIDTH + 40, 118 + skew * 0.25);
+    ribbon.lineStyle(2, 0xffffff, 0.9);
+    ribbon.lineBetween(-40, -100 - skew * 0.25, GAME_WIDTH + 40, -100 + skew * 0.25);
+    ribbon.lineBetween(-40, 100 - skew * 0.25, GAME_WIDTH + 40, 100 + skew * 0.25);
     root.add(ribbon);
 
     // High-speed kinetic energy streaks across the ribbon
-    for (let i = 0; i < 12; i += 1) {
-      const sy = -78 + (i / 11) * 156;
-      const sx = fromLeft ? -180 - i * 60 : GAME_WIDTH + 180 + i * 60;
+    for (let i = 0; i < 14; i += 1) {
+      const sy = -84 + (i / 13) * 168;
+      const sx = fromLeft ? -180 - i * 55 : GAME_WIDTH + 180 + i * 55;
       const streak = this.add
         .image(sx, sy, "streak")
         .setTint(i % 3 === 0 ? 0xffffff : hero.def.color)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(2.4 + (i % 3) * 0.7, 0.35 + (i % 2) * 0.22);
+        .setScale(2.6 + (i % 3) * 0.7, 0.35 + (i % 2) * 0.24);
       root.add(streak);
       this.tweens.add({
         targets: streak,
         x: fromLeft ? GAME_WIDTH + 220 : -220,
-        duration: 380 + (i % 4) * 55,
-        delay: (i % 4) * 35,
+        duration: 360 + (i % 4) * 55,
+        delay: (i % 4) * 30,
         ease: "Cubic.easeOut",
       });
     }
 
-    // Elemental halo + portrait ghost echo + main portrait
-    const artX = fromLeft ? 255 : GAME_WIDTH - 255;
+    // Elemental crest sigil + unclipped HD hero splash + chromatic echo
+    const artX = fromLeft ? 235 : GAME_WIDTH - 235;
     const halo = this.add
-      .image(artX, 6, "glow")
+      .image(artX, 0, "glow")
       .setTint(hero.def.color)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(4.2, 2.8)
-      .setAlpha(0.75);
-    const ghost = addImg(this, artX - 24 * dir, 0, `${hero.def.id}_art`)
-      .setScale(0.76)
+      .setScale(4.4, 3.0)
+      .setAlpha(0.8);
+    const sigil = this.textures.exists("magic_sigil")
+      ? this.add
+          .image(artX, 0, "magic_sigil")
+          .setTint(hero.def.color)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(0.72)
+          .setAlpha(0.62)
+      : undefined;
+    if (sigil) this.tweens.add({ targets: sigil, rotation: dir * 1.8, duration: 900 });
+
+    const ghost = addImg(this, artX - 26 * dir, 14, `${hero.def.id}_art`)
+      .setScale(0.68)
       .setFlipX(!fromLeft)
       .setTintFill(hero.def.color)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.45);
-    const art = addImg(this, artX, 0, `${hero.def.id}_art`)
-      .setScale(0.68)
+    const art = addImg(this, artX, 14, `${hero.def.id}_art`)
+      .setScale(0.64)
       .setFlipX(!fromLeft);
-    art.setCrop(0, 10, art.width, 316);
-    ghost.setCrop(0, 10, ghost.width, 316);
+    const visH = Math.min(art.height, Math.round(art.height * 0.84));
+    art.setCrop(0, 0, art.width, visH);
+    ghost.setCrop(0, 0, ghost.width, visH);
 
-    // Slammed anime skill title + hero title badge
-    const textX = fromLeft ? 465 : GAME_WIDTH - 465;
+    // HD Painted Ultimate Medallion Emblem + Slammed Anime Typography
+    const badgeX = fromLeft ? 452 : GAME_WIDTH - 452;
+    const ultSigil = this.textures.exists("magic_sigil")
+      ? this.add.image(badgeX, 4, "magic_sigil").setTint(0xffe45c).setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.85)
+      : undefined;
+    if (ultSigil) this.tweens.add({ targets: ultSigil, rotation: -dir * 2.4, duration: 900 });
+    const ultBezel = this.add.rectangle(badgeX, 4, 84, 84, 0x030a16, 0.96).setStrokeStyle(3, 0xffe45c, 0.98);
+    const ultIcon = addImg(this, badgeX, 4, `${hero.def.id}_icon_ultimate`).setDisplaySize(78, 78);
+
+    const textX = fromLeft ? 514 : GAME_WIDTH - 514;
     const alignOrigin = fromLeft ? 0 : 1;
-    const sub = text(this, textX + 4 * dir, -54, `TUYỆT KỸ · ${hero.def.name.toUpperCase()}`, 21, "#ffffff", "900").setOrigin(alignOrigin, 0.5);
+    const sub = text(this, textX + 2 * dir, -54, `⚡ TUYỆT KỸ · ${hero.def.name.toUpperCase()}`, 20, "#ffe45c", "900").setOrigin(alignOrigin, 0.5);
     const name = this.add
-      .text(textX, 10, skill.name.toUpperCase(), {
+      .text(textX, 6, skill.name.toUpperCase(), {
         fontFamily: FONT,
-        fontSize: "58px",
+        fontSize: "52px",
         fontStyle: "900",
-        color: hex(hero.def.color),
+        color: "#ffffff",
         stroke: "#030710",
         strokeThickness: 8,
       })
       .setOrigin(alignOrigin, 0.5)
-      .setScale(1.45)
+      .setScale(1.42)
       .setAlpha(0.1);
-    const roleTag = text(this, textX + 6 * dir, 62, skill.desc, 17, "#d6eefc", "700").setOrigin(alignOrigin, 0.5);
+    name.setShadow(0, 0, hex(hero.def.color), 16, true, true);
+    const roleTag = text(this, textX + 4 * dir, 60, skill.desc, 16, "#d6eefc", "700").setOrigin(alignOrigin, 0.5);
 
-    root.add([halo, ghost, art, sub, name, roleTag]);
-    root.setX(fromLeft ? -GAME_WIDTH : GAME_WIDTH);
-    this.tweens.add({ targets: root, x: 0, duration: 145, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: name, scale: 1, alpha: 1, delay: 75, duration: 170, ease: "Back.easeOut" });
-    this.tweens.add({ targets: art, x: artX + 44 * dir, scale: 0.77, duration: 760, ease: "Quad.easeOut" });
-    this.tweens.add({ targets: ghost, x: artX + 70 * dir, alpha: 0, duration: 520, ease: "Quad.easeOut" });
-    this.tweens.add({ targets: topBar, y: -GAME_HEIGHT / 2 - 36, delay: 700, duration: 180 });
-    this.tweens.add({ targets: botBar, y: GAME_HEIGHT / 2 + 36, delay: 700, duration: 180 });
-    this.tweens.add({ targets: root, alpha: 0, delay: 720, duration: 190, onComplete: () => root.destroy() });
+    root.add([halo, ...(sigil ? [sigil] : []), ghost, art, ...(ultSigil ? [ultSigil] : []), ultBezel, ultIcon, sub, name, roleTag]);
+    root.setX(fromLeft ? -480 : 480);
+    this.tweens.add({ targets: root, x: 0, duration: 120, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: name, scale: 1, alpha: 1, delay: 45, duration: 160, ease: "Back.easeOut" });
+    this.tweens.add({ targets: [ultBezel, ultIcon], scaleX: { from: 1.35, to: 1 }, scaleY: { from: 1.35, to: 1 }, delay: 35, duration: 180, ease: "Back.easeOut" });
+    this.tweens.add({ targets: art, x: artX + 38 * dir, scale: 0.7, duration: 880, ease: "Quad.easeOut" });
+    this.tweens.add({ targets: ghost, x: artX + 66 * dir, alpha: 0, duration: 540, ease: "Quad.easeOut" });
+    this.tweens.add({ targets: topBar, y: -GAME_HEIGHT / 2 - 36, delay: 900, duration: 180 });
+    this.tweens.add({ targets: botBar, y: GAME_HEIGHT / 2 + 36, delay: 900, duration: 180 });
+    this.tweens.add({
+      targets: root,
+      alpha: 0,
+      delay: 920,
+      duration: 190,
+      onComplete: () => {
+        if (this.activeCutin === root) this.activeCutin = undefined;
+        root.destroy();
+      },
+    });
   }
 
   // ---------- overlays ----------
