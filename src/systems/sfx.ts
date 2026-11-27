@@ -256,49 +256,46 @@ export const sfx = {
 
   swing: () => {
     track("swing");
-    noise(0.09, 0.28, 4600, 0, "bandpass", 1200, 1.4, true);
-    tone(620, 240, 0.08, { wave: "triangle", vol: 0.16 });
+    // Natural physical air-whoosh + subtle steel edge whisper (no synthetic oscillator beep)
+    noise(0.11, 0.34, 3400, 0, "bandpass", 680, 1.8, true);
+    noise(0.06, 0.16, 6200, 0.015, "highpass", 2400, 1.1, false);
   },
 
   comboSwing: (step: number, element: HeroElement) => {
     track(`comboSwing:${element}:${step}`);
     const root = ELEMENT_ROOT[element];
-    const pitchMul = step === 1 ? 1.0 : step === 2 ? 1.18 : 1.45;
-    const dur = step === 3 ? 0.2 : 0.1;
-    noise(dur, step === 3 ? 0.44 : 0.28, 3800 * pitchMul, 0, "bandpass", 850, 1.5, true);
-    tone(root * pitchMul, root * pitchMul * 0.45, dur, {
-      wave: element === "earth" ? "sawtooth" : "triangle",
-      vol: step === 3 ? 0.3 : 0.18,
-      wet: true,
-      drive: step === 3,
-    });
-    bladeRing(root * 2.2 * pitchMul, step === 3 ? 0.22 : 0.11, step === 3 ? 0.2 : 0.1);
+    const pitchMul = step === 1 ? 1.0 : step === 2 ? 1.14 : 1.32;
+    const dur = step === 3 ? 0.22 : 0.12;
+    // Layer 1: Realistic aerodynamic blade-cut wind turbulence
+    noise(dur, step === 3 ? 0.48 : 0.34, 3200 * pitchMul, 0, "bandpass", 520, 1.9, true);
+    noise(dur * 0.6, step === 3 ? 0.26 : 0.14, 5800 * pitchMul, 0.012, "highpass", 1900, 1.2, true);
+    // Layer 2: Subtle physical steel ring & chest weight on finisher
+    bladeRing(root * 2.0 * pitchMul, step === 3 ? 0.18 : 0.08, step === 3 ? 0.14 : 0.06);
     if (step === 3) {
-      subDrop(145, 42, 0.2, 0.44);
-      fmTone(root * 1.5, root * 2.2, root * 0.5, 240, 0.18, 0.2);
+      subDrop(125, 38, 0.18, 0.36);
     }
   },
 
   hit: () => {
     track("hit");
-    noise(0.035, 0.52, 6200, 0, "highpass", 1800, 1.1, false);
-    noise(0.12, 0.48, 2800, 0.005, "lowpass", 160, 1.0, false);
-    tone(235, 52, 0.12, { wave: "triangle", vol: 0.38, drive: true });
-    subDrop(125, 44, 0.11, 0.34);
+    // Tight realistic kinetic punch: leather/armor snap + low chest thump + brief grit tail
+    noise(0.024, 0.56, 3600, 0, "bandpass", 1100, 1.3, false);
+    noise(0.11, 0.44, 1400, 0.004, "lowpass", 130, 0.9, false);
+    subDrop(132, 40, 0.1, 0.44);
   },
 
   crit: () => {
     track("crit");
-    noise(0.16, 0.58, 6400, 0, "bandpass", 1400, 1.4, true);
-    tone(1120, 240, 0.16, { wave: "sawtooth", vol: 0.3, drive: true, wet: true });
-    bladeRing(1760, 0.24, 0.26);
-    subDrop(175, 42, 0.2, 0.5);
+    noise(0.04, 0.62, 5200, 0, "bandpass", 1400, 1.5, true);
+    noise(0.16, 0.5, 2200, 0.008, "lowpass", 140, 1.0, true);
+    bladeRing(1680, 0.22, 0.22);
+    subDrop(165, 38, 0.2, 0.54);
   },
 
   shoot: () => {
     track("shoot");
-    tone(920, 230, 0.15, { wave: "sawtooth", vol: 0.2, wet: true });
-    noise(0.1, 0.22, 4200, 0, "highpass", 1800, 1.0, true);
+    noise(0.14, 0.32, 3400, 0, "bandpass", 950, 1.6, true);
+    tone(420, 130, 0.13, { wave: "triangle", vol: 0.16, wet: true });
   },
 
   zap: () => {
@@ -309,21 +306,23 @@ export const sfx = {
 
   boom: () => {
     track("boom");
-    subDrop(145, 28, 0.44, 0.58);
-    noise(0.48, 0.65, 1600, 0, "lowpass", 65, 1.2, true);
-    tone(180, 42, 0.28, { wave: "sawtooth", vol: 0.28, drive: true, wet: true });
+    subDrop(135, 26, 0.48, 0.64);
+    noise(0.52, 0.68, 1350, 0, "lowpass", 55, 1.1, true);
+    noise(0.14, 0.36, 3200, 0, "bandpass", 420, 1.0, true);
   },
 
   jump: () => {
     track("jump");
-    tone(280, 680, 0.11, { wave: "triangle", vol: 0.18, wet: true });
-    noise(0.08, 0.14, 2400, 0, "bandpass", 3600, 1.2, false);
+    // Realistic boot push-off thud + quick cloth/air rustle (no ascending synth whistle)
+    subDrop(115, 48, 0.075, 0.22);
+    noise(0.1, 0.2, 1800, 0.008, "bandpass", 2800, 1.5, false);
   },
 
   dash: () => {
     track("dash");
-    noise(0.16, 0.32, 3600, 0, "bandpass", 900, 1.6, true);
-    tone(440, 190, 0.12, { wave: "sine", vol: 0.18, wet: true });
+    // Realistic burst of displaced air + armored boot push
+    noise(0.17, 0.38, 2800, 0, "bandpass", 620, 1.7, true);
+    subDrop(130, 45, 0.09, 0.24);
   },
 
   dodge: () => {
@@ -536,8 +535,9 @@ export const sfx = {
   },
 
   step: (heavy = false) => {
-    const pitch = (heavy ? 95 : 145) + Math.random() * 28;
-    tone(pitch, pitch * 0.45, heavy ? 0.055 : 0.036, { wave: "triangle", vol: heavy ? 0.11 : 0.065 });
-    noise(heavy ? 0.045 : 0.028, heavy ? 0.09 : 0.055, heavy ? 1200 : 2400, 0, "bandpass", heavy ? 420 : 950, 1.4);
+    // Realistic 2-layer boot foley: damped heel thud + crisp surface sole scuff (zero synth oscillator beep)
+    const fBase = (heavy ? 76 : 108) + Math.random() * 18;
+    tone(fBase, fBase * 0.42, heavy ? 0.058 : 0.038, { wave: "sine", vol: heavy ? 0.16 : 0.095, attack: 0.002 });
+    noise(heavy ? 0.048 : 0.032, heavy ? 0.13 : 0.085, heavy ? 950 : 1850, 0.004, "bandpass", heavy ? 280 : 620, 1.2);
   },
 };

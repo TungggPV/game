@@ -143,14 +143,25 @@ export class Fx {
   }
 
   dust(x: number, dir: number, amount = 1) {
-    this.particles(x, GROUND_Y - 6, "smoke", {
-      speedX: { min: -dir * 160, max: -dir * 40 },
-      speedY: { min: -70, max: -10 },
-      lifespan: { min: 300, max: 550 },
-      scale: { start: 0.25 * amount, end: 0.7 * amount },
-      alpha: { start: 0.4, end: 0 },
-      tint: 0x9aa6b8,
-    }, Math.round(4 * amount), DEPTH.shadow + 1);
+    // Ground-skimming realistic dust puffs + tiny grit specks kicked backward by boots
+    this.particles(x, GROUND_Y - 5, "smoke", {
+      speedX: { min: -dir * 135, max: -dir * 32 },
+      speedY: { min: -52, max: -10 },
+      lifespan: { min: 280, max: 520 },
+      scale: { start: 0.22 * amount, end: 0.64 * amount },
+      alpha: { start: 0.44, end: 0 },
+      rotate: { min: -35, max: 35 },
+      tint: 0xb8c4d4,
+    }, Math.max(3, Math.round(4 * amount)), DEPTH.shadow + 1);
+    this.particles(x, GROUND_Y - 3, "dot", {
+      speedX: { min: -dir * 185, max: -dir * 55 },
+      speedY: { min: -95, max: -25 },
+      lifespan: { min: 220, max: 380 },
+      scale: { start: 0.28 * amount, end: 0.04 },
+      alpha: { start: 0.55, end: 0 },
+      gravityY: 520,
+      tint: 0xcbd5e1,
+    }, Math.max(2, Math.round(3 * amount)), DEPTH.shadow + 2);
   }
 
   shards(x: number, y: number, palette: Palette, count = 10, speed = 700) {

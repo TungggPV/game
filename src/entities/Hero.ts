@@ -296,27 +296,9 @@ export class Hero extends Actor {
     const target = dir * this.speed;
     const accel = this.onGround ? (dir === 0 ? 17 : 23) : 13;
     if (dir !== 0 && dir !== this.facing && this.onGround && Math.abs(this.vx) > 155) {
-      // Crisp kinetic turn-pivot skid spark + echo
-      this.scene.fx.dust(this.x, -dir, 0.95);
-      if (this.scene.textures.exists("shock_wave")) {
-        this.scene.fx.ring(this.x, GROUND_Y - 3, this.pal.light, 64, 180, 0.34, "shock_wave");
-      }
-      this.afterimages.push(
-        this.x,
-        this.y,
-        this.sprite.texture.key,
-        this.sprite.frame?.name,
-        this.pal.light,
-        this.sprite.scaleX,
-        this.sprite.scaleY,
-        this.sprite.rotation,
-        0.3,
-        this.sprite.flipX,
-        this.sprite.originX,
-        this.sprite.originY,
-        0.15,
-      );
-      this.impulse(0.94, 1.06);
+      // Natural physical foot-skid dust kick on sharp direction reversal
+      this.scene.fx.dust(this.x - dir * 10, -dir, 1.05);
+      this.impulse(0.95, 1.05);
     }
     this.vx += (target - this.vx) * Math.min(1, accel * this.scene.dt);
     if (dir !== 0) this.facing = dir;
@@ -369,11 +351,8 @@ export class Hero extends Actor {
           scale: { start: 0.52, end: 0 }, color: [0xffffff, this.pal.light, this.pal.main], blendMode: Phaser.BlendModes.ADD, rotate: 90,
         }, 7);
       } else {
-        this.scene.fx.dust(this.x, 1, 0.82);
-        this.scene.fx.dust(this.x, -1, 0.82);
-        if (this.scene.textures.exists("shock_wave")) {
-          this.scene.fx.ring(this.x, GROUND_Y - 3, this.pal.main, 78, 210, 0.3, "shock_wave");
-        }
+        this.scene.fx.dust(this.x, 1, 0.85);
+        this.scene.fx.dust(this.x, -1, 0.85);
       }
     }
     if (this.tryDash()) return;
@@ -575,21 +554,6 @@ export class Hero extends Actor {
       source: this,
     });
     if (hits > 0) this.gainEnergy(4 * hits);
-    if (this.overdriveTimer > 0) {
-      const pStyle = this.def.element === "earth" ? "earth" : this.def.element === "fire" ? "fire" : this.def.element === "volt" ? "volt" : "plasma";
-      this.scene.spawnProjectile({
-        owner: this,
-        x: this.x + this.facing * 40,
-        y: this.cy,
-        vx: this.facing * 750,
-        vy: 0,
-        size: 20,
-        color: this.pal.main,
-        pierce: 2,
-        style: pStyle,
-        hit: { damage: 28, dir: this.facing, knock: 240, color: this.pal.main, heavy: true },
-      });
-    }
   }
 
   private tryCast(slot: Exclude<SkillSlot, "basic">) {
@@ -755,21 +719,15 @@ export class Hero extends Actor {
     a.sx += a.vx * dt;
     a.sy += a.vy * dt;
 
-    // Natural athletic step cadence (~2.5 steps/sec -> every single stride is crisp & readable!) + visible boot-strike shock & dust!
+    // Natural athletic step cadence (~2.5 steps/sec) with realistic ground-dust kick & foley footstep
     if (running) {
       a.stride += Math.max(15.5, speed / 21.0) * dt;
       const stepHalf = Math.floor(a.stride / 12);
       if (stepHalf !== a.lastStepHalf) {
         a.lastStepHalf = stepHalf;
-        const bootX = this.x + this.facing * 24;
-        this.impulse(1.03, 0.97);
-        this.scene.fx.dust(bootX, this.facing, 0.68);
-        if (this.scene.textures.exists("shock_wave")) {
-          this.scene.fx.ring(bootX, GROUND_Y - 2, this.pal.light, 46, 175, 0.34, "shock_wave");
-        }
-        if (speed > this.def.speed * 0.55) {
-          this.scene.fx.sparks(bootX, GROUND_Y - 3, this.pal.light, -this.facing, 4, 240, 28);
-        }
+        const bootX = this.x + this.facing * 20;
+        this.impulse(1.02, 0.98);
+        this.scene.fx.dust(bootX, this.facing, 0.72);
         if (this.index === 0 || this.scene.mode !== "pk") {
           sfx.step(this.def.id === "obsidian_warden");
         }
@@ -949,32 +907,26 @@ export class Hero extends Actor {
     // 0. Hero & Armor Skin Back Signatures (Ice Wings, Void Tendrils, Seraph Blades, Chakra Ring)
     this.drawHeroAndSkinWings(t, yOff, dir, main, light, skinId);
 
-    // 1. Ground Bounce Rim-Light on the floor deck
+    // 1. Subtle Ambient Ground Rim-Light under boots (softened so wet deck reflection leads cleanly)
     const hRatio = Math.max(0.2, 1 - Math.max(0, GROUND_Y - this.y) / 380);
-    const rimPulse = (0.14 + 0.06 * Math.sin(t * 5.2)) * hRatio;
+    const rimPulse = (0.06 + 0.02 * Math.sin(t * 4.2)) * hRatio;
     back.fillStyle(main, rimPulse);
-    back.fillEllipse(this.x, GROUND_Y + 2, 74 * hRatio, 10 * hRatio);
+    back.fillEllipse(this.x, GROUND_Y + 2, 56 * hRatio, 7 * hRatio);
 
-    // 2. Silky High-FPS Wind-Slipstream Lines & Luminous Boot Sparks (replaces legacy flat polygon triangles!)
-    if (running || this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0) {
-      const spdRatio = this.state === "dash" || this.state === "sweep" ? 1.35 : Math.min(1, Math.abs(this.vx) / Math.max(1, this.def.speed));
-      for (const [kIdx, syOff] of [-22, -62, -106, -138].entries()) {
-        const phase = (t * 8.2 + kIdx * 0.27) % 1;
+    // 2. Aerodynamic Slipstream Wisps ONLY during high-speed Dash / Sweep / Overdrive (keeps normal walk grounded & natural!)
+    if (this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0) {
+      const spdRatio = this.state === "dash" || this.state === "sweep" ? 1.25 : 0.72;
+      for (const [kIdx, syOff] of [-36, -84, -128].entries()) {
+        const phase = (t * 8.6 + kIdx * 0.33) % 1;
         const env = Math.sin(phase * Math.PI);
-        const streakLen = (24 + spdRatio * 34) * (0.55 + 0.45 * env);
-        const startX = this.x - dir * (16 + phase * 26);
+        const streakLen = (20 + spdRatio * 28) * (0.55 + 0.45 * env);
+        const startX = this.x - dir * (18 + phase * 24);
         const startY = this.y + syOff + yOff + Math.sin(t * 14 + kIdx) * 2;
-        back.lineStyle(2.2 - kIdx * 0.25, kIdx % 2 === 0 ? light : main, 0.34 * env * Math.min(1, spdRatio));
+        back.lineStyle(1.6, kIdx % 2 === 0 ? light : main, 0.24 * env * Math.min(1, spdRatio));
         back.beginPath();
         back.moveTo(startX, startY);
-        back.lineTo(startX - dir * streakLen, startY + 1.5);
+        back.lineTo(startX - dir * streakLen, startY + 1);
         back.strokePath();
-      }
-      if (grounded && Math.random() < 0.38 * Math.min(1, spdRatio)) {
-        const sparkX = this.x - dir * (8 + Math.random() * 18);
-        const sparkY = GROUND_Y - 2 - Math.random() * 8;
-        back.fillStyle(light, 0.72);
-        back.fillCircle(sparkX, sparkY, 2.0);
       }
     }
 
@@ -989,28 +941,6 @@ export class Hero extends Actor {
       front.moveTo(vx - 5, vy - 4);
       front.lineTo(vx + 5, vy + 4);
       front.strokePath();
-    }
-
-    // 5. Soft Back-Layer Orbiting Elemental Motes (never obscures front limbs/armor)
-    const orbitCy = this.y - 112 + yOff;
-    for (let i = 0; i < 3; i += 1) {
-      const ang = t * 2.8 + (i * Math.PI * 2) / 3;
-      const sx = this.x + Math.cos(ang) * 38;
-      const sy = orbitCy + Math.sin(ang) * 14;
-      const sz = 4.2;
-      const alphaScale = 0.48;
-      back.fillStyle(main, alphaScale * 0.45);
-      back.fillCircle(sx, sy, sz * 1.45);
-      back.fillStyle(light, alphaScale);
-      back.fillPoints(
-        [
-          { x: sx, y: sy - sz },
-          { x: sx + sz * 0.65, y: sy },
-          { x: sx, y: sy + sz },
-          { x: sx - sz * 0.65, y: sy },
-        ],
-        true,
-      );
     }
   }
 
