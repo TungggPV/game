@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, FONT, GROUND_Y } from "../config/constants";
 import { ENEMIES, type EnemyDef, type EnemyType } from "../config/content";
-import { anchorX, textureHeight } from "../systems/assets";
+import { addImg, anchorX, hasTex, setTex, textureHeight } from "../systems/assets";
 import { getDifficultyModifiers } from "../systems/difficulty";
 import { PALETTE } from "../systems/Fx";
 import { AfterimageRingBuffer, expDecay } from "../systems/motionSynth";
@@ -56,6 +56,7 @@ export class Enemy extends Actor {
   private laserReticle?: Phaser.GameObjects.Image;
   private droneRing?: Phaser.GameObjects.Image;
   private buffBeam?: Phaser.GameObjects.Line;
+  private bossMandala?: Phaser.GameObjects.Image;
   private enemyFxGfx: Phaser.GameObjects.Graphics;
 
   constructor(scene: GameScene, type: EnemyType, x: number, hpScale: number) {
@@ -77,8 +78,16 @@ export class Enemy extends Actor {
       this.maxPosture = this.posture = 1500;
     }
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.enemy - 1);
-    this.blendSprite = scene.add.image(x, this.y, def.sprite).setDepth(DEPTH.enemy).setVisible(false);
+    this.blendSprite = addImg(scene, x, this.y, def.sprite).setDepth(DEPTH.enemy).setVisible(false);
     this.enemyFxGfx = scene.add.graphics().setDepth(this.sprite.depth + 1).setBlendMode(Phaser.BlendModes.ADD);
+    if (type === "boss" || type === "aegis_prime" || type === "archon_zero") {
+      this.bossMandala = scene.add
+        .image(x, this.cy, "boss_mandala")
+        .setTint(type === "archon_zero" ? 0xd946ef : 0x33e6ff)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.42)
+        .setDepth(this.sprite.depth - 1);
+    }
 
     if (def.tint) {
       this.sprite.setTint(def.tint);
@@ -863,14 +872,12 @@ export class Enemy extends Actor {
 
     const t = this.scene.time.now / 1000;
     const resolved = this.resolveEnemyFrame(moving);
-    const tex = this.scene.textures.exists(resolved.tex) ? resolved.tex : this.def.sprite;
-    const nextTex = tex === resolved.tex && this.scene.textures.exists(resolved.nextTex) ? resolved.nextTex : tex;
-    const frac = tex === resolved.tex ? resolved.frac : 0;
+    const tex = hasTex(this.scene, resolved.tex) ? resolved.tex : this.def.sprite;
 
     if (tex !== a.lastTex) {
-      if (this.scene.textures.exists(tex)) {
-        this.sprite.setTexture(tex);
-        const texH = (this.scene.textures.get(tex).getSourceImage() as HTMLImageElement).height || textureHeight(tex);
+      if (hasTex(this.scene, tex)) {
+        setTex(this.sprite, tex);
+        const texH = textureHeight(tex);
         this.baseScale = (this.def.height / texH) * (this.def.scale ?? 1) * 1.18;
       }
       a.lastTex = tex;
@@ -956,28 +963,9 @@ export class Enemy extends Actor {
       this.sprite.setTint(Phaser.Display.Color.GetColor(255, 196 + pulse * 59, 204 + pulse * 51));
     }
 
-    // 60 FPS Monotonic Energy-Preserving Cross-Fade across enemy run (12f), idle (6f), and attacks (4f)
-    const sm = frac * frac * (3 - 2 * frac);
-    if (nextTex !== tex && sm > 0.01 && !this.dead && this.scene.textures.exists(nextTex)) {
-      this.sprite.setAlpha(this.fadeAlpha * Math.sqrt(1 - sm));
-      const nextAx = anchorX(nextTex);
-      const nextBaseScale = (this.def.height / textureHeight(nextTex)) * (this.def.scale ?? 1) * 1.18;
-      this.blendSprite
-        .setTexture(nextTex)
-        .setFlipX(flip)
-        .setOrigin(flip ? 1 - nextAx : nextAx, 1)
-        .setPosition(this.x, this.y + yOff)
-        .setScale(nextBaseScale * a.sx * sx * Math.max(0.25, Math.abs(a.turn)), nextBaseScale * a.sy * sy)
-        .setRotation(a.lean)
-        .setAlpha(this.fadeAlpha * Math.sqrt(sm))
-        .setVisible(true);
-      if (this.flashTime > 0) this.blendSprite.setTintFill(0xffffff);
-      else if (this.sprite.isTinted) this.blendSprite.setTint(this.sprite.tintTopLeft);
-      else this.blendSprite.clearTint();
-    } else {
-      this.sprite.setAlpha(this.fadeAlpha);
-      this.blendSprite.setVisible(false);
-    }
+    // Keep enemy silhouette 100% sharp & solid (no ghostly double-limb cross-fade)
+    this.sprite.setAlpha(this.fadeAlpha);
+    if (this.blendSprite.visible) this.blendSprite.setVisible(false);
 
     // Update Procedural Attachments & 60FPS Enemy Overlays
     this.drawProceduralEnemyFX(t, yOff);
@@ -1020,7 +1008,10 @@ export class Enemy extends Actor {
     const g = this.enemyFxGfx;
     g.clear();
     const camLeft = this.scene.cameras.main.scrollX;
-    if (this.dead || this.x < camLeft - 160 || this.x > camLeft + 1440) return;
+    if (this.dead || this.x < camLeft - 160 || this.x > camLeft + 1440) {
+      this.bossMandala?.setVisible(false);
+      return;
+    }
 
     const tintCol = this.def.tint ?? (this.isBoss ? 0x33e6ff : 0xff3355);
     const cy = this.cy + yOff;
@@ -1039,37 +1030,17 @@ export class Enemy extends Actor {
       }
       g.lineStyle(1.5, tintCol, 0.4 + 0.2 * Math.sin(t * 7 + this.hoverSeed));
       g.strokeEllipse(this.x, this.y + yOff + 6, 48 + Math.sin(t * 6) * 6, 12);
-    } else if (this.isBoss) {
-      // Counter-rotating Boss Runic Mandala / Void Singularity Halo + radial spokes
+    } else if (this.bossMandala) {
       const bossCol = this.def.type === "archon_zero" ? 0xd946ef : this.enraged ? 0xff3355 : 0x33e6ff;
-      const outerR = 112 + Math.sin(t * 3.5) * 6;
-      const innerR = 78;
-      g.lineStyle(2.2, bossCol, 0.35 + (this.enraged ? 0.2 : 0));
-      g.strokeCircle(this.x, cy, outerR);
-      g.lineStyle(1.6, 0xffffff, 0.28);
-      g.strokeCircle(this.x, cy, innerR);
-
-      const octRot = t * (this.enraged ? 1.8 : 0.9);
-      g.lineStyle(1.8, bossCol, 0.48);
-      g.beginPath();
-      for (let i = 0; i <= 8; i += 1) {
-        const a = octRot + (i * Math.PI) / 4;
-        const px = this.x + Math.cos(a) * (innerR + 12);
-        const py = cy + Math.sin(a) * (innerR + 12);
-        if (i === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-      g.strokePath();
-
-      const spokeRot = -t * 1.4;
-      for (let i = 0; i < 6; i += 1) {
-        const a = spokeRot + (i * Math.PI) / 3;
-        g.lineStyle(1.5, bossCol, 0.42);
-        g.beginPath();
-        g.moveTo(this.x + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
-        g.lineTo(this.x + Math.cos(a) * (outerR + 14), cy + Math.sin(a) * (outerR + 14));
-        g.strokePath();
-      }
+      const baseMScale = this.def.type === "aegis_prime" ? 0.76 : 1;
+      const pulse = baseMScale * (1 + Math.sin(t * 3.5) * 0.05);
+      this.bossMandala
+        .setPosition(this.x, cy)
+        .setTint(bossCol)
+        .setRotation(t * (this.enraged ? 1.8 : 0.9))
+        .setScale(pulse)
+        .setAlpha(this.enraged ? 0.56 : 0.4)
+        .setVisible(true);
     } else {
       // Ground enemy: pulsing cyber-eye/core glow
       const pulse = 0.5 + 0.5 * Math.sin(t * 6.5 + this.hoverSeed);
@@ -1097,6 +1068,7 @@ export class Enemy extends Actor {
 
   override destroy() {
     this.blendSprite.destroy();
+    this.bossMandala?.destroy();
     this.enemyFxGfx.destroy();
     this.thermalBomb?.destroy();
     this.laserScope?.destroy();

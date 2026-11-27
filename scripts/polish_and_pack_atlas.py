@@ -1,0 +1,229 @@
+"""Clean residual pockets/limb tears in game sprites, polish crispness, and pack WebGL 2048x2048 texture atlases.
+
+Outputs:
+  public/assets/atlases/game_atlas_0.png .. game_atlas_N.png
+  public/assets/atlases/game_atlas_0.json .. game_atlas_N.json  (Phaser 3 JSON Hash)
+  src/config/atlasMap.json  (spriteKey -> { "atlas": "game_atlas_N", "frame": "<filename>" })
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME_DIR = ROOT / "public" / "assets" / "game"
+ATLAS_DIR = ROOT / "public" / "assets" / "atlases"
+SPRITES_JSON = ROOT / "src" / "config" / "sprites.json"
+ATLAS_MAP_JSON = ROOT / "src" / "config" / "atlasMap.json"
+
+ATLAS_SIZE = 2048
+PAD = 2  # 2px transparent padding around every sprite to prevent linear-filter bleed
+
+
+def scrub_grey_pockets(arr: np.ndarray) -> None:
+    """Remove enclosed neutral sheet-grey islands (e.g., arm-torso gaps on enemy frames)."""
+    h, w = arr.shape[:2]
+    if h < 48 or w < 48:
+        return
+    alpha = arr[..., 3]
+    rgb = arr[..., :3].astype(np.float32)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    lum = rgb.mean(axis=2)
+
+    cand = (alpha > 200) & (sat <= 9.0) & (lum >= 165.0) & (lum <= 228.0)
+    if not np.any(cand):
+        return
+
+    vis = np.zeros((h, w), dtype=bool)
+    for y in range(h):
+        for x in np.nonzero(cand[y] & ~vis[y])[0]:
+            if vis[y, x]:
+                continue
+            comp: list[tuple[int, int]] = []
+            q = deque([(y, x)])
+            vis[y, x] = True
+            touches_border = False
+            while q:
+                cy, cx = q.popleft()
+                comp.append((cy, cx))
+                if cy == 0 or cy == h - 1 or cx == 0 or cx == w - 1:
+                    touches_border = True
+                for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                    if 0 <= ny < h and 0 <= nx < w and not vis[ny, nx] and cand[ny, nx]:
+                        vis[ny, nx] = True
+                        q.append((ny, nx))
+            if touches_border or len(comp) < 28 or len(comp) > int(h * w * 0.14):
+                continue
+            ys = [p[0] for p in comp]
+            xs = [p[1] for p in comp]
+            mean_sat = float(sat[ys, xs].mean())
+            std_lum = float(lum[ys, xs].std())
+            # Pure sheet grey is very flat (low sat & low std)
+            if mean_sat <= 6.2 and std_lum <= 5.5:
+                arr[ys, xs, 3] = 0
+
+
+def heal_narrow_limb_slits(arr: np.ndarray) -> None:
+    """Close narrow (1..6px) accidental vertical transparent slits inside upper-body/thigh armor."""
+    h, w = arr.shape[:2]
+    if h < 48 or w < 48:
+        return
+    alpha = arr[..., 3]
+    y_limit = int(h * 0.78)  # Never bridge true floor gap between boots at the very bottom
+    opaque = alpha >= 190
+    trans = alpha < 40
+
+    to_fill: list[tuple[int, int, np.ndarray]] = []
+    for y in range(2, y_limit):
+        # Scan each transparent run in row y
+        x = 1
+        while x < w - 1:
+            if not trans[y, x]:
+                x += 1
+                continue
+            x0 = x
+            while x < w - 1 and trans[y, x]:
+                x += 1
+            x1 = x - 1
+            run_w = x1 - x0 + 1
+            if 1 <= run_w <= 6 and opaque[y, x0 - 1] and opaque[y, x1 + 1]:
+                # Check vertical seal above or below so genuine open neck/underarm holes aren't filled
+                col_mid = (x0 + x1) // 2
+                has_top = any(opaque[yy, col_mid] for yy in range(max(0, y - 5), y))
+                has_bot = any(opaque[yy, col_mid] for yy in range(y + 1, min(h, y + 6)))
+                if has_top and has_bot:
+                    left_col = arr[y, x0 - 1].astype(np.float32)
+                    right_col = arr[y, x1 + 1].astype(np.float32)
+                    for fx in range(x0, x1 + 1):
+                        t = (fx - (x0 - 1)) / float(run_w + 1)
+                        c = np.clip(left_col * (1.0 - t) + right_col * t, 0, 255).astype(np.uint8)
+                        c[3] = 255
+                        to_fill.append((y, fx, c))
+    for fy, fx, col in to_fill:
+        arr[fy, fx] = col
+
+
+def polish_sprite(path: Path, is_actor: bool) -> Image.Image:
+    im = Image.open(path).convert("RGBA")
+    if is_actor:
+        arr = np.array(im, dtype=np.uint8)
+        scrub_grey_pockets(arr)
+        heal_narrow_limb_slits(arr)
+        # Edge-preserving subtle crisp sharpen on opaque interior RGB only
+        clean = Image.fromarray(arr, "RGBA")
+        rgb = clean.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.8, percent=55, threshold=4))
+        rgb_arr = np.array(rgb, dtype=np.uint8)
+        mask = arr[..., 3] >= 200
+        arr[mask, :3] = rgb_arr[mask]
+        return Image.fromarray(arr, "RGBA")
+    return im
+
+
+def main() -> None:
+    with open(SPRITES_JSON, encoding="utf-8") as f:
+        manifest: dict[str, dict] = json.load(f)
+
+    ATLAS_DIR.mkdir(parents=True, exist_ok=True)
+    # Remove any stale atlas files first
+    for old in ATLAS_DIR.glob("game_atlas_*"):
+        old.unlink()
+
+    # Collect unique packable files (skip legacy bg_* maps since HD 3-layer backgrounds replace them)
+    unique_items: dict[str, dict] = {}
+    key_to_file: dict[str, str] = {}
+
+    for key, entry in manifest.items():
+        if key.startswith("bg_"):
+            continue
+        fname = entry["file"]
+        key_to_file[key] = fname
+        if fname not in unique_items:
+            p = GAME_DIR / fname
+            if not p.exists():
+                raise FileNotFoundError(f"Missing sprite file for {key}: {p}")
+            is_actor = not key.startswith(("fx_", "item_", "prop_")) and "_icon_" not in key and not key.endswith("_art")
+            im = polish_sprite(p, is_actor=is_actor)
+            unique_items[fname] = {"img": im, "w": im.width, "h": im.height}
+
+    # Sort tallest first (FFD Shelf / MaxRects shelf packing) for tight 2048x2048 packing
+    sorted_files = sorted(unique_items.keys(), key=lambda k: (-unique_items[k]["h"], -unique_items[k]["w"]))
+
+    pages: list[dict] = []
+    cur_canvas = Image.new("RGBA", (ATLAS_SIZE, ATLAS_SIZE), (0, 0, 0, 0))
+    cur_frames: dict[str, dict] = {}
+    x = PAD
+    y = PAD
+    row_h = 0
+
+    def flush_page() -> None:
+        idx = len(pages)
+        name = f"game_atlas_{idx}"
+        png_path = ATLAS_DIR / f"{name}.png"
+        json_path = ATLAS_DIR / f"{name}.json"
+        cur_canvas.save(png_path, optimize=False, compress_level=6)
+        meta = {
+            "frames": cur_frames,
+            "meta": {
+                "app": "ElementArmorAtlasPacker",
+                "version": "1.0",
+                "image": f"{name}.png",
+                "format": "RGBA8888",
+                "size": {"w": ATLAS_SIZE, "h": ATLAS_SIZE},
+                "scale": "1",
+            },
+        }
+        with open(json_path, "w", encoding="utf-8") as jf:
+            json.dump(meta, jf, separators=(",", ":"))
+        pages.append({"name": name, "count": len(cur_frames), "size_kb": png_path.stat().st_size // 1024})
+
+    file_to_atlas: dict[str, str] = {}
+    for fname in sorted_files:
+        item = unique_items[fname]
+        w, h = item["w"], item["h"]
+        if x + w + PAD > ATLAS_SIZE:
+            x = PAD
+            y += row_h + PAD
+            row_h = 0
+        if y + h + PAD > ATLAS_SIZE:
+            flush_page()
+            cur_canvas = Image.new("RGBA", (ATLAS_SIZE, ATLAS_SIZE), (0, 0, 0, 0))
+            cur_frames = {}
+            x = PAD
+            y = PAD
+            row_h = 0
+
+        cur_canvas.paste(item["img"], (x, y))
+        cur_frames[fname] = {
+            "frame": {"x": x, "y": y, "w": w, "h": h},
+            "rotated": False,
+            "trimmed": False,
+            "spriteSourceSize": {"x": 0, "y": 0, "w": w, "h": h},
+            "sourceSize": {"w": w, "h": h},
+        }
+        file_to_atlas[fname] = f"game_atlas_{len(pages)}"
+        x += w + PAD
+        row_h = max(row_h, h)
+
+    if cur_frames:
+        flush_page()
+
+    atlas_map = {
+        key: {"atlas": file_to_atlas[fname], "frame": fname}
+        for key, fname in key_to_file.items()
+    }
+    with open(ATLAS_MAP_JSON, "w", encoding="utf-8") as amf:
+        json.dump(atlas_map, amf, separators=(",", ":"))
+
+    print(f"Packed {len(sorted_files)} unique sprites ({len(atlas_map)} manifest keys) into {len(pages)} atlases:")
+    for pg in pages:
+        print(f"  {pg['name']}: {pg['count']} frames ({pg['size_kb']} KB)")
+
+
+if __name__ == "__main__":
+    main()

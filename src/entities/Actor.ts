@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, GRAVITY, GROUND_Y, type Team } from "../config/constants";
 import type { StatusEffect, StatusKind } from "../config/heroes";
+import { addImg } from "../systems/assets";
 import type { GameScene } from "../scenes/GameScene";
 
 export type Hit = {
@@ -79,7 +80,7 @@ export abstract class Actor {
     this.bodyW = body.w;
     this.bodyH = body.h;
     this.shadow = scene.add.image(x, GROUND_Y, "contact_shadow").setDisplaySize(body.w * 1.35, 24).setDepth(DEPTH.shadow);
-    this.sprite = scene.add.image(x, this.y, texture).setOrigin(0.5, 1).setDepth(depth);
+    this.sprite = addImg(scene, x, this.y, texture).setOrigin(0.5, 1).setDepth(depth);
   }
 
   get onGround() {

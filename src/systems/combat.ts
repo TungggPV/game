@@ -9,10 +9,32 @@ import { unlockEntry } from "./progress";
 import { sfx } from "./sfx";
 import { voice } from "./voice";
 
+export type StyleRankInfo = {
+  rank: "D" | "C" | "B" | "A" | "S" | "SS" | "SSS";
+  title: string;
+  color: string;
+  scoreMult: number;
+  energyBonus: number;
+  progress: number;
+};
+
+const STYLE_TIERS = [
+  { rank: "D", title: "KHỞI ĐỘNG", threshold: 0, decay: 18, color: "#7f95a8", scoreMult: 1.0, energyBonus: 0 },
+  { rank: "C", title: "TUNG ĐÒN", threshold: 100, decay: 26, color: "#52f08a", scoreMult: 1.15, energyBonus: 0.1 },
+  { rank: "B", title: "CUỒNG BẠO", threshold: 240, decay: 36, color: "#3ad6ff", scoreMult: 1.35, energyBonus: 0.2 },
+  { rank: "A", title: "ÁP ĐẢO", threshold: 430, decay: 50, color: "#b06cff", scoreMult: 1.6, energyBonus: 0.32 },
+  { rank: "S", title: "SIÊU PHÀM", threshold: 660, decay: 68, color: "#ffe45c", scoreMult: 2.0, energyBonus: 0.45 },
+  { rank: "SS", title: "HỦY DIỆT", threshold: 920, decay: 88, color: "#ff7838", scoreMult: 2.4, energyBonus: 0.6 },
+  { rank: "SSS", title: "THẦN THOẠI", threshold: 1200, decay: 112, color: "#ff3878", scoreMult: 3.0, energyBonus: 0.8 },
+] as const;
+
 export class CombatSystem {
   combo = 0;
   comboTimer = 0;
   hitstop = 0;
+  styleMeter = 0;
+  styleIdle = 0;
+  lastStyleTag = "";
 
   constructor(private scene: GameScene) {}
 
@@ -21,6 +43,13 @@ export class CombatSystem {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
         this.combo = 0;
+      }
+    }
+    if (this.styleMeter > 0) {
+      this.styleIdle += dt;
+      if (this.styleIdle > 1.1) {
+        const tier = this.tierForStyle(this.styleMeter);
+        this.styleMeter = Math.max(0, this.styleMeter - tier.decay * dt);
       }
     }
     if (this.hitstop > 0) {
@@ -32,6 +61,45 @@ export class CombatSystem {
     this.combo = 0;
     this.comboTimer = 0;
     this.hitstop = 0;
+    this.styleMeter = 0;
+    this.styleIdle = 0;
+    this.lastStyleTag = "";
+  }
+
+  addStyle(points: number, tag = "") {
+    if (points <= 0 || this.scene.mode === "pk") return;
+    const varietyMult = !tag ? 1 : tag !== this.lastStyleTag ? 1.25 : 0.78;
+    if (tag) this.lastStyleTag = tag;
+    this.styleMeter = Math.min(1400, this.styleMeter + points * varietyMult);
+    this.styleIdle = 0;
+  }
+
+  private tierForStyle(v: number) {
+    for (let i = STYLE_TIERS.length - 1; i >= 0; i -= 1) {
+      if (v >= STYLE_TIERS[i].threshold) return STYLE_TIERS[i];
+    }
+    return STYLE_TIERS[0];
+  }
+
+  getStyleRank(): StyleRankInfo {
+    let idx = 0;
+    for (let i = STYLE_TIERS.length - 1; i >= 0; i -= 1) {
+      if (this.styleMeter >= STYLE_TIERS[i].threshold) {
+        idx = i;
+        break;
+      }
+    }
+    const tier = STYLE_TIERS[idx];
+    const nextThreshold = STYLE_TIERS[idx + 1]?.threshold ?? 1400;
+    const progress = Math.min(1, Math.max(0, (this.styleMeter - tier.threshold) / (nextThreshold - tier.threshold)));
+    return {
+      rank: tier.rank,
+      title: tier.title,
+      color: tier.color,
+      scoreMult: tier.scoreMult,
+      energyBonus: tier.energyBonus,
+      progress,
+    };
   }
 
   targetsFor(actor: Actor): Actor[] {
@@ -50,6 +118,7 @@ export class CombatSystem {
     target.posture = Math.max(0, target.posture - amount);
     if (target.posture <= 0) {
       target.brokenTimer = 3.5;
+      if (target instanceof Enemy) this.addStyle(120, "break");
       sfx.break();
       voice.playAnnouncer("break");
       this.scene.fx.shockRing(target.cx, target.cy, 260, 0xffbb00);
@@ -78,6 +147,7 @@ export class CombatSystem {
     target.elementalStatus = undefined;
     target.elementalStatusTimer = 0;
     unlockEntry("achievements", "elemental_master");
+    this.addStyle(110, `react_${element}`);
 
     // 1. Quá Tải (Pyro + Electro)
     if ((prev === "pyro" && element === "electro") || (prev === "electro" && element === "pyro")) {
@@ -195,9 +265,12 @@ export class CombatSystem {
     }
 
     if (attacker instanceof Hero) {
+      const styleRank = this.getStyleRank();
+      const tag = hit.heavy ? `${attacker.def.element}_heavy` : `${attacker.def.element}_light`;
+      this.addStyle(hit.heavy ? 52 : crit ? 34 : 20, tag);
       this.combo += 1;
       this.comboTimer = 2.2;
-      attacker.gainEnergy(1);
+      attacker.gainEnergy(Math.max(1, Math.round(1 * (1 + styleRank.energyBonus))));
       if (this.combo >= 30) {
         attacker.overdriveTimer = 6.0;
       }
@@ -249,6 +322,7 @@ export class CombatSystem {
           enemy.vx = -enemy.facing * 380;
           enemy.hitstun = 0.6;
           this.damagePosture(enemy, 140);
+          this.addStyle(145, "parry");
           h.gainEnergy(25);
           this.scene.score += 250;
           this.scene.fx.label(h.cx, h.y - h.bodyH - 25, "PARRY!", "#ffe45c");

@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { FONT, GAME_HEIGHT, GAME_WIDTH, hex } from "../config/constants";
 import { HEROES } from "../config/heroes";
+import { addImg } from "../systems/assets";
 import { loadProgress, saveProgress, unlockEntry } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { Button, ButtonGroup, text } from "../ui/widgets";
@@ -58,9 +59,8 @@ export class WorkshopScene extends Phaser.Scene {
   create() {
     this.cards = [];
     this.cameras.main.fadeIn(180, 2, 7, 13);
-    const src = this.textures.get("bg_lab_sewer").getSourceImage();
-    this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_lab_sewer").setOrigin(0).setTileScale(GAME_HEIGHT / src.height);
-    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.75).setOrigin(0);
+    this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_lab_vista").setOrigin(0);
+    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.72).setOrigin(0);
 
     text(this, 60, 40, "XƯỞNG GIÁP & KHO VŨ KHÍ", 38, "#ffe45c", "900");
     text(this, 64, 84, "Nâng cấp chỉ số vĩnh viễn cho toàn bộ 7 Chiến Binh Giáp Hào Quang", 16, "#9fb8cc", "700");
@@ -76,7 +76,7 @@ export class WorkshopScene extends Phaser.Scene {
       const y = 300;
       const root = this.add.container(x, y);
       const bg = this.add.rectangle(0, 0, 260, 320, 0x0a1a2c, 0.95).setStrokeStyle(2, i === 3 ? 0xff4e3a : 0x18e6ff, 0.45);
-      const icon = this.add.image(0, -90, b.icon).setDisplaySize(54, 54);
+      const icon = addImg(this, 0, -90, b.icon).setDisplaySize(54, 54);
       const name = text(this, 0, -45, b.name, 22, "#ffffff", "900").setOrigin(0.5);
       const desc = this.add.text(0, -10, b.desc, {
         fontFamily: FONT,

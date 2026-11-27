@@ -4,6 +4,7 @@ import type { Actor, Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
+import { addImg, hasTex, setTex } from "./assets";
 import { fxSeq, PALETTE } from "./Fx";
 import { sfx } from "./sfx";
 
@@ -196,10 +197,9 @@ export class HazardSystem {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(2.5)
       .setDepth(DEPTH.projectile);
-    const core = this.scene.add
-      .image(startX, startY, this.scene.textures.exists(meteorKeys[0]) ? meteorKeys[0] : "core")
+    const core = addImg(this.scene, startX, startY, hasTex(this.scene, meteorKeys[0]) ? meteorKeys[0] : "core")
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(this.scene.textures.exists(meteorKeys[0]) ? 1.15 : 1.45)
+      .setScale(hasTex(this.scene, meteorKeys[0]) ? 1.15 : 1.45)
       .setDepth(DEPTH.projectile + 1);
     const angle = Math.atan2(GROUND_Y - 40 - startY, x - startX) * (180 / Math.PI);
     core.setRotation(Phaser.Math.DegToRad(angle - 45));
@@ -229,7 +229,7 @@ export class HazardSystem {
       ease: "Quad.easeIn",
       onUpdate: (tw) => {
         const mk = meteorKeys[Math.floor(tw.progress * 16) % meteorKeys.length];
-        if (core.texture.key !== mk && this.scene.textures.exists(mk)) core.setTexture(mk);
+        if (hasTex(this.scene, mk)) setTex(core, mk);
       },
       onComplete: () => {
         head.destroy();

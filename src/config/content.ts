@@ -46,7 +46,10 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
 
 export const STAGE_POWER = [1, 1.35, 1.75, 2.1, 2.65];
 
+import type { StageThemeId } from "./stageThemes";
+
 export type StageDef = {
+  id: StageThemeId;
   name: string;
   subtitle: string;
   background: string;
@@ -57,9 +60,10 @@ export type StageDef = {
 
 export const STAGES: StageDef[] = [
   {
+    id: "city",
     name: "Thành Phố Neon",
     subtitle: "Màn 1",
-    background: "bg_city_neon",
+    background: "bg_city_vista",
     accent: 0x18e6ff,
     floor: 0x0b1a2e,
     waves: [
@@ -69,9 +73,10 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: "lab",
     name: "Phòng Thí Nghiệm Ngầm",
     subtitle: "Màn 2",
-    background: "bg_lab_sewer",
+    background: "bg_lab_vista",
     accent: 0x37ffb0,
     floor: 0x08201c,
     waves: [
@@ -81,9 +86,10 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: "lava",
     name: "Pháo Đài Dung Nham",
     subtitle: "Màn 3",
-    background: "bg_lava_fortress",
+    background: "bg_lava_vista",
     accent: 0xff6a2a,
     floor: 0x24100a,
     waves: [
@@ -93,9 +99,10 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: "orbit",
     name: "Quỹ Đạo Tan Vỡ",
     subtitle: "Màn 4",
-    background: "bg_orbit",
+    background: "bg_orbit_vista",
     accent: 0xa855f7,
     floor: 0x150b2e,
     waves: [
@@ -105,9 +112,10 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: "void",
     name: "Lõi Hư Không",
     subtitle: "Màn 5 — Điểm Kỳ Dị",
-    background: "bg_void_singularity",
+    background: "bg_void_vista",
     accent: 0xd946ef,
     floor: 0x120324,
     waves: [

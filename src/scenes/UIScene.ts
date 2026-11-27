@@ -5,7 +5,7 @@ import { STAGES } from "../config/content";
 import type { SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
-import { heroKey } from "../systems/assets";
+import { addImg, heroKey } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
@@ -24,7 +24,7 @@ type Panel = {
   energy: Phaser.GameObjects.Rectangle;
   energyText: Phaser.GameObjects.Text;
   coinText?: Phaser.GameObjects.Text;
-  slots: { icon: Phaser.GameObjects.Image; shade: Phaser.GameObjects.Graphics; cd: Phaser.GameObjects.Text; frame: Phaser.GameObjects.Arc; slot: SkillSlot; hadCd?: boolean; lastReady?: boolean }[];
+  slots: { icon: Phaser.GameObjects.Image; shade: Phaser.GameObjects.Graphics; cd: Phaser.GameObjects.Text; frame: Phaser.GameObjects.Arc; slot: SkillSlot; hadCd?: boolean; lastCdPct?: number; lastReady?: boolean }[];
   portrait: Phaser.GameObjects.Image;
   trail: number;
 };
@@ -38,6 +38,11 @@ export class UIScene extends Phaser.Scene {
   private scoreText!: Phaser.GameObjects.Text;
   private stageText!: Phaser.GameObjects.Text;
   private comboText!: Phaser.GameObjects.Text;
+  private styleRankText!: Phaser.GameObjects.Text;
+  private styleTitleText!: Phaser.GameObjects.Text;
+  private styleBarBg!: Phaser.GameObjects.Rectangle;
+  private styleBarFill!: Phaser.GameObjects.Rectangle;
+  private lastStyleRank = "D";
   private fpsText!: Phaser.GameObjects.Text;
   private fpsAccum = 0;
   private comboShown = 0;
@@ -53,6 +58,7 @@ export class UIScene extends Phaser.Scene {
   private coopIndicators: Phaser.GameObjects.Container[] = [];
   private overlay?: { root: Phaser.GameObjects.Container; group: ButtonGroup; extraKeys?: Phaser.Input.Keyboard.Key[] };
   private pauseKeys: Phaser.Input.Keyboard.Key[] = [];
+  private activeToasts: Phaser.GameObjects.Text[] = [];
   private switchingScene = false;
 
   constructor() {
@@ -67,6 +73,7 @@ export class UIScene extends Phaser.Scene {
     this.switchingScene = false;
     this.game_ = this.scene.get(this.targetScene) as GameScene;
     this.panels = [];
+    this.activeToasts = [];
     this.overlay = undefined;
     this.bossBar = undefined;
     this.comboShown = 0;
@@ -85,6 +92,10 @@ export class UIScene extends Phaser.Scene {
 
     this.scoreText = text(this, GAME_WIDTH / 2, 18, "", 30, "#ffffff", "900").setOrigin(0.5, 0);
     this.stageText = text(this, GAME_WIDTH / 2, 54, "", 15, "#9fb8cc", "700").setOrigin(0.5, 0);
+    this.styleRankText = text(this, GAME_WIDTH - 40, 178, "D", 42, "#7f95a8", "900").setOrigin(1, 0.5).setAlpha(0);
+    this.styleTitleText = text(this, GAME_WIDTH - 40, 206, "KHỞI ĐỘNG", 12, "#9fb8cc", "900").setOrigin(1, 0.5).setAlpha(0);
+    this.styleBarBg = this.add.rectangle(GAME_WIDTH - 40, 218, 128, 5, 0x0b1622, 0.85).setOrigin(1, 0.5).setAlpha(0);
+    this.styleBarFill = this.add.rectangle(GAME_WIDTH - 40 - 128, 218, 0, 5, 0x7f95a8, 1).setOrigin(0, 0.5).setAlpha(0);
     this.comboText = text(this, GAME_WIDTH - 40, 250, "", 44, "#ffe45c", "900").setOrigin(1, 0.5).setAlpha(0);
     const fpsX = this.game_.mode === "training" ? 868 : this.game_.heroes.length > 1 ? 474 : GAME_WIDTH - 132;
     const fpsY = this.game_.mode === "training" ? 26 : 36;
@@ -145,7 +156,7 @@ export class UIScene extends Phaser.Scene {
     const px = x + dir * 52;
     const ring = this.add.circle(px, 60, 38, 0x0a1a2c).setStrokeStyle(3, color);
     const key = heroKey(hero.def.id, "idle");
-    const portrait = this.add.image(px, 60, key);
+    const portrait = addImg(this, px, 60, key);
     const src = portrait.frame;
     // Crop to the helmet so the portrait reads at small size.
     portrait.setCrop(0, 0, src.width, src.height * 0.42).setOrigin(0.5, 0.2).setScale(120 / src.width).setFlipX(right);
@@ -170,7 +181,7 @@ export class UIScene extends Phaser.Scene {
     const cx = right ? bx + BAR_W - 85 : bx;
     coinBg.fillStyle(0x02070d, 0.75).fillRoundedRect(cx, 76, 85, 20, 6);
     coinBg.lineStyle(1, 0xfbbf24, 0.5).strokeRoundedRect(cx, 76, 85, 20, 6);
-    const coinIcon = this.add.image(cx + 12, 86, "item_coin").setDisplaySize(16, 16);
+    const coinIcon = addImg(this, cx + 12, 86, "item_coin").setDisplaySize(16, 16);
     const coinText = text(this, cx + 26, 86, "0", 12, "#ffe45c", "900").setOrigin(0, 0.5);
     root.add([coinBg, coinIcon, coinText]);
 
@@ -179,7 +190,7 @@ export class UIScene extends Phaser.Scene {
       const sx = right ? bx + BAR_W - 22 - (3 - i) * 56 : bx + 22 + i * 56;
       const sy = 124;
       const frame = this.add.circle(sx, sy, 21, 0x02070d).setStrokeStyle(2, color, 0.6);
-      const icon = this.add.image(sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(38, 38);
+      const icon = addImg(this, sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(38, 38);
       const shade = this.add.graphics();
       const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
       const keyLabel = text(this, sx + 16, sy + 14, SLOT_KEYS[index as 0 | 1][i], 11, "#ffe45c", "900").setOrigin(0.5);
@@ -252,6 +263,31 @@ export class UIScene extends Phaser.Scene {
     }
     this.comboShown = game.combo;
 
+    const st = game.combatSys.getStyleRank();
+    const showStyle = game.mode !== "pk" && game.combatSys.styleMeter > 8;
+    if (showStyle) {
+      this.styleRankText.setAlpha(1);
+      this.styleTitleText.setAlpha(0.92);
+      this.styleBarBg.setAlpha(0.85);
+      this.styleBarFill.setAlpha(1);
+      this.setTextFast(this.styleRankText, st.rank, st.color);
+      this.setTextFast(this.styleTitleText, st.title, st.color);
+      this.styleBarFill.width = 128 * st.progress;
+      this.styleBarFill.setFillStyle(Phaser.Display.Color.HexStringToColor(st.color).color);
+      if (st.rank !== this.lastStyleRank) {
+        this.styleRankText.setScale(1.42);
+        this.tweens.add({ targets: this.styleRankText, scale: 1, duration: 160, ease: "Back.easeOut" });
+        this.lastStyleRank = st.rank;
+      }
+    } else if (this.styleRankText.alpha > 0) {
+      const a = Math.max(0, this.styleRankText.alpha - dt * 3);
+      this.styleRankText.setAlpha(a);
+      this.styleTitleText.setAlpha(a);
+      this.styleBarBg.setAlpha(a);
+      this.styleBarFill.setAlpha(a);
+      if (a === 0) this.lastStyleRank = "D";
+    }
+
     if (this.bossBar) {
       const b = this.bossBar;
       const ratio = Math.max(0, b.boss.hp / b.boss.maxHp);
@@ -317,14 +353,19 @@ export class UIScene extends Phaser.Scene {
       const max = skill.cooldown * (s.slot === "ultimate" ? 1 : h.mods.cooldown);
       const lacking = h.energy < skill.cost;
       if (cd > 0) {
-        s.shade.clear();
-        s.shade.fillStyle(0x000000, 0.65).slice(s.icon.x, s.icon.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (cd / max), false).fillPath();
+        const pct = max > 0 ? cd / max : 0;
+        if (s.lastCdPct === undefined || Math.abs(pct - s.lastCdPct) >= 0.025) {
+          s.shade.clear();
+          s.shade.fillStyle(0x000000, 0.65).slice(s.icon.x, s.icon.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct, false).fillPath();
+          s.lastCdPct = pct;
+        }
         this.setTextFast(s.cd, cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1));
         s.hadCd = true;
       } else if (s.hadCd) {
         s.shade.clear();
         this.setTextFast(s.cd, "");
         s.hadCd = false;
+        s.lastCdPct = undefined;
       }
       s.icon.setAlpha(lacking ? 0.35 : 1);
       const ready = s.slot === "ultimate" && !lacking && cd <= 0;
@@ -368,9 +409,27 @@ export class UIScene extends Phaser.Scene {
   }
 
   toast(message: string) {
-    const t = text(this, GAME_WIDTH / 2, 120, message, 26, "#ffffff", "900").setOrigin(0.5).setAlpha(0).setDepth(40);
+    this.activeToasts = this.activeToasts.filter((item) => item.active);
+    while (this.activeToasts.length >= 2) {
+      this.activeToasts.shift()?.destroy();
+    }
+    this.activeToasts.forEach((item, idx) => {
+      const targetY = 100 + (this.activeToasts.length - idx) * 32;
+      this.tweens.add({ targets: item, y: targetY, duration: 150, ease: "Cubic.easeOut" });
+    });
+    const t = text(this, GAME_WIDTH / 2, 118, message, 24, "#ffffff", "900").setOrigin(0.5).setAlpha(0).setDepth(40);
+    this.activeToasts.push(t);
     this.tweens.add({ targets: t, alpha: 1, y: 100, duration: 200 });
-    this.tweens.add({ targets: t, alpha: 0, delay: 1400, duration: 300, onComplete: () => t.destroy() });
+    this.tweens.add({
+      targets: t,
+      alpha: 0,
+      delay: 1400,
+      duration: 300,
+      onComplete: () => {
+        this.activeToasts = this.activeToasts.filter((item) => item !== t);
+        t.destroy();
+      },
+    });
   }
 
   private cutin(hero: Hero, skill: SkillDef) {
@@ -443,15 +502,13 @@ export class UIScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(4.2, 2.8)
       .setAlpha(0.75);
-    const ghost = this.add
-      .image(artX - 24 * dir, 0, `${hero.def.id}_art`)
+    const ghost = addImg(this, artX - 24 * dir, 0, `${hero.def.id}_art`)
       .setScale(0.76)
       .setFlipX(!fromLeft)
       .setTintFill(hero.def.color)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.45);
-    const art = this.add
-      .image(artX, 0, `${hero.def.id}_art`)
+    const art = addImg(this, artX, 0, `${hero.def.id}_art`)
       .setScale(0.68)
       .setFlipX(!fromLeft);
     art.setCrop(0, 24, art.width, 300);
@@ -653,7 +710,7 @@ export class UIScene extends Phaser.Scene {
         this.game_.chooseUpgrade(u);
       }, 0xffe45c, true);
       card.add([
-        this.add.image(0, -70, u.icon).setScale(1.3),
+        addImg(this, 0, -70, u.icon).setScale(1.3),
         text(this, 0, 30, u.name, 26, "#ffffff", "900").setOrigin(0.5),
         this.add.text(0, 90, u.desc, { fontFamily: FONT, fontSize: "18px", color: "#c8dcea", align: "center", wordWrap: { width: 250 } }).setOrigin(0.5),
       ]);

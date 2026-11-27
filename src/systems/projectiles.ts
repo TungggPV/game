@@ -3,6 +3,7 @@ import { DEPTH, GROUND_Y } from "../config/constants";
 import type { Actor, Hit } from "../entities/Actor";
 import { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
+import { addImg, hasTex, setTex } from "./assets";
 import { fxSeq, PALETTE } from "./Fx";
 import { sfx } from "./sfx";
 
@@ -53,7 +54,7 @@ export class ProjectileSystem {
       if (p.animKeys?.length && p.parts[0]) {
         const idx = Math.floor(p.age * (p.animFps ?? 20)) % p.animKeys.length;
         const tk = p.animKeys[idx];
-        if (p.parts[0].texture.key !== tk && this.scene.textures.exists(tk)) p.parts[0].setTexture(tk);
+        if (hasTex(this.scene, tk)) setTex(p.parts[0], tk);
       }
       const angle = Math.atan2(p.vy, p.vx);
       const pulse = 1 + Math.sin(p.age * 40) * 0.08;
@@ -138,7 +139,7 @@ export class ProjectileSystem {
   spawnProjectile(spec: ProjectileSpec) {
     const pal = spec.owner instanceof Hero ? PALETTE[spec.owner.def.element] : PALETTE.enemy;
     const add = (tex: string, tint: number, sx: number, sy: number, depth = DEPTH.projectile) =>
-      this.scene.add.image(spec.x, spec.y, tex).setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setScale(sx, sy).setDepth(depth);
+      addImg(this.scene, spec.x, spec.y, tex).setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setScale(sx, sy).setDepth(depth);
     const s = spec.size / 20;
     const parts: Phaser.GameObjects.Image[] = [];
     let animKeys: string[] | undefined;
@@ -149,7 +150,7 @@ export class ProjectileSystem {
 
     const pickTex = (keys: string[]) => {
       animKeys = keys;
-      return this.scene.textures.exists(keys[0]) ? keys[0] : "streak";
+      return hasTex(this.scene, keys[0]) ? keys[0] : "streak";
     };
 
     switch (spec.style) {

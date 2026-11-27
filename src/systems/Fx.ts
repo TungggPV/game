@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/constants";
+import { addImg, hasTex, setTex } from "./assets";
 import { loadSettings } from "./settings";
 
 export type HeroElement = "plasma" | "fire" | "volt" | "wind" | "earth" | "cryo" | "void";
@@ -265,7 +266,7 @@ export class Fx {
     } = {},
   ) {
     if (!keys.length) return;
-    const validKeys = keys.filter((k) => this.scene.textures.exists(k));
+    const validKeys = keys.filter((k) => hasTex(this.scene, k));
     const seq = validKeys.length ? validKeys : keys;
     const ox = opts.originX ?? 0.5;
     const oy = opts.originY ?? 0.5;
@@ -280,8 +281,7 @@ export class Fx {
     const syMul = opts.scaleY ?? 1;
 
     const mk = (k: string) => {
-      const img = this.scene.add
-        .image(x, y, k)
+      const img = addImg(this.scene, x, y, k)
         .setOrigin(ox, oy)
         .setScale(s0 * sxMul, s0 * syMul)
         .setRotation(startRot)
@@ -312,13 +312,13 @@ export class Fx {
         const rot = Phaser.Math.Linear(startRot, endRot, p);
         const kCur = seq[idx];
         const kNext = seq[Math.min(n - 1, idx + 1)];
-        if (cur.texture.key !== kCur) cur.setTexture(kCur);
+        setTex(cur, kCur);
         cur
           .setScale(sc * sxMul, sc * syMul)
           .setRotation(rot)
           .setAlpha(baseAlpha * fade * (1 - frac));
         if (n > 1 && idx + 1 < n) {
-          if (blend.texture.key !== kNext) blend.setTexture(kNext);
+          setTex(blend, kNext);
           blend
             .setScale(sc * sxMul, sc * syMul)
             .setRotation(rot)
@@ -450,7 +450,7 @@ export class Fx {
 
   afterimage(source: Phaser.GameObjects.Image, color: number, alpha = 0.5, duration = 240) {
     const ghost = this.scene.add
-      .image(source.x, source.y, source.texture.key)
+      .image(source.x, source.y, source.texture.key, source.frame?.name)
       .setOrigin(source.originX, source.originY)
       .setScale(source.scaleX, source.scaleY)
       .setFlipX(source.flipX)

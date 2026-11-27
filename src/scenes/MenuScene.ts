@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH, hex, loadBest, type GameMode } from "../config/constants";
 import { getDailyDateString } from "../config/daily";
 import { HEROES, cycleSelectedSkin, getSkinDef } from "../config/heroes";
-import { heroKey } from "../systems/assets";
+import { addImg, heroKey, setTex } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
@@ -63,10 +63,9 @@ export class MenuScene extends Phaser.Scene {
     this.modal = undefined;
     this.cameras.main.fadeIn(180, 2, 7, 13);
 
-    const src = this.textures.get("bg_city_neon").getSourceImage();
-    this.bg = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_city_neon").setOrigin(0).setTileScale(GAME_HEIGHT / src.height);
-    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.55).setOrigin(0);
-    this.add.rectangle(0, 0, 640, GAME_HEIGHT, 0x02070d, 0.6).setOrigin(0);
+    this.bg = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_city_vista").setOrigin(0);
+    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.48).setOrigin(0);
+    this.add.rectangle(0, 0, 640, GAME_HEIGHT, 0x02070d, 0.56).setOrigin(0);
 
     text(this, 40, 20, "ELEMENT ARMOR", 16, "#18e6ff", "900").setLetterSpacing(6);
     text(this, 38, 38, "HÀO QUANG GIÁP", 44, "#ffffff", "900");
@@ -108,7 +107,7 @@ export class MenuScene extends Phaser.Scene {
     this.extraOptions = this.add.container(40, 232);
 
     this.artGlow = this.add.image(950, 280, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(4.5).setAlpha(0.35);
-    this.art = this.add.image(950, 270, `${HEROES[0].id}_art`).setScale(0.85);
+    this.art = addImg(this, 950, 270, `${HEROES[0].id}_art`).setScale(0.85);
     this.tweens.add({ targets: this.art, y: 252, yoyo: true, repeat: -1, duration: 1600, ease: "Sine.easeInOut" });
 
     this.detail = this.add.container(40, 242);
@@ -123,7 +122,7 @@ export class MenuScene extends Phaser.Scene {
       const x = cardStartX + i * cardSpacing;
       const root = this.add.container(x, 548);
       const frame = this.add.rectangle(0, 0, cardW, cardH, 0x0a1a2c, 0.95).setOrigin(0).setStrokeStyle(2, h.color, 0.4);
-      const idle = this.add.image(cardW / 2, cardH - 6, heroKey(h.id, "idle")).setOrigin(0.5, 1);
+      const idle = addImg(this, cardW / 2, cardH - 6, heroKey(h.id, "idle")).setOrigin(0.5, 1);
       idle.setScale(Math.min((cardH - 22) / idle.height, (cardW - 10) / idle.width));
       const p1 = text(this, 5, 4, "P1", 13, "#18e6ff", "900");
       const p2 = text(this, cardW - 5, 4, "P2", 13, "#ff6a8a", "900").setOrigin(1, 0);
@@ -296,7 +295,7 @@ export class MenuScene extends Phaser.Scene {
 
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
     const skinDef = getSkinDef();
-    this.art.setTexture(`${hero.id}_art`).setScale(0.85);
+    setTex(this.art, `${hero.id}_art`).setScale(0.85);
     this.artGlow.setTint(skinDef.accent ?? hero.color);
     this.art.setAlpha(0).setX(990);
     this.tweens.add({ targets: this.art, alpha: 1, x: 950, duration: 220, ease: "Cubic.easeOut" });
@@ -318,7 +317,7 @@ export class MenuScene extends Phaser.Scene {
     ];
     skills.forEach((s, i) => {
       const y = 128 + i * 40;
-      d.add(this.add.image(16, y + 15, `${hero.id}_icon_${s.slot}`).setDisplaySize(30, 30));
+      d.add(addImg(this, 16, y + 15, `${hero.id}_icon_${s.slot}`).setDisplaySize(30, 30));
       d.add(text(this, 40, y, `${s.key} · ${s.name}`, 14, "#ffffff", "800"));
       d.add(text(this, 40, y + 17, s.desc, 12, "#9fb8cc", "600"));
     });

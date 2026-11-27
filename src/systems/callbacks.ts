@@ -12,7 +12,10 @@ export class EventCallbacks {
   constructor(private scene: GameScene) {}
 
   onHeroHurt(_hero: Hero, dealt: number) {
-    if (this.scene.mode !== "pk") this.scene.combo = 0;
+    if (this.scene.mode !== "pk") {
+      this.scene.combo = 0;
+      this.scene.combatSys.styleMeter = Math.max(0, this.scene.combatSys.styleMeter - 200);
+    }
     this.scene.fx.shake(0.004 + Math.min(dealt, 40) / 4000, 140);
   }
 
@@ -30,7 +33,8 @@ export class EventCallbacks {
   onEnemyKilled(enemy: Enemy, hit: Hit) {
     const killer = hit.source instanceof Hero ? hit.source : undefined;
     const mult = 1 + Math.min(this.scene.combo, 50) / 25;
-    const points = Math.round(enemy.def.score * mult);
+    const styleMult = this.scene.combatSys.getStyleRank().scoreMult;
+    const points = Math.round(enemy.def.score * mult * styleMult);
     this.scene.score += points;
     if (killer) {
       killer.kills += 1;
@@ -91,6 +95,7 @@ export class EventCallbacks {
 
   onPerfectDodge(hero: Hero) {
     this.scene.perfectDodges += 1;
+    this.scene.combatSys.addStyle(130, "dodge");
     this.scene.timeScale = 0.35;
     this.scene.setTimeScaleTimer(0.22);
     hero.gainEnergy(15);

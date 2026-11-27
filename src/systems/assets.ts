@@ -1,9 +1,45 @@
+import Phaser from "phaser";
+import atlasMapJson from "../config/atlasMap.json";
 import manifestJson from "../config/sprites.json";
 
 export type SpriteEntry = { file: string; w?: number; h?: number; ax?: number };
 export const MANIFEST = manifestJson as Record<string, SpriteEntry>;
 
+type AtlasRef = { atlas: string; frame: string };
+export const ATLAS_MAP = atlasMapJson as Record<string, AtlasRef>;
+export const ATLAS_NAMES = Array.from(new Set(Object.values(ATLAS_MAP).map((v) => v.atlas))).sort();
+
 export const spriteUrl = (key: string) => `/assets/game/${MANIFEST[key].file}`;
+
+/** Resolve any sprite key into (textureKey, frameName) across packed WebGL atlases & standalone textures. */
+export const texRef = (key: string): [string, string | undefined] => {
+  const ref = ATLAS_MAP[key];
+  return ref ? [ref.atlas, ref.frame] : [key, undefined];
+};
+
+/** Safe existence check that supports both standalone textures and packed atlas frames. */
+export const hasTex = (scene: Phaser.Scene, key: string): boolean => {
+  const ref = ATLAS_MAP[key];
+  if (ref) {
+    return scene.textures.exists(ref.atlas) && scene.textures.get(ref.atlas).has(ref.frame);
+  }
+  return scene.textures.exists(key);
+};
+
+/** Set an Image texture/frame only if changed, minimizing WebGL state churn. */
+export const setTex = (img: Phaser.GameObjects.Image, key: string) => {
+  const [t, f] = texRef(key);
+  if (img.texture.key !== t || (f !== undefined && img.frame.name !== f)) {
+    img.setTexture(t, f);
+  }
+  return img;
+};
+
+/** Spawn a Phaser Image resolving atlas frames transparently. */
+export const addImg = (scene: Phaser.Scene, x: number, y: number, key: string) => {
+  const [t, f] = texRef(key);
+  return scene.add.image(x, y, t, f);
+};
 
 export type HeroPose =
   | "idle"

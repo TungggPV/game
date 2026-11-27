@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { FONT, GAME_HEIGHT, GAME_WIDTH } from "../config/constants";
-import { MANIFEST, spriteUrl } from "../systems/assets";
+import { STAGE_THEMES } from "../config/stageThemes";
+import { ATLAS_NAMES } from "../systems/assets";
 
 type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 
@@ -413,11 +414,69 @@ const TEXTURES: Record<string, [number, number, Draw]> = {
     c.arc(cx, cy, 12, 0, Math.PI * 2);
     c.fill();
   }],
+  boss_mandala: [256, 256, (c, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    c.translate(cx, cy);
+    c.strokeStyle = "rgba(255,255,255,0.85)";
+    c.lineWidth = 3;
+    c.beginPath(); c.arc(0, 0, 112, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 2;
+    c.beginPath(); c.arc(0, 0, 78, 0, Math.PI * 2); c.stroke();
+    c.beginPath();
+    for (let i = 0; i <= 8; i += 1) {
+      const a = (i * Math.PI) / 4;
+      const px = Math.cos(a) * 90;
+      const py = Math.sin(a) * 90;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.stroke();
+    c.lineWidth = 1.8;
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * 78, Math.sin(a) * 78);
+      c.lineTo(Math.cos(a) * 124, Math.sin(a) * 124);
+      c.stroke();
+    }
+  }],
+  prop_pylon: [64, 108, (c, w, h) => {
+    const cx = w / 2;
+    // Heavy metallic pylon base pedestal
+    c.fillStyle = "#1e293b";
+    c.strokeStyle = "#64748b";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(8, h); c.lineTo(14, h - 22); c.lineTo(w - 14, h - 22); c.lineTo(w - 8, h);
+    c.closePath(); c.fill(); c.stroke();
+    // Pylon twin side ribs
+    c.fillStyle = "#0f172a";
+    c.fillRect(16, 22, 8, h - 42);
+    c.fillRect(w - 24, 22, 8, h - 42);
+    c.strokeStyle = "#94a3b8";
+    c.strokeRect(16, 22, 8, h - 42);
+    c.strokeRect(w - 24, 22, 8, h - 42);
+    // Top cap
+    c.fillStyle = "#334155";
+    c.beginPath();
+    c.moveTo(14, 24); c.lineTo(cx, 6); c.lineTo(w - 14, 24);
+    c.closePath(); c.fill(); c.stroke();
+    // Glowing cyan/gold energy crystal core inside chamber
+    const pg = c.createRadialGradient(cx, 54, 2, cx, 54, 18);
+    pg.addColorStop(0, "#ffffff");
+    pg.addColorStop(0.45, "#18e6ff");
+    pg.addColorStop(1, "rgba(24,230,255,0)");
+    c.fillStyle = pg;
+    c.fillRect(18, 28, w - 36, 54);
+    c.fillStyle = "#e0faff";
+    c.beginPath();
+    c.moveTo(cx, 30); c.lineTo(cx + 9, 54); c.lineTo(cx, 78); c.lineTo(cx - 9, 54);
+    c.closePath(); c.fill();
+  }],
 };
 
 export class BootScene extends Phaser.Scene {
-  private aliasMap: Array<[string, string]> = [];
-
   constructor() {
     super("boot");
   }
@@ -430,27 +489,17 @@ export class BootScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.load.on("progress", (p: number) => (bar.width = 480 * p));
 
-    this.aliasMap = [];
-    const seenFile = new Map<string, string>();
-    for (const key of Object.keys(MANIFEST)) {
-      const file = MANIFEST[key].file;
-      const primary = seenFile.get(file);
-      if (primary) {
-        this.aliasMap.push([key, primary]);
-      } else {
-        seenFile.set(file, key);
-        this.load.image(key, spriteUrl(key));
-      }
+    for (const atlas of ATLAS_NAMES) {
+      this.load.atlas(atlas, `/assets/atlases/${atlas}.png`, `/assets/atlases/${atlas}.json`);
+    }
+    for (const id of STAGE_THEMES) {
+      this.load.image(`bg_${id}_vista`, `/assets/backgrounds_hd/bg_${id}_vista.png`);
+      this.load.image(`bg_${id}_mid`, `/assets/backgrounds_hd/bg_${id}_mid.png`);
+      this.load.image(`bg_${id}_deck`, `/assets/backgrounds_hd/bg_${id}_deck.png`);
     }
   }
 
   create() {
-    for (const [alias, primary] of this.aliasMap) {
-      if (!this.textures.exists(alias) && this.textures.exists(primary)) {
-        const img = this.textures.get(primary).getSourceImage() as HTMLImageElement;
-        if (img) this.textures.addImage(alias, img);
-      }
-    }
     for (const [key, [w, h, draw]] of Object.entries(TEXTURES)) {
       if (this.textures.exists(key)) this.textures.remove(key);
       const tex = this.textures.createCanvas(key, w, h);

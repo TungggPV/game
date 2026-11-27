@@ -85,7 +85,9 @@ export class GameScene extends Phaser.Scene {
     timerText: Phaser.GameObjects.Text;
   };
   private props: EnvironmentProp[] = [];
-  private bg?: Phaser.GameObjects.TileSprite;
+  private bgVista?: Phaser.GameObjects.TileSprite;
+  private bgMid?: Phaser.GameObjects.TileSprite;
+  private bgDeck?: Phaser.GameObjects.TileSprite;
   private bgScale = 1;
   private dustEmitter?: Phaser.GameObjects.Particles.ParticleEmitter;
   private dustFgEmitter?: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -199,8 +201,12 @@ export class GameScene extends Phaser.Scene {
   private clearWorldFX() {
     this.props.forEach((p) => p.destroy());
     this.props = [];
-    this.bg?.destroy();
-    this.bg = undefined;
+    this.bgVista?.destroy();
+    this.bgVista = undefined;
+    this.bgMid?.destroy();
+    this.bgMid = undefined;
+    this.bgDeck?.destroy();
+    this.bgDeck = undefined;
     this.dustEmitter?.destroy();
     this.dustEmitter = undefined;
     this.dustFgEmitter?.destroy();
@@ -225,26 +231,44 @@ export class GameScene extends Phaser.Scene {
 
   buildWorld() {
     const stage = this.stage;
-    const mirKey = stage.background + "_mirrored";
-    const bgKey = this.textures.exists(mirKey) ? mirKey : stage.background;
+    const vistaKey = `bg_${stage.id}_vista`;
+    const midKey = `bg_${stage.id}_mid`;
+    const deckKey = `bg_${stage.id}_deck`;
+    const bgKey = this.textures.exists(vistaKey) ? vistaKey : stage.background;
     const tex = this.textures.get(bgKey).getSourceImage();
     this.bgScale = GAME_HEIGHT / tex.height;
     this.clearWorldFX();
 
-    // 1. Midground/Backdrop street layer: Full 720px height with Mirrored Horizontal Tiling (zero vertical seams, single overdraw pass)
-    this.bg = this.add
+    // 1. Multi-layer 2.5D HD parallax: Far seamless vista (0.14x), Midground structures (0.42x), Flush Combat Deck (1.0x at y=510 -> walk line GROUND_Y=568)
+    this.bgVista = this.add
       .tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, bgKey)
       .setOrigin(0)
       .setScrollFactor(0)
       .setTileScale(this.bgScale)
       .setDepth(DEPTH.bg);
 
-    // Soft foreground vignette at the very bottom edge (y=660 to 720) so the curb details stay visible while HUD is clean
+    if (this.textures.exists(midKey)) {
+      this.bgMid = this.add
+        .tileSprite(0, 0, GAME_WIDTH, 580, midKey)
+        .setOrigin(0)
+        .setScrollFactor(0)
+        .setDepth(DEPTH.bg + 1);
+    }
+
+    if (this.textures.exists(deckKey)) {
+      this.bgDeck = this.add
+        .tileSprite(0, 510, GAME_WIDTH, 210, deckKey)
+        .setOrigin(0)
+        .setScrollFactor(0)
+        .setDepth(DEPTH.floor);
+    }
+
+    // Subtle bottom HUD contrast scrim below combat walk line (y=646..720)
     this.groundVignette = this.add
-      .rectangle(0, 660, GAME_WIDTH, 60, 0x01050a, 0.4)
+      .rectangle(0, 646, GAME_WIDTH, 74, 0x01050a, 0.36)
       .setOrigin(0)
       .setScrollFactor(0)
-      .setDepth(DEPTH.floor);
+      .setDepth(DEPTH.floor + 2);
 
     this.cameras.main.setBounds(0, 0, this.worldWidth, GAME_HEIGHT);
     this.cameras.main.setBackgroundColor(stage.floor);
@@ -309,9 +333,11 @@ export class GameScene extends Phaser.Scene {
       const propPatterns: Array<{ offset: number; type: PropType }> = [
         { offset: 420, type: "crate_energy" },
         { offset: 780, type: "barrel" },
+        { offset: 920, type: "pylon" },
         { offset: 1140, type: "crate_gold" },
         { offset: 1680, type: "crate_health" },
         { offset: 2040, type: "chest" },
+        { offset: 2200, type: "pylon" },
         { offset: 2420, type: "crate_energy" },
         { offset: 2920, type: "barrel" },
         { offset: 3260, type: "chest" },
@@ -908,7 +934,10 @@ export class GameScene extends Phaser.Scene {
     this.spawnDirector.update(real);
 
     this.updateCamera(real);
-    if (this.bg) this.bg.tilePositionX = this.cameras.main.scrollX / this.bgScale;
+    const camX = this.cameras.main.scrollX;
+    if (this.bgVista) this.bgVista.tilePositionX = (camX * 0.14) / this.bgScale;
+    if (this.bgMid) this.bgMid.tilePositionX = camX * 0.42;
+    if (this.bgDeck) this.bgDeck.tilePositionX = camX;
 
     // GPU-batched weather, floor reflections, culled neon/lamp lights & advance momentum streaks
     const nowSec = this.time.now / 1000;
@@ -1095,7 +1124,7 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const alive = this.heroes.filter((h) => !h.dead);
     const avgFacing = alive.length > 0 ? alive.reduce((s, h) => s + h.facing, 0) / alive.length : 1;
-    this.camLookAhead = expDecay(this.camLookAhead, avgFacing * 85, 4.2, dt);
+    this.camLookAhead = expDecay(this.camLookAhead, avgFacing * 52, 4.2, dt);
 
     const avg = alive.length > 0 ? alive.reduce((s, h) => s + h.x, 0) / alive.length : this.arenaMin + ARENA_WIDTH * 0.5;
     const maxScroll =
@@ -1103,11 +1132,8 @@ export class GameScene extends Phaser.Scene {
         ? Math.max(this.arenaMin, Math.min(this.worldWidth - GAME_WIDTH, this.arenaMin + ARENA_WIDTH))
         : Math.max(this.arenaMin, this.arenaMax - GAME_WIDTH);
     const desired = avg - GAME_WIDTH * (this.phase === "advance" ? 0.30 : 0.48) + this.camLookAhead;
-    const delta = desired - cam.scrollX;
-    const deadzone = this.phase === "advance" ? 0 : 24;
-    const continuousTarget = Math.abs(delta) > deadzone ? cam.scrollX + (delta - Math.sign(delta) * deadzone) : cam.scrollX;
-    const target = Phaser.Math.Clamp(continuousTarget, this.arenaMin, maxScroll);
-    cam.scrollX = expDecay(cam.scrollX, target, 8.0, dt);
+    const target = Phaser.Math.Clamp(desired, this.arenaMin, maxScroll);
+    cam.scrollX = expDecay(cam.scrollX, target, 8.5, dt);
   }
 
   // Callbacks
@@ -1135,32 +1161,40 @@ export class GameScene extends Phaser.Scene {
     const camLeft = this.cameras.main.scrollX;
     const camRight = camLeft + GAME_WIDTH;
 
-    // 1. Pooled GPU Floor Reflections under on-screen alive Heroes & Enemies (zero Graphics triangulation)
+    // 1. Pooled GPU Floor Reflections under on-screen alive Heroes & Enemies (inverted sprite silhouette on wet deck)
     let rIdx = 0;
     for (const h of this.heroes) {
       if (rIdx >= this.reflectionSprites.length) break;
       if (h.dead || h.x < camLeft - 80 || h.x > camRight + 80) continue;
       const dist = Math.max(0, GROUND_Y - h.y);
-      const fade = Math.max(0.1, 1 - dist / 340);
-      const rw = (68 + Math.sin(nowSec * 4) * 5) * fade;
+      const fade = Math.max(0.06, 1 - dist / 280);
+      const frameName = h.sprite.frame?.name;
       this.reflectionSprites[rIdx++]
-        .setPosition(h.x, GROUND_Y + 8)
-        .setTint(PALETTE[h.def.element].main)
-        .setScale(rw / 128, 0.09)
-        .setAlpha(0.28 * fade)
+        .setTexture(h.sprite.texture.key, frameName)
+        .setOrigin(h.sprite.originX, 0)
+        .setPosition(h.x, GROUND_Y + 4 + dist * 0.12)
+        .setFlipX(h.sprite.flipX)
+        .setFlipY(true)
+        .setTint(PALETTE[h.def.element].light)
+        .setScale(Math.abs(h.sprite.scaleX), Math.abs(h.sprite.scaleY) * 0.24)
+        .setAlpha(0.24 * fade)
         .setVisible(true);
     }
     for (const e of this.enemies) {
       if (rIdx >= this.reflectionSprites.length) break;
       if (e.dead || e.x < camLeft - 120 || e.x > camRight + 120) continue;
       const dist = Math.max(0, GROUND_Y - e.y);
-      const fade = Math.max(0.08, 1 - dist / 360);
-      const rw = Math.min(200, e.bodyW * 0.72) * fade;
+      const fade = Math.max(0.05, 1 - dist / 300);
+      const frameName = e.sprite.frame?.name;
       this.reflectionSprites[rIdx++]
-        .setPosition(e.x, GROUND_Y + 8)
-        .setTint(e.def.tint ?? (e.isBoss ? 0x33e6ff : 0xff3355))
-        .setScale(rw / 128, 0.08)
-        .setAlpha(0.22 * fade)
+        .setTexture(e.sprite.texture.key, frameName)
+        .setOrigin(e.sprite.originX, 0)
+        .setPosition(e.x, GROUND_Y + 4 + dist * 0.12)
+        .setFlipX(e.sprite.flipX)
+        .setFlipY(true)
+        .setTint(e.def.tint ?? (e.isBoss ? 0x33e6ff : 0xff5a6a))
+        .setScale(Math.abs(e.sprite.scaleX), Math.abs(e.sprite.scaleY) * 0.22)
+        .setAlpha(0.18 * fade)
         .setVisible(true);
     }
     while (rIdx < this.reflectionSprites.length) {

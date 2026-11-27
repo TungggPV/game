@@ -4,6 +4,7 @@ import type { BurstSkill, FieldSkill, ProjectileSkill, SkillDef, StrikesSkill, S
 import type { Hit } from "../entities/Actor";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
+import { addImg, hasTex } from "./assets";
 import { fxSeq, PALETTE, type Palette } from "./Fx";
 import { sfx } from "./sfx";
 
@@ -328,8 +329,7 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
       }
       if (hero.def.element === "cryo") {
         const iceKeys = fxSeq("fx_ice_monolith", 8);
-        const ice = scene.add
-          .image(x, -120, scene.textures.exists(iceKeys[0]) ? iceKeys[0] : "shard")
+        const ice = addImg(scene, x, -120, hasTex(scene, iceKeys[0]) ? iceKeys[0] : "shard")
           .setOrigin(0.5, 1)
           .setRotation(Math.PI)
           .setScale(1.18)

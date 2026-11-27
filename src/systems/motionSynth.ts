@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { DEPTH, GROUND_Y } from "../config/constants";
+import { hasTex, setTex } from "./assets";
 import type { Palette } from "./Fx";
 import { loadSettings } from "./settings";
 
@@ -130,8 +131,8 @@ export class AfterimageRingBuffer {
       }
       const progress = snap.life / snap.maxLife;
       ghost.setVisible(true);
-      if (ghost.texture.key !== snap.texture && this.scene.textures.exists(snap.texture)) {
-        ghost.setTexture(snap.texture);
+      if (hasTex(this.scene, snap.texture)) {
+        setTex(ghost, snap.texture);
       }
       ghost.setFlipX(snap.flipX);
       ghost.setOrigin(snap.originX, snap.originY);

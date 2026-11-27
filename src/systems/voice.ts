@@ -78,43 +78,92 @@ const buildArenaReverbIR = (ac: AudioContext, seconds = 0.24): AudioBuffer => {
   return ir;
 };
 
-/** Strip MP3 encoder leading/trailing silence so combat voice lines fire with zero dead-air delay. */
+/** Strip outer silence AND compact long pauses between multi-prosody segments to a tight 60ms breath beat. */
 const trimAudioBuffer = (ac: AudioContext, buf: AudioBuffer): AudioBuffer => {
   const sr = buf.sampleRate;
   const ch0 = buf.getChannelData(0);
   const len = ch0.length;
-  let first = -1;
-  let last = -1;
-  for (let i = 0; i < len; i += 1) {
-    if (Math.abs(ch0[i]) > 0.012) {
-      if (first < 0) first = i;
-      last = i;
+
+  // Locate active speech islands (sample > 0.012); keep gaps > 105ms compacted down to 60ms
+  const win = Math.max(1, Math.floor(0.01 * sr));
+  const regions: Array<[number, number]> = [];
+  let inSpeech = false;
+  let segStart = 0;
+  let lastLoud = 0;
+  const maxBridge = Math.floor(0.105 * sr);
+
+  for (let i = 0; i < len; i += win) {
+    let peak = 0;
+    const endI = Math.min(len, i + win);
+    for (let j = i; j < endI; j += 1) {
+      const a = Math.abs(ch0[j]);
+      if (a > peak) peak = a;
+    }
+    if (peak > 0.012) {
+      if (!inSpeech) {
+        inSpeech = true;
+        segStart = Math.max(0, i - Math.floor(0.012 * sr));
+      }
+      lastLoud = endI;
+    } else if (inSpeech && i - lastLoud > maxBridge) {
+      regions.push([segStart, Math.min(len, lastLoud + Math.floor(0.025 * sr))]);
+      inSpeech = false;
     }
   }
-  if (first < 0 || last <= first) return buf;
+  if (inSpeech) {
+    regions.push([segStart, Math.min(len, lastLoud + Math.floor(0.025 * sr))]);
+  }
+  if (!regions.length) return buf;
 
-  const start = Math.max(0, first - Math.floor(0.012 * sr));
-  const end = Math.min(len, last + Math.floor(0.025 * sr));
-  const outLen = Math.max(1, end - start);
-  if (outLen >= len - Math.floor(0.02 * sr)) return buf;
+  const beatPad = Math.floor(0.06 * sr);
+  const totalLen = regions.reduce((acc, [s, e], idx) => acc + (e - s) + (idx > 0 ? beatPad : 0), 0);
+  const out = ac.createBuffer(buf.numberOfChannels, Math.max(1, totalLen), sr);
+  const fadeSamples = Math.min(Math.floor(0.008 * sr), 128);
 
-  const out = ac.createBuffer(buf.numberOfChannels, outLen, sr);
-  const fadeSamples = Math.min(Math.floor(0.008 * sr), Math.floor(outLen / 4));
+  // Measure overall peak for crisp vocal normalization
+  let globalPeak = 0.01;
+  for (const [s, e] of regions) {
+    for (let j = s; j < e; j += 4) {
+      const a = Math.abs(ch0[j]);
+      if (a > globalPeak) globalPeak = a;
+    }
+  }
+  const norm = Math.min(1.45, 0.94 / globalPeak);
+
   for (let ch = 0; ch < buf.numberOfChannels; ch += 1) {
     const src = buf.getChannelData(ch);
     const dst = out.getChannelData(ch);
-    dst.set(src.subarray(start, end));
-    for (let i = 0; i < fadeSamples; i += 1) {
-      const k = i / fadeSamples;
-      dst[i] *= k;
-      dst[outLen - 1 - i] *= k;
+    let cursor = 0;
+    for (let r = 0; r < regions.length; r += 1) {
+      if (r > 0) cursor += beatPad;
+      const [s, e] = regions[r];
+      const segLen = e - s;
+      for (let k = 0; k < segLen; k += 1) {
+        let v = src[s + k] * norm;
+        if (k < fadeSamples) v *= k / fadeSamples;
+        else if (k >= segLen - fadeSamples) v *= (segLen - 1 - k) / fadeSamples;
+        dst[cursor + k] = Math.max(-1, Math.min(1, v));
+      }
+      cursor += segLen;
     }
   }
   return out;
 };
 
+const buildExciterCurve = (): Float32Array<ArrayBuffer> => {
+  const n = 256;
+  const buf = new ArrayBuffer(n * 4);
+  const curve = new Float32Array(buf);
+  for (let i = 0; i < n; i += 1) {
+    const x = (i * 2) / n - 1;
+    curve[i] = Math.tanh(x * 1.35) / Math.tanh(1.35);
+  }
+  return curve;
+};
+
 class VoiceSystem {
   private ctx: AudioContext | null = null;
+  private exciter: WaveShaperNode | null = null;
   private presenceEQ: BiquadFilterNode | null = null;
   private reverbSend: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
@@ -154,12 +203,16 @@ class VoiceSystem {
       if (!Ctor) return null;
       this.ctx = new Ctor();
 
-      // Presence EQ (+3.5 dB at 2.8 kHz) so voice cuts cleanly through dense combat BGM/SFX
+      // Harmonic tube exciter -> Presence EQ (+4 dB at 3.0 kHz) so emotional shouts punch through BGM
+      this.exciter = this.ctx.createWaveShaper();
+      this.exciter.curve = buildExciterCurve();
+      this.exciter.oversample = "2x";
+
       this.presenceEQ = this.ctx.createBiquadFilter();
       this.presenceEQ.type = "peaking";
-      this.presenceEQ.frequency.setValueAtTime(2800, this.ctx.currentTime);
+      this.presenceEQ.frequency.setValueAtTime(3000, this.ctx.currentTime);
       this.presenceEQ.Q.setValueAtTime(1.0, this.ctx.currentTime);
-      this.presenceEQ.gain.setValueAtTime(3.5, this.ctx.currentTime);
+      this.presenceEQ.gain.setValueAtTime(4.0, this.ctx.currentTime);
 
       this.compressor = this.ctx.createDynamicsCompressor();
       this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
@@ -175,9 +228,9 @@ class VoiceSystem {
       this.reverbSend.connect(rev).connect(this.compressor);
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.92 * this.volume;
+      this.masterGain.gain.value = 0.94 * this.volume;
 
-      this.presenceEQ.connect(this.compressor).connect(this.masterGain).connect(this.ctx.destination);
+      this.presenceEQ.connect(this.exciter).connect(this.compressor).connect(this.masterGain).connect(this.ctx.destination);
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
     return this.ctx;
@@ -373,6 +426,10 @@ class VoiceSystem {
 
     const src = ac.createBufferSource();
     src.buffer = buf;
+    if ((category === "ultimate" || category === "skill" || category === "kiai") && !key.includes("obsidian_warden")) {
+      src.playbackRate.setValueAtTime(1.05, ac.currentTime);
+      src.playbackRate.linearRampToValueAtTime(1.0, ac.currentTime + 0.09);
+    }
     src.connect(g);
     src.start(ac.currentTime);
 

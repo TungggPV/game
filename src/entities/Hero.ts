@@ -3,7 +3,7 @@ import { DEPTH, GROUND_Y, type SkillSlot } from "../config/constants";
 import { baseMods, type HeroMods } from "../config/content";
 import type { HeroDef, SkillDef } from "../config/heroes";
 import { getSelectedSkin, getSkinDef } from "../config/heroes";
-import { anchorX, artFacesLeft, heroKey, textureHeight, type HeroPose } from "../systems/assets";
+import { addImg, anchorX, artFacesLeft, hasTex, heroKey, setTex, textureHeight, type HeroPose } from "../systems/assets";
 import { ACTIONS, type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
 import { PALETTE, type Palette } from "../systems/Fx";
@@ -73,14 +73,14 @@ export class Hero extends Actor {
     this.scaleFactor = HERO_HEIGHT / textureHeight(heroKey(def.id, "idle"));
     this.jumpsLeft = def.jumps;
     this.pal = PALETTE[def.element];
-    this.hasWalk = scene.textures.exists(heroKey(def.id, "walk_1"));
+    this.hasWalk = hasTex(scene, heroKey(def.id, "walk_1"));
     this.facing = index === 0 ? 1 : -1;
     this.applyMods();
     const upEnergy = (this.mods.energyGain - 1) * 100;
     this.energy = 30 + Math.max(0, Math.round(upEnergy));
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.hero - 1);
     this.smearArc = new ProceduralSmearArc(scene);
-    this.blendSprite = scene.add.image(x, this.y, heroKey(def.id, "idle")).setDepth(DEPTH.hero + index).setVisible(false);
+    this.blendSprite = addImg(scene, x, this.y, heroKey(def.id, "idle")).setDepth(DEPTH.hero + index).setVisible(false);
     this.comboAura = scene.add.image(0, 0, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero - 1).setVisible(false);
     this.energyScarf = scene.add.graphics().setDepth(DEPTH.hero + index - 1);
     this.energyScarf.setBlendMode(Phaser.BlendModes.ADD);
@@ -226,11 +226,6 @@ export class Hero extends Actor {
         return;
       case "dash":
         this.vy = 0;
-        this.ghostTimer -= this.scene.dt;
-        if (this.ghostTimer <= 0) {
-          this.scene.fx.afterimage(this.sprite, this.pal.main);
-          this.ghostTimer = 0.03;
-        }
         if (done) {
           this.vx *= 0.3;
           this.setState("free", 0);
@@ -551,11 +546,10 @@ export class Hero extends Actor {
     if (running) a.stride += (speed * dt) / 10.5;
     else a.stride = 0;
 
-    const { pose, nextPose, frac } = this.resolveFrame();
+    const { pose } = this.resolveFrame();
     const key = heroKey(this.def.id, pose);
-    const nextKey = heroKey(this.def.id, nextPose);
     if (key !== a.lastKey) {
-      this.sprite.setTexture(key);
+      if (hasTex(this.scene, key)) setTex(this.sprite, key);
       const prevGroup = a.lastKey.replace(/_\d+$/, "");
       const curGroup = key.replace(/_\d+$/, "");
       if (prevGroup !== curGroup && !pose.startsWith("walk") && !pose.startsWith("idle")) {
@@ -617,27 +611,9 @@ export class Hero extends Actor {
         ? 0.55
         : 1;
 
-    // 60 FPS Monotonic Energy-Preserving Cross-Fade Interpolation across all action/locomotion cycles
-    const sm = frac * frac * (3 - 2 * frac);
-    if (nextPose !== pose && sm > 0.01 && !this.dead && this.scene.textures.exists(nextKey)) {
-      this.sprite.setAlpha(baseAlpha * Math.sqrt(1 - sm));
-      const nextAx = anchorX(nextKey);
-      this.blendSprite
-        .setTexture(nextKey)
-        .setFlipX(flip)
-        .setOrigin(flip ? 1 - nextAx : nextAx, 1)
-        .setPosition(this.x, this.y + yOff)
-        .setScale(sx, sy)
-        .setRotation(a.lean)
-        .setAlpha(baseAlpha * Math.sqrt(sm))
-        .setVisible(true);
-      if (this.flashTime > 0) this.blendSprite.setTintFill(0xffffff);
-      else if (this.sprite.isTinted) this.blendSprite.setTint(this.sprite.tintTopLeft);
-      else this.blendSprite.clearTint();
-    } else {
-      this.sprite.setAlpha(baseAlpha);
-      this.blendSprite.setVisible(false);
-    }
+    // Keep articulated hero body 100% solid & crisp (zero double-limb ghost overlap)
+    this.sprite.setAlpha(baseAlpha);
+    if (this.blendSprite.visible) this.blendSprite.setVisible(false);
 
     // 60FPS Procedural Energy Cape + Front/Back Armor Sub-Rig (Sprint Streaks, Thrusters, Visor Glint, Orbiting Motes)
     this.drawProceduralRig(t, yOff, running, grounded);

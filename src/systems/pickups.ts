@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { DEPTH, GROUND_Y } from "../config/constants";
 import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
+import { addImg } from "./assets";
 import { sfx } from "./sfx";
 
 export type Pickup = {
@@ -104,7 +105,7 @@ export class PickupSystem {
       const color = kind === "health" ? 0x7dff9a : kind === "energy" ? 0x7de8ff : 0xffe45c;
       // Increased size: Coin +28%, Health/Energy +25%
       const baseScale = kind === "coin" ? 0.58 : 0.75;
-      const img = this.scene.add.image(x, enemy.cy, key).setScale(baseScale).setDepth(DEPTH.projectile);
+      const img = addImg(this.scene, x, enemy.cy, key).setScale(baseScale).setDepth(DEPTH.projectile);
       const glow = this.scene.add.image(x, enemy.cy, "core")
         .setScale(kind === "coin" ? 0.5 : 0.65)
         .setTint(color)

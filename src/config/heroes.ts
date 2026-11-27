@@ -18,13 +18,19 @@ export const ARMOR_SKINS: ArmorSkinDef[] = [
 ];
 
 const SKIN_STORAGE_KEY = "element-armor.skin.v1";
+let cachedSkin: ArmorSkinId | null = null;
 
 export const getSelectedSkin = (): ArmorSkinId => {
+  if (cachedSkin) return cachedSkin;
   try {
     const raw = localStorage.getItem(SKIN_STORAGE_KEY) as ArmorSkinId | null;
-    if (raw && ARMOR_SKINS.some((s) => s.id === raw)) return raw;
+    if (raw && ARMOR_SKINS.some((s) => s.id === raw)) {
+      cachedSkin = raw;
+      return cachedSkin;
+    }
   } catch {}
-  return "default";
+  cachedSkin = "default";
+  return cachedSkin;
 };
 
 export const getSkinDef = (id: ArmorSkinId = getSelectedSkin()): ArmorSkinDef =>
@@ -34,6 +40,7 @@ export const cycleSelectedSkin = (): ArmorSkinDef => {
   const cur = getSelectedSkin();
   const idx = ARMOR_SKINS.findIndex((s) => s.id === cur);
   const next = ARMOR_SKINS[(idx + 1) % ARMOR_SKINS.length];
+  cachedSkin = next.id;
   try {
     localStorage.setItem(SKIN_STORAGE_KEY, next.id);
   } catch {}

@@ -3,6 +3,7 @@ import { DEPTH, GROUND_Y } from "../config/constants";
 import type { Hit } from "../entities/Actor";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
+import { addImg, hasTex, setTex } from "./assets";
 import { fxSeq, PALETTE } from "./Fx";
 
 export type FieldStyle = "cage" | "spiral" | "blizzard";
@@ -95,9 +96,8 @@ export class FieldSystem {
     const animFps = spec.style === "spiral" ? 22 : 20;
     const isBliz = spec.style === "blizzard";
     const mk = (depth: number) =>
-      this.scene.textures.exists(animKeys[0])
-        ? this.scene.add
-            .image(spec.x, isBliz ? GROUND_Y - 12 : GROUND_Y + 6, animKeys[0])
+      hasTex(this.scene, animKeys[0])
+        ? addImg(this.scene, spec.x, isBliz ? GROUND_Y - 12 : GROUND_Y + 6, animKeys[0])
             .setOrigin(0.5, isBliz ? 0.5 : 1)
             .setBlendMode(Phaser.BlendModes.ADD)
             .setDepth(depth)
@@ -150,7 +150,7 @@ export class FieldSystem {
       const frac = phase - Math.floor(phase);
       const kCur = f.animKeys[curIdx];
       const kNext = f.animKeys[nextIdx];
-      if (f.sprite.texture.key !== kCur && this.scene.textures.exists(kCur)) f.sprite.setTexture(kCur);
+      if (hasTex(this.scene, kCur)) setTex(f.sprite, kCur);
       if (f.style === "blizzard") {
         f.sprite.rotation += 0.03;
         f.blendSprite?.setRotation(f.sprite.rotation);
@@ -164,7 +164,7 @@ export class FieldSystem {
         .setScale(baseSc * pulse, (f.style === "blizzard" ? baseSc * 0.42 : baseSc) * pulse)
         .setAlpha(0.92 * fade * (1 - frac));
       if (f.blendSprite) {
-        if (f.blendSprite.texture.key !== kNext && this.scene.textures.exists(kNext)) f.blendSprite.setTexture(kNext);
+        if (hasTex(this.scene, kNext)) setTex(f.blendSprite, kNext);
         f.blendSprite
           .setScale(f.sprite.scaleX, f.sprite.scaleY)
           .setAlpha(0.92 * fade * frac);

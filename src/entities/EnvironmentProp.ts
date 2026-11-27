@@ -1,11 +1,13 @@
 import Phaser from "phaser";
 import { DEPTH, GROUND_Y } from "../config/constants";
 import type { GameScene } from "../scenes/GameScene";
-import type { Hero } from "./Hero";
-import type { Enemy } from "./Enemy";
+import { addImg } from "../systems/assets";
+import { PALETTE } from "../systems/Fx";
 import { sfx } from "../systems/sfx";
+import type { Enemy } from "./Enemy";
+import type { Hero } from "./Hero";
 
-export type PropType = "crate_energy" | "crate_health" | "crate_gold" | "crate" | "barrel" | "chest";
+export type PropType = "crate_energy" | "crate_health" | "crate_gold" | "crate" | "barrel" | "chest" | "pylon";
 
 type PropDef = {
   texture: string;
@@ -79,6 +81,16 @@ const PROP_CONFIGS: Record<PropType, PropDef> = {
     coreColor: 0xa855f7,
     shardsColor: { main: 0xa855f7, light: 0xf3e8ff, dark: 0x581c87 },
   },
+  pylon: {
+    texture: "prop_pylon",
+    w: 64,
+    h: 108,
+    hp: 2,
+    shadowW: 84,
+    shadowH: 22,
+    coreColor: 0x18e6ff,
+    shardsColor: { main: 0x18e6ff, light: 0xffffff, dark: 0x1a55ff },
+  },
 };
 
 export class EnvironmentProp {
@@ -102,35 +114,31 @@ export class EnvironmentProp {
     this.maxHp = this.cfg.hp;
     this.hp = this.maxHp;
 
-    // Contact shadow firmly on the ground surface
     this.shadow = scene.add
       .image(x, GROUND_Y, "contact_shadow")
       .setDisplaySize(this.cfg.shadowW, this.cfg.shadowH)
       .setAlpha(0.8)
       .setDepth(DEPTH.shadow);
 
-    // Prop sprite rests flush on ground (origin 0.5, 1)
-    this.sprite = scene.add
-      .image(x, GROUND_Y, this.cfg.texture)
+    this.sprite = addImg(scene, x, GROUND_Y, this.cfg.texture)
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.shadow + 2);
 
-    // Optional neon glowing reactor core in center of crate
     if (this.cfg.coreColor) {
       this.coreGlow = scene.add
         .image(x, this.cy, "core")
-        .setScale(0.55)
+        .setScale(type === "pylon" ? 0.85 : 0.55)
         .setTint(this.cfg.coreColor)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.75)
+        .setAlpha(type === "pylon" ? 0.9 : 0.75)
         .setDepth(DEPTH.shadow + 3);
 
       scene.tweens.add({
         targets: this.coreGlow,
-        scaleX: 0.68,
-        scaleY: 0.68,
+        scaleX: type === "pylon" ? 1.15 : 0.68,
+        scaleY: type === "pylon" ? 1.15 : 0.68,
         alpha: 0.45,
-        duration: 900 + Math.random() * 400,
+        duration: 850 + Math.random() * 350,
         yoyo: true,
         repeat: -1,
         ease: "Sine.easeInOut",
@@ -147,22 +155,16 @@ export class EnvironmentProp {
   }
 
   bounds(): Phaser.Geom.Rectangle {
-    return new Phaser.Geom.Rectangle(
-      this.x - this.cfg.w / 2,
-      GROUND_Y - this.cfg.h,
-      this.cfg.w,
-      this.cfg.h,
-    );
+    return new Phaser.Geom.Rectangle(this.x - this.cfg.w / 2, GROUND_Y - this.cfg.h, this.cfg.w, this.cfg.h);
   }
 
-  takeHit(_hero: Hero): boolean {
+  takeHit(hero: Hero): boolean {
     if (this.dead) return false;
     const now = this.scene.time.now;
     if (now - this.lastHitAt < 220) return false;
     this.lastHitAt = now;
     this.hp -= 1;
 
-    // Flash hit reaction
     this.sprite.setTintFill(0xffffff);
     this.scene.time.delayedCall(80, () => {
       if (!this.dead) this.sprite.clearTint();
@@ -171,11 +173,10 @@ export class EnvironmentProp {
     sfx.hit();
     this.scene.fx.sparks(this.x, this.cy, this.cfg.coreColor ?? 0x18e6ff, 0.9, 8, 450);
 
-    // Mini sci-fi HP bar appears when damaged
     if (this.hp > 0) {
       this.updateHpBar();
     } else {
-      this.breakProp();
+      this.breakProp(hero);
       return true;
     }
     return false;
@@ -203,21 +204,41 @@ export class EnvironmentProp {
     this.hpBarFill.width = (barW - 2) * pct;
   }
 
-  breakProp() {
+  breakProp(hero?: Hero) {
     if (this.dead) return;
     this.dead = true;
 
-    // Visual shards and debris explosion
     this.scene.fx.shards(this.x, this.cy, this.cfg.shardsColor, 18, 650);
     this.scene.fx.smoke(this.x, this.cy, 8, 70);
     this.scene.fx.ring(this.x, this.cy, this.cfg.coreColor ?? 0x18e6ff, 80, 240, 0.25);
 
-    // Drop corresponding loot reward
-    this.scene.dropLoot({
-      isBoss: this.type === "chest",
-      x: this.x,
-      cy: this.cy,
-    } as unknown as Enemy);
+    if (this.type === "pylon") {
+      // Tactical Arcane Overcharge Pylon: shock up to 4 nearby enemies + grant 5s Overdrive + 20 Energy
+      this.scene.fx.impactBurst(this.x, this.cy, PALETTE.volt, 1.3);
+      this.scene.fx.pillar(this.x, 0x18e6ff, 1.4, 1.2, 420);
+      sfx.elementImpact("volt", true);
+      const targets = this.scene
+        .aliveEnemies()
+        .filter((e) => !e.dead && Math.abs(e.x - this.x) < 420)
+        .slice(0, 4);
+      for (const t of targets) {
+        this.scene.fx.lightning(this.x, this.cy, t.cx, t.cy, 0x18e6ff, 1.4, 2, 240);
+        this.scene.dealDamage(hero, t, { damage: 75, dir: Math.sign(t.x - this.x) || 1, knock: 260, stun: 1.0, heavy: true, color: 0x18e6ff, source: hero });
+      }
+      if (hero && !hero.dead) {
+        hero.overdriveTimer = Math.max(hero.overdriveTimer, 5.0);
+        hero.gainEnergy(20);
+        this.scene.combatSys.addStyle(95);
+        this.scene.fx.label(hero.x, hero.y - 185, "QUÁ TẢI LÕI ĐIỆN!", "#18e6ff");
+        this.scene.events.emit("toast", "Phá Trụ Năng Lượng: Quá Tải 5s + Sét Lan!");
+      }
+    } else {
+      this.scene.dropLoot({
+        isBoss: this.type === "chest",
+        x: this.x,
+        cy: this.cy,
+      } as unknown as Enemy);
+    }
 
     this.destroy();
   }
