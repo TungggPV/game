@@ -956,10 +956,13 @@ export class GameScene extends Phaser.Scene {
       ng.img.setAlpha(Math.max(0.1, ng.baseAlpha + flicker + jitter));
     }
 
+    const curRank = this.combatSys.getStyleRank().rank;
     if (this.boss && !this.boss.dead) {
       music.setMode("boss");
       music.setIntensity(3);
-    } else if (this.combo >= 20 || this.heroes.some((h) => h.overdriveTimer > 0)) {
+    } else if (curRank === "S" || curRank === "SS" || curRank === "SSS") {
+      music.setIntensity(3);
+    } else if (curRank === "B" || curRank === "A" || this.combo >= 15 || this.heroes.some((h) => !h.dead && h.overdriveTimer > 0)) {
       music.setIntensity(2);
     } else if (this.enemies.some((e) => !e.dead)) {
       music.setIntensity(1);
@@ -1146,6 +1149,7 @@ export class GameScene extends Phaser.Scene {
   ultimateIntro(hero: Hero, skill: SkillDef) {
     const pal = PALETTE[hero.def.element];
     sfx.ultimateCharge(hero.def.element);
+    music.triggerUltimateDrop(950);
     voice.playUltimate(hero.def.id);
     this.hitstop = Math.max(this.hitstop, 0.32);
     this.fx.tintScreen(pal.dark, 0.55, 1050);

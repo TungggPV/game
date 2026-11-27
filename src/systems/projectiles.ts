@@ -61,11 +61,13 @@ export class ProjectileSystem {
       p.parts.forEach((o, i) => {
         o.setPosition(p.x, p.y);
         if (i === 0 && p.animKeys?.length) {
-          if (p.style === "void") o.setRotation(Math.sin(p.age * 8) * 0.14);
+          if (p.style === "void") o.setRotation(p.age * 7.5);
           else if (p.style === "fire") o.setRotation(angle - Math.PI * 0.25);
           else if (p.style === "volt" || p.style === "earth" || p.style === "cryo") o.setRotation(angle + Math.PI * 0.5);
           else o.setRotation(angle);
-          o.setAlpha(0.88 + Math.sin(p.age * 42) * 0.12);
+          o.setAlpha(0.92 + Math.sin(p.age * 42) * 0.08);
+        } else if (o.texture.key === "blade_wave") {
+          o.setRotation(angle).setAlpha(0.75 + Math.sin(p.age * 36) * 0.2);
         } else if (p.style === "enemy") {
           o.setRotation(angle);
           if (i === 0) o.setAlpha(0.75 + Math.sin(p.age * 50) * 0.25);
@@ -140,99 +142,111 @@ export class ProjectileSystem {
     const pal = spec.owner instanceof Hero ? PALETTE[spec.owner.def.element] : PALETTE.enemy;
     const add = (tex: string, tint: number, sx: number, sy: number, depth = DEPTH.projectile) =>
       addImg(this.scene, spec.x, spec.y, tex).setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setScale(sx, sy).setDepth(depth);
-    const s = spec.size / 20;
+    const s = (spec.size / 20) * 1.32;
     const parts: Phaser.GameObjects.Image[] = [];
     let animKeys: string[] | undefined;
-    let animFps = 20;
+    let animFps = 24;
     let trail: Phaser.GameObjects.Particles.ParticleEmitter | undefined;
-    let crackle: Phaser.GameObjects.Graphics | undefined;
+    const crackle =
+      spec.style !== "enemy"
+        ? this.scene.add.graphics().setDepth(DEPTH.projectile + 2).setBlendMode(Phaser.BlendModes.ADD)
+        : undefined;
     const p = { x: spec.x, y: spec.y };
 
     const pickTex = (keys: string[]) => {
       animKeys = keys;
       return hasTex(this.scene, keys[0]) ? keys[0] : "streak";
     };
+    const addWave = (tint: number, sx: number, sy: number) =>
+      this.scene.textures.exists("blade_wave") ? [add("blade_wave", tint, sx, sy, DEPTH.projectile + 1)] : [];
 
     switch (spec.style) {
       case "plasma":
         parts.push(
-          add(pickTex(fxSeq("fx_blast_anim", 8)), pal.main, 0.44 * s, 0.36 * s, DEPTH.projectile + 1),
-          add("glow", pal.main, 1.3 * s, 0.9 * s),
+          add(pickTex(fxSeq("fx_blast_anim", 8)), pal.main, 0.52 * s, 0.42 * s, DEPTH.projectile + 1),
+          ...addWave(0xffffff, 0.34 * s, 0.32 * s),
+          add("glow", pal.main, 1.35 * s, 0.95 * s),
         );
         animFps = 28;
         trail = this.scene.fx.trail(p, "streak", {
-          speed: 0, lifespan: 260, frequency: 12, scale: { start: 0.9 * s, end: 0 }, alpha: { start: 0.8, end: 0 },
-          color: [pal.light, pal.main, pal.dark], blendMode: Phaser.BlendModes.ADD, rotate: Math.atan2(spec.vy, spec.vx) * (180 / Math.PI),
+          speed: 0, lifespan: 260, frequency: 12, scale: { start: 0.95 * s, end: 0 }, alpha: { start: 0.85, end: 0 },
+          color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD, rotate: Math.atan2(spec.vy, spec.vx) * (180 / Math.PI),
         });
         break;
       case "fire":
         parts.push(
-          add(pickTex(fxSeq("fx_meteor", 8)), 0xffffff, 0.48 * s, 0.48 * s, DEPTH.projectile + 1),
-          add("glow", pal.main, 1.7 * s, 1.7 * s),
+          add(pickTex(fxSeq("fx_meteor", 8)), 0xffffff, 0.56 * s, 0.56 * s, DEPTH.projectile + 1),
+          ...addWave(pal.main, 0.36 * s, 0.38 * s),
+          add("glow", pal.main, 1.65 * s, 1.55 * s),
         );
         animFps = 28;
         trail = this.scene.fx.trail(p, "flame", {
-          speedX: { min: -spec.vx * 0.15, max: -spec.vx * 0.05 }, speedY: { min: -90, max: -20 },
-          lifespan: { min: 220, max: 420 }, frequency: 14, quantity: 2,
-          scale: { start: 0.75 * s, end: 0.1 }, alpha: { start: 0.9, end: 0 }, rotate: { min: -20, max: 20 },
+          speedX: { min: -spec.vx * 0.15, max: -spec.vx * 0.05 }, speedY: { min: -95, max: -20 },
+          lifespan: { min: 240, max: 440 }, frequency: 13, quantity: 2,
+          scale: { start: 0.82 * s, end: 0.1 }, alpha: { start: 0.92, end: 0 }, rotate: { min: -24, max: 24 },
           color: [0xffffff, pal.light, pal.main, pal.dark], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "volt":
         parts.push(
-          add(pickTex(fxSeq("fx_volt_bolt", 8)), pal.light, 0.36 * s, 0.46 * s, DEPTH.projectile + 1),
-          add("glow", pal.main, 1.15 * s, 0.8 * s),
+          add(pickTex(fxSeq("fx_volt_bolt", 8)), pal.light, 0.44 * s, 0.54 * s, DEPTH.projectile + 1),
+          ...addWave(pal.light, 0.32 * s, 0.24 * s),
+          add("glow", pal.main, 1.25 * s, 0.85 * s),
         );
-        animFps = 30;
-        crackle = this.scene.add.graphics().setDepth(DEPTH.projectile).setBlendMode(Phaser.BlendModes.ADD);
-        trail = this.scene.fx.trail(p, "dot", {
-          speed: { min: 40, max: 160 }, lifespan: { min: 120, max: 260 }, frequency: 10,
-          scale: { start: 0.5, end: 0 }, color: [0xffffff, pal.main], blendMode: Phaser.BlendModes.ADD,
+        animFps = 32;
+        trail = this.scene.fx.trail(p, "streak", {
+          speed: { min: 50, max: 190 }, lifespan: { min: 130, max: 260 }, frequency: 10,
+          scale: { start: 0.52, end: 0 }, color: [0xffffff, pal.main], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "wind":
         parts.push(
-          add(pickTex(fxSeq("fx_slash_anim", 8)), pal.main, 0.48 * s, 0.62 * s, DEPTH.projectile + 1),
-          add("glow", pal.main, 1.2 * s, 1.6 * s),
+          add(pickTex(fxSeq("fx_slash_anim", 8)), pal.main, 0.54 * s, 0.68 * s, DEPTH.projectile + 1),
+          ...addWave(pal.light, 0.38 * s, 0.48 * s),
+          add("glow", pal.main, 1.25 * s, 1.55 * s),
         );
-        animFps = 26;
+        animFps = 28;
         trail = this.scene.fx.trail(p, "leaf", {
-          speedX: { min: -spec.vx * 0.2, max: -spec.vx * 0.05 }, speedY: { min: -120, max: 120 },
-          lifespan: { min: 300, max: 600 }, frequency: 25, scale: { start: 0.8, end: 0.2 },
-          rotate: { start: 0, end: 720 }, color: [pal.light, pal.main, pal.dark], alpha: { start: 1, end: 0 },
+          speedX: { min: -spec.vx * 0.2, max: -spec.vx * 0.05 }, speedY: { min: -130, max: 130 },
+          lifespan: { min: 300, max: 600 }, frequency: 20, scale: { start: 0.85, end: 0.2 },
+          rotate: { start: 0, end: 720 }, color: [0xffffff, pal.light, pal.main], alpha: { start: 1, end: 0 },
+          blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "earth":
         parts.push(
-          add(pickTex(fxSeq("fx_earth_spire", 8)), 0xffffff, 0.45 * s, 0.45 * s, DEPTH.projectile + 1).setBlendMode(Phaser.BlendModes.NORMAL),
-          add("glow", pal.main, 1.2 * s, 1.2 * s),
+          add(pickTex(fxSeq("fx_earth_spire", 8)), 0xffffff, 0.52 * s, 0.52 * s, DEPTH.projectile + 1).setBlendMode(Phaser.BlendModes.NORMAL),
+          ...addWave(pal.main, 0.34 * s, 0.32 * s),
+          add("glow", pal.main, 1.3 * s, 1.2 * s),
         );
         animFps = 26;
         trail = this.scene.fx.trail(p, "shard", {
-          speed: { min: 30, max: 120 }, lifespan: { min: 180, max: 320 }, frequency: 12,
-          scale: { start: 0.6 * s, end: 0 }, color: [pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
+          speed: { min: 40, max: 140 }, lifespan: { min: 180, max: 340 }, frequency: 12,
+          scale: { start: 0.68 * s, end: 0 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "cryo":
         parts.push(
-          add(pickTex(fxSeq("fx_ice_monolith", 8)), 0xffffff, 0.45 * s, 0.5 * s, DEPTH.projectile + 1).setBlendMode(Phaser.BlendModes.NORMAL),
-          add("glow", pal.main, 1.5 * s, 1.1 * s),
+          add(pickTex(fxSeq("fx_ice_monolith", 8)), 0xffffff, 0.52 * s, 0.56 * s, DEPTH.projectile + 1).setBlendMode(Phaser.BlendModes.NORMAL),
+          ...addWave(0xe0faff, 0.36 * s, 0.3 * s),
+          add("glow", pal.main, 1.45 * s, 1.1 * s),
         );
         animFps = 26;
         trail = this.scene.fx.trail(p, "shard", {
-          speed: { min: 30, max: 140 }, lifespan: { min: 200, max: 380 }, frequency: 12,
-          scale: { start: 0.7 * s, end: 0.05 }, rotate: { min: 0, max: 360 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
+          speed: { min: 35, max: 150 }, lifespan: { min: 200, max: 380 }, frequency: 11,
+          scale: { start: 0.75 * s, end: 0.05 }, rotate: { min: 0, max: 360 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "void":
         parts.push(
-          add(pickTex(fxSeq("fx_void_orb", 8)), 0xffffff, 0.52 * s, 0.52 * s, DEPTH.projectile + 1),
-          add("glow", pal.main, 1.7 * s, 1.7 * s),
+          add(pickTex(fxSeq("fx_void_orb", 8)), 0xffffff, 0.58 * s, 0.58 * s, DEPTH.projectile + 1),
+          ...addWave(pal.main, 0.35 * s, 0.35 * s),
+          add("glow", pal.main, 1.65 * s, 1.65 * s),
         );
         animFps = 28;
         trail = this.scene.fx.trail(p, "dot", {
-          speed: { min: 20, max: 120 }, lifespan: { min: 200, max: 360 }, frequency: 12,
-          scale: { start: 0.75 * s, end: 0 }, color: [pal.light, pal.main, 0x3b0764], blendMode: Phaser.BlendModes.ADD,
+          speed: { min: 25, max: 135 }, lifespan: { min: 200, max: 380 }, frequency: 11,
+          scale: { start: 0.8 * s, end: 0 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "enemy":

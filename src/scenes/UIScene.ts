@@ -18,14 +18,32 @@ const SLOT_KEYS: Record<0 | 1, string[]> = { 0: ["J", "K", "L", "U"], 1: ["1", "
 
 type Panel = {
   hero: Hero;
+  root: Phaser.GameObjects.Container;
   hp: Phaser.GameObjects.Rectangle;
   hpTrail: Phaser.GameObjects.Rectangle;
   hpText: Phaser.GameObjects.Text;
   energy: Phaser.GameObjects.Rectangle;
+  energySheen?: Phaser.GameObjects.Image;
   energyText: Phaser.GameObjects.Text;
   coinText?: Phaser.GameObjects.Text;
-  slots: { icon: Phaser.GameObjects.Image; shade: Phaser.GameObjects.Graphics; cd: Phaser.GameObjects.Text; frame: Phaser.GameObjects.Arc; slot: SkillSlot; hadCd?: boolean; lastCdPct?: number; lastReady?: boolean }[];
+  slots: {
+    icon: Phaser.GameObjects.Image;
+    baseScaleX: number;
+    baseScaleY: number;
+    shade: Phaser.GameObjects.Graphics;
+    cd: Phaser.GameObjects.Text;
+    frame: Phaser.GameObjects.Arc;
+    ultHalo?: Phaser.GameObjects.Image;
+    slot: SkillSlot;
+    hadCd?: boolean;
+    lastCdPct?: number;
+    lastReady?: boolean;
+  }[];
   portrait: Phaser.GameObjects.Image;
+  portraitRing: Phaser.GameObjects.Arc;
+  portraitSigil?: Phaser.GameObjects.Image;
+  lastHp: number;
+  wasAttacking?: boolean;
   trail: number;
 };
 
@@ -35,9 +53,14 @@ export class UIScene extends Phaser.Scene {
   private targetScene = "game";
   private game_!: GameScene;
   private panels: Panel[] = [];
+  private visorHeader?: Phaser.GameObjects.Graphics;
   private scoreText!: Phaser.GameObjects.Text;
+  private scoreShown = 0;
   private stageText!: Phaser.GameObjects.Text;
   private comboText!: Phaser.GameObjects.Text;
+  private comboBarBg!: Phaser.GameObjects.Rectangle;
+  private comboBarFill!: Phaser.GameObjects.Rectangle;
+  private styleCrest?: Phaser.GameObjects.Image;
   private styleRankText!: Phaser.GameObjects.Text;
   private styleTitleText!: Phaser.GameObjects.Text;
   private styleBarBg!: Phaser.GameObjects.Rectangle;
@@ -51,6 +74,7 @@ export class UIScene extends Phaser.Scene {
     fill: Phaser.GameObjects.Rectangle;
     trail: Phaser.GameObjects.Rectangle;
     postureFill?: Phaser.GameObjects.Rectangle;
+    statusTag?: Phaser.GameObjects.Text;
     boss: Enemy;
     t: number;
   };
@@ -74,6 +98,8 @@ export class UIScene extends Phaser.Scene {
     this.game_ = this.scene.get(this.targetScene) as GameScene;
     this.panels = [];
     this.activeToasts = [];
+    this.scoreShown = this.game_.score || 0;
+    this.lastStyleRank = "D";
     this.overlay = undefined;
     this.bossBar = undefined;
     this.comboShown = 0;
@@ -90,13 +116,42 @@ export class UIScene extends Phaser.Scene {
       }
     });
 
-    this.scoreText = text(this, GAME_WIDTH / 2, 18, "", 30, "#ffffff", "900").setOrigin(0.5, 0);
-    this.stageText = text(this, GAME_WIDTH / 2, 54, "", 15, "#9fb8cc", "700").setOrigin(0.5, 0);
-    this.styleRankText = text(this, GAME_WIDTH - 40, 178, "D", 42, "#7f95a8", "900").setOrigin(1, 0.5).setAlpha(0);
+    // Top-center angled Mecha-Visor Tactical Header
+    if (this.game_.mode !== "training") {
+      const vh = this.add.graphics();
+      vh.fillStyle(0x030a16, 0.78);
+      vh.fillPoints(
+        [
+          { x: GAME_WIDTH / 2 - 178, y: 10 },
+          { x: GAME_WIDTH / 2 + 178, y: 10 },
+          { x: GAME_WIDTH / 2 + 154, y: 78 },
+          { x: GAME_WIDTH / 2 - 154, y: 78 },
+        ],
+        true,
+      );
+      vh.lineStyle(1.8, 0x18e6ff, 0.55);
+      vh.lineBetween(GAME_WIDTH / 2 - 178, 10, GAME_WIDTH / 2 + 178, 10);
+      vh.lineStyle(1.4, 0x18e6ff, 0.35);
+      vh.lineBetween(GAME_WIDTH / 2 - 154, 78, GAME_WIDTH / 2 + 154, 78);
+      this.visorHeader = vh;
+    }
+
+    this.scoreText = text(this, GAME_WIDTH / 2, 16, "", 30, "#ffffff", "900").setOrigin(0.5, 0);
+    this.stageText = text(this, GAME_WIDTH / 2, 53, "", 14, "#9fb8cc", "800").setOrigin(0.5, 0);
+    if (this.textures.exists("magic_sigil")) {
+      this.styleCrest = this.add
+        .image(GAME_WIDTH - 64, 178, "magic_sigil")
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.24)
+        .setAlpha(0);
+    }
+    this.styleRankText = text(this, GAME_WIDTH - 40, 176, "D", 46, "#7f95a8", "900").setOrigin(1, 0.5).setAlpha(0);
     this.styleTitleText = text(this, GAME_WIDTH - 40, 206, "KHỞI ĐỘNG", 12, "#9fb8cc", "900").setOrigin(1, 0.5).setAlpha(0);
-    this.styleBarBg = this.add.rectangle(GAME_WIDTH - 40, 218, 128, 5, 0x0b1622, 0.85).setOrigin(1, 0.5).setAlpha(0);
-    this.styleBarFill = this.add.rectangle(GAME_WIDTH - 40 - 128, 218, 0, 5, 0x7f95a8, 1).setOrigin(0, 0.5).setAlpha(0);
+    this.styleBarBg = this.add.rectangle(GAME_WIDTH - 40, 218, 132, 6, 0x091320, 0.9).setOrigin(1, 0.5).setStrokeStyle(1, 0x1e3a5f, 0.7).setAlpha(0);
+    this.styleBarFill = this.add.rectangle(GAME_WIDTH - 40 - 132, 218, 0, 4, 0x7f95a8, 1).setOrigin(0, 0.5).setAlpha(0);
     this.comboText = text(this, GAME_WIDTH - 40, 250, "", 44, "#ffe45c", "900").setOrigin(1, 0.5).setAlpha(0);
+    this.comboBarBg = this.add.rectangle(GAME_WIDTH - 40, 277, 132, 4, 0x091320, 0.85).setOrigin(1, 0.5).setAlpha(0);
+    this.comboBarFill = this.add.rectangle(GAME_WIDTH - 40 - 132, 277, 132, 4, 0xffe45c, 1).setOrigin(0, 0.5).setAlpha(0);
     const fpsX = this.game_.mode === "training" ? 868 : this.game_.heroes.length > 1 ? 474 : GAME_WIDTH - 132;
     const fpsY = this.game_.mode === "training" ? 26 : 36;
     const fpsOriginX = this.game_.mode === "training" ? 0.5 : this.game_.heroes.length > 1 ? 0 : 1;
@@ -149,38 +204,61 @@ export class UIScene extends Phaser.Scene {
     const root = this.add.container(0, 0);
 
     const plate = this.add.graphics();
-    plate.fillStyle(0x02070d, 0.72).fillRoundedRect(right ? x - 370 : x, 12, 370, 144, 14);
-    plate.lineStyle(2, color, 0.5).strokeRoundedRect(right ? x - 370 : x, 12, 370, 144, 14);
+    const px0 = right ? x - 374 : x;
+    const pw = 374;
+    const ph = 146;
+    const cut = 16;
+    const pts = [
+      { x: px0 + cut, y: 12 },
+      { x: px0 + pw, y: 12 },
+      { x: px0 + pw, y: 12 + ph - cut },
+      { x: px0 + pw - cut, y: 12 + ph },
+      { x: px0, y: 12 + ph },
+      { x: px0, y: 12 + cut },
+    ];
+    plate.fillStyle(0x030a15, 0.82).fillPoints(pts, true);
+    plate.fillStyle(color, 0.12).fillRect(px0 + cut, 13, pw - cut - 2, 20);
+    plate.lineStyle(2, color, 0.65).strokePoints(pts, true);
+    plate.lineStyle(2.5, 0xffffff, 0.75);
+    plate.lineBetween(px0 + cut, 12, px0 + cut + 68, 12);
     root.add(plate);
 
     const px = x + dir * 52;
+    const portraitSigil = this.textures.exists("magic_sigil")
+      ? this.add.image(px, 60, "magic_sigil").setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.22).setAlpha(0.45)
+      : undefined;
     const ring = this.add.circle(px, 60, 38, 0x0a1a2c).setStrokeStyle(3, color);
     const key = heroKey(hero.def.id, "idle");
     const portrait = addImg(this, px, 60, key);
     const src = portrait.frame;
     // Crop to the helmet so the portrait reads at small size.
     portrait.setCrop(0, 0, src.width, src.height * 0.42).setOrigin(0.5, 0.2).setScale(120 / src.width).setFlipX(right);
+    if (portraitSigil) root.add(portraitSigil);
     root.add([ring, portrait]);
     const tag = text(this, px, 106, `P${index + 1}`, 15, hex(color), "900").setOrigin(0.5);
     root.add(tag);
 
     const bx = right ? x - 112 - BAR_W : x + 112;
-    root.add(text(this, right ? bx + BAR_W : bx, 18, hero.def.name.toUpperCase(), 16, "#ffffff", "900").setOrigin(right ? 1 : 0, 0));
-    root.add(this.add.rectangle(bx, 42, BAR_W, 16, 0x1b0a10).setOrigin(0, 0).setStrokeStyle(1, 0xffffff, 0.25));
-    const hpTrail = this.add.rectangle(bx, 42, BAR_W, 16, 0xff5a6a).setOrigin(0, 0);
-    const hp = this.add.rectangle(bx, 42, BAR_W, 16, 0x52f08a).setOrigin(0, 0);
-    const hpText = text(this, bx + BAR_W / 2, 50, "", 12, "#ffffff", "800").setOrigin(0.5);
-    root.add([hpTrail, hp, hpText]);
-    root.add(this.add.rectangle(bx, 63, BAR_W, 8, 0x0a1622).setOrigin(0, 0).setStrokeStyle(1, 0xffffff, 0.2));
-    const energy = this.add.rectangle(bx, 63, BAR_W, 8, 0x3ad6ff).setOrigin(0, 0);
+    root.add(text(this, right ? bx + BAR_W : bx, 17, hero.def.name.toUpperCase(), 16, "#ffffff", "900").setOrigin(right ? 1 : 0, 0));
+    root.add(this.add.rectangle(bx, 41, BAR_W, 17, 0x160910).setOrigin(0, 0).setStrokeStyle(1.2, 0xffffff, 0.28));
+    const hpTrail = this.add.rectangle(bx, 41, BAR_W, 17, 0xff4d6d).setOrigin(0, 0);
+    const hp = this.add.rectangle(bx, 41, BAR_W, 17, 0x52f08a).setOrigin(0, 0);
+    const hpGloss = this.add.rectangle(bx, 42, BAR_W, 5, 0xffffff, 0.18).setOrigin(0, 0);
+    const hpText = text(this, bx + BAR_W / 2, 49.5, "", 12, "#ffffff", "900").setOrigin(0.5);
+    root.add([hpTrail, hp, hpGloss, hpText]);
+    root.add(this.add.rectangle(bx, 63, BAR_W, 9, 0x081320).setOrigin(0, 0).setStrokeStyle(1, 0x38bdf8, 0.35));
+    const energy = this.add.rectangle(bx, 63, BAR_W, 9, 0x3ad6ff).setOrigin(0, 0);
+    const energySheen = this.textures.exists("streak")
+      ? this.add.image(bx, 67.5, "streak").setBlendMode(Phaser.BlendModes.ADD).setScale(0.55, 0.65).setAlpha(0.55)
+      : undefined;
     const energyText = text(this, right ? bx : bx + BAR_W, 79, "", 11, "#9fe8ff", "800").setOrigin(right ? 0 : 1, 0);
-    root.add([energy, energyText]);
+    root.add([energy, ...(energySheen ? [energySheen] : []), energyText]);
 
     // Cyberpunk Coin Counter (y=76..96, clearly separated above skill slots at sy=124)
     const coinBg = this.add.graphics();
     const cx = right ? bx + BAR_W - 85 : bx;
-    coinBg.fillStyle(0x02070d, 0.75).fillRoundedRect(cx, 76, 85, 20, 6);
-    coinBg.lineStyle(1, 0xfbbf24, 0.5).strokeRoundedRect(cx, 76, 85, 20, 6);
+    coinBg.fillStyle(0x02070d, 0.78).fillRoundedRect(cx, 76, 85, 20, 6);
+    coinBg.lineStyle(1, 0xfbbf24, 0.55).strokeRoundedRect(cx, 76, 85, 20, 6);
     const coinIcon = addImg(this, cx + 12, 86, "item_coin").setDisplaySize(16, 16);
     const coinText = text(this, cx + 26, 86, "0", 12, "#ffe45c", "900").setOrigin(0, 0.5);
     root.add([coinBg, coinIcon, coinText]);
@@ -189,16 +267,39 @@ export class UIScene extends Phaser.Scene {
     SLOTS.forEach((slot, i) => {
       const sx = right ? bx + BAR_W - 22 - (3 - i) * 56 : bx + 22 + i * 56;
       const sy = 124;
-      const frame = this.add.circle(sx, sy, 21, 0x02070d).setStrokeStyle(2, color, 0.6);
+      const ultHalo =
+        slot === "ultimate" && this.textures.exists("magic_sigil")
+          ? this.add.image(sx, sy, "magic_sigil").setTint(0xffe45c).setBlendMode(Phaser.BlendModes.ADD).setScale(0.155).setAlpha(0)
+          : undefined;
+      const frame = this.add.circle(sx, sy, 21, 0x02070d).setStrokeStyle(2, color, 0.65);
       const icon = addImg(this, sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(38, 38);
+      const baseScaleX = icon.scaleX;
+      const baseScaleY = icon.scaleY;
       const shade = this.add.graphics();
       const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
       const keyLabel = text(this, sx + 16, sy + 14, SLOT_KEYS[index as 0 | 1][i], 11, "#ffe45c", "900").setOrigin(0.5);
+      if (ultHalo) root.add(ultHalo);
       root.add([frame, icon, shade, cd, keyLabel]);
-      slots.push({ icon, shade, cd, frame, slot });
+      slots.push({ icon, baseScaleX, baseScaleY, shade, cd, frame, ultHalo, slot });
     });
 
-    return { hero, hp, hpTrail, hpText, energy, energyText, coinText, slots, portrait, trail: 1 };
+    return {
+      hero,
+      root,
+      hp,
+      hpTrail,
+      hpText,
+      energy,
+      energySheen,
+      energyText,
+      coinText,
+      slots,
+      portrait,
+      portraitRing: ring,
+      portraitSigil,
+      lastHp: hero.hp,
+      trail: 1,
+    };
   }
 
   private setTextFast(target: Phaser.GameObjects.Text, value: string, color?: string) {
@@ -221,6 +322,20 @@ export class UIScene extends Phaser.Scene {
 
     for (const p of this.panels) this.updatePanel(p, dt);
 
+    if (game.mode !== "training" && game.mode !== "pk") {
+      if (this.scoreShown < game.score) {
+        const diff = game.score - this.scoreShown;
+        this.scoreShown = Math.min(game.score, this.scoreShown + Math.max(4, Math.ceil(diff * Math.min(1, dt * 14))));
+        if (diff >= 150 && this.scoreText.scaleX <= 1.02) {
+          this.scoreText.setScale(1.16);
+          this.tweens.add({ targets: this.scoreText, scale: 1, duration: 150, ease: "Back.easeOut" });
+        }
+      } else {
+        this.scoreShown = game.score;
+      }
+    }
+    const dispScore = String(Math.round(this.scoreShown)).padStart(6, "0");
+
     if (game.mode === "training") {
       this.setTextFast(this.scoreText, "");
       this.setTextFast(this.stageText, "");
@@ -235,17 +350,17 @@ export class UIScene extends Phaser.Scene {
         `HIỆP ${game.pkRound}  ·  ${"●".repeat(game.pkWins[0])}${"○".repeat(2 - game.pkWins[0])}  vs  ${"●".repeat(game.pkWins[1])}${"○".repeat(2 - game.pkWins[1])}`,
       );
     } else if (game.mode === "endless") {
-      this.setTextFast(this.scoreText, String(game.score).padStart(6, "0"));
+      this.setTextFast(this.scoreText, dispScore);
       const modTag = game.activeModifier !== "none" ? ` · [${game.activeModifier.toUpperCase()}]` : "";
       this.setTextFast(this.stageText, `VÔ TẬN · ĐỢT ${game.waveIndex + 1}${modTag}`);
     } else if (game.mode === "bossrush") {
-      this.setTextFast(this.scoreText, String(game.score).padStart(6, "0"));
+      this.setTextFast(this.scoreText, dispScore);
       this.setTextFast(this.stageText, `BOSS RUSH · TRÙM ${game.waveIndex + 1} / 3`);
     } else if (game.mode === "daily") {
-      this.setTextFast(this.scoreText, String(game.score).padStart(6, "0"));
+      this.setTextFast(this.scoreText, dispScore);
       this.setTextFast(this.stageText, `THỬ THÁCH NGÀY · MÀN ${game.stageIndex + 1} · ĐỢT ${game.waveIndex + 1} / 3`);
     } else {
-      this.setTextFast(this.scoreText, String(game.score).padStart(6, "0"));
+      this.setTextFast(this.scoreText, dispScore);
       const stage = STAGES[game.stageIndex];
       this.setTextFast(
         this.stageText,
@@ -255,28 +370,51 @@ export class UIScene extends Phaser.Scene {
 
     if (game.combo >= 3 && game.mode !== "pk") {
       if (game.combo !== this.comboShown) {
-        this.comboText.setText(`${game.combo} COMBO`).setAlpha(1).setScale(1.3);
+        const comboCol = game.combo >= 25 ? "#ff3878" : game.combo >= 12 ? "#ff9438" : "#ffe45c";
+        this.comboText.setText(`${game.combo} COMBO`).setColor(comboCol).setAlpha(1).setScale(1.34);
         this.tweens.add({ targets: this.comboText, scale: 1, duration: 140, ease: "Back.easeOut" });
       }
+      const cPct = Phaser.Math.Clamp(game.combatSys.comboTimer / 2.2, 0, 1);
+      this.comboBarBg.setAlpha(0.85);
+      this.comboBarFill.setAlpha(1);
+      this.comboBarFill.width = 132 * cPct;
     } else if (this.comboText.alpha > 0) {
-      this.comboText.setAlpha(Math.max(0, this.comboText.alpha - dt * 3));
+      const ca = Math.max(0, this.comboText.alpha - dt * 3);
+      this.comboText.setAlpha(ca);
+      this.comboBarBg.setAlpha(ca);
+      this.comboBarFill.setAlpha(ca);
     }
     this.comboShown = game.combo;
 
     const st = game.combatSys.getStyleRank();
     const showStyle = game.mode !== "pk" && game.combatSys.styleMeter > 8;
+    const rankNumCol = Phaser.Display.Color.HexStringToColor(st.color).color;
     if (showStyle) {
+      const highStyle = st.rank === "S" || st.rank === "SS" || st.rank === "SSS";
       this.styleRankText.setAlpha(1);
-      this.styleTitleText.setAlpha(0.92);
-      this.styleBarBg.setAlpha(0.85);
+      this.styleTitleText.setAlpha(0.95);
+      this.styleBarBg.setAlpha(0.9);
       this.styleBarFill.setAlpha(1);
+      if (this.styleCrest) {
+        this.styleCrest
+          .setAlpha(highStyle ? 0.56 : 0.3)
+          .setTint(rankNumCol)
+          .setRotation(this.styleCrest.rotation + dt * (highStyle ? 2.6 : 1.0));
+      }
       this.setTextFast(this.styleRankText, st.rank, st.color);
       this.setTextFast(this.styleTitleText, st.title, st.color);
-      this.styleBarFill.width = 128 * st.progress;
-      this.styleBarFill.setFillStyle(Phaser.Display.Color.HexStringToColor(st.color).color);
+      this.styleBarFill.width = 132 * st.progress;
+      this.styleBarFill.setFillStyle(rankNumCol);
       if (st.rank !== this.lastStyleRank) {
-        this.styleRankText.setScale(1.42);
-        this.tweens.add({ targets: this.styleRankText, scale: 1, duration: 160, ease: "Back.easeOut" });
+        const wasHigh = this.lastStyleRank === "S" || this.lastStyleRank === "SS" || this.lastStyleRank === "SSS";
+        this.styleRankText.setScale(1.55);
+        this.tweens.add({ targets: this.styleRankText, scale: 1, duration: 180, ease: "Back.easeOut" });
+        if (st.rank === "SSS") voice.playAnnouncer("style_sss");
+        else if (!wasHigh && (st.rank === "S" || st.rank === "SS")) voice.playAnnouncer("style_s");
+        if (this.textures.exists("shock_wave")) {
+          const ring = this.add.image(GAME_WIDTH - 64, 178, "shock_wave").setTint(rankNumCol).setBlendMode(Phaser.BlendModes.ADD).setScale(0.15);
+          this.tweens.add({ targets: ring, scale: 0.78, alpha: 0, duration: 280, ease: "Cubic.easeOut", onComplete: () => ring.destroy() });
+        }
         this.lastStyleRank = st.rank;
       }
     } else if (this.styleRankText.alpha > 0) {
@@ -285,6 +423,7 @@ export class UIScene extends Phaser.Scene {
       this.styleTitleText.setAlpha(a);
       this.styleBarBg.setAlpha(a);
       this.styleBarFill.setAlpha(a);
+      this.styleCrest?.setAlpha(a * 0.3);
       if (a === 0) this.lastStyleRank = "D";
     }
 
@@ -299,6 +438,10 @@ export class UIScene extends Phaser.Scene {
         const pRatio = b.boss.isBroken() ? 0 : Math.max(0, b.boss.posture / b.boss.maxPosture);
         b.postureFill.width = 620 * pRatio;
         b.postureFill.setFillStyle(b.boss.isBroken() ? 0xff3355 : 0xffa500);
+      }
+      if (b.statusTag) {
+        const tagStr = b.boss.isBroken() ? "💥 PHÁ GIÁP!" : b.boss.enraged ? "⚡ CUỒNG NỘ" : "";
+        this.setTextFast(b.statusTag, tagStr, b.boss.isBroken() ? "#ffe45c" : "#ff4d6d");
       }
     }
 
@@ -327,7 +470,23 @@ export class UIScene extends Phaser.Scene {
     const h = p.hero;
     const ratio = Math.max(0, h.hp / h.maxHp);
     p.hp.width = BAR_W * ratio;
-    p.hp.setFillStyle(ratio < 0.3 ? 0xff5a6a : ratio < 0.6 ? 0xffc84a : 0x52f08a);
+    const lowHp = !h.dead && ratio < 0.3;
+    const pulseDanger = lowHp && Math.floor(this.time.now / 180) % 2 === 0;
+    p.hp.setFillStyle(lowHp ? (pulseDanger ? 0xff2244 : 0xff6b7a) : ratio < 0.6 ? 0xffc84a : 0x52f08a);
+    p.portraitRing.setStrokeStyle(lowHp ? 3.5 : 3, lowHp && pulseDanger ? 0xff2244 : h.def.color);
+    if (p.portraitSigil) {
+      p.portraitSigil.rotation += dt * (h.overdriveTimer > 0 ? 2.8 : 0.75);
+      p.portraitSigil.setAlpha(h.overdriveTimer > 0 ? 0.78 : 0.42);
+    }
+
+    // Subtle HUD shake punch when hero takes HP damage
+    if (h.hp < p.lastHp - 0.5) {
+      this.tweens.killTweensOf(p.root);
+      p.root.setPosition(6, 3);
+      this.tweens.add({ targets: p.root, x: 0, y: 0, duration: 150, ease: "Back.easeOut" });
+    }
+    p.lastHp = h.hp;
+
     p.trail += (ratio - p.trail) * Math.min(1, dt * 3);
     if (p.trail < ratio) p.trail = ratio;
     p.hpTrail.width = BAR_W * p.trail;
@@ -336,15 +495,33 @@ export class UIScene extends Phaser.Scene {
       h.dead ? (this.game_.mode === "coop" && this.game_.anyHeroAlive() ? `HỒI SINH ${Math.ceil(h.reviveTimer)}s` : "GỤC NGÃ") : `${Math.ceil(h.hp)} / ${h.maxHp}`,
     );
     const full = h.energy >= 100;
-    p.energy.width = BAR_W * (h.energy / 100);
+    const eWidth = BAR_W * (h.energy / 100);
+    p.energy.width = eWidth;
     p.energy.setFillStyle(full ? (Math.floor(this.time.now / 150) % 2 ? 0xffe45c : 0xffffff) : 0x3ad6ff);
+    if (p.energySheen) {
+      if (eWidth > 24) {
+        const sweep = ((this.time.now * 0.16) % eWidth);
+        p.energySheen.setX(p.energy.x + sweep).setVisible(true).setAlpha(full ? 0.85 : 0.45);
+      } else {
+        p.energySheen.setVisible(false);
+      }
+    }
     this.setTextFast(
       p.energyText,
-      full ? "TUYỆT KỸ SẴN SÀNG!" : `NĂNG LƯỢNG ${Math.floor(h.energy)}`,
-      full ? "#ffe45c" : "#9fe8ff",
+      full ? (h.overdriveTimer > 0 ? "⚡ OVERDRIVE + TUYỆT KỸ!" : "⚡ TUYỆT KỸ SẴN SÀNG!") : h.overdriveTimer > 0 ? `⚡ OVERDRIVE · NL ${Math.floor(h.energy)}` : `NĂNG LƯỢNG ${Math.floor(h.energy)}`,
+      full || h.overdriveTimer > 0 ? "#ffe45c" : "#9fe8ff",
     );
     p.portrait.setAlpha(h.dead ? 0.35 : 1);
     if (p.coinText) this.setTextFast(p.coinText, String(this.game_.pendingCoins));
+
+    // Tactile basic slot bounce when swinging
+    const attacking = h.state === "attack";
+    if (attacking && !p.wasAttacking && p.slots[0]) {
+      const bSlot = p.slots[0];
+      bSlot.icon.setScale(bSlot.baseScaleX * 1.22, bSlot.baseScaleY * 1.22);
+      this.tweens.add({ targets: bSlot.icon, scaleX: bSlot.baseScaleX, scaleY: bSlot.baseScaleY, duration: 130, ease: "Back.easeOut" });
+    }
+    p.wasAttacking = attacking;
 
     for (const s of p.slots) {
       if (s.slot === "basic") continue;
@@ -353,6 +530,10 @@ export class UIScene extends Phaser.Scene {
       const max = skill.cooldown * (s.slot === "ultimate" ? 1 : h.mods.cooldown);
       const lacking = h.energy < skill.cost;
       if (cd > 0) {
+        if (!s.hadCd) {
+          s.icon.setScale(s.baseScaleX * 1.24, s.baseScaleY * 1.24);
+          this.tweens.add({ targets: s.icon, scaleX: s.baseScaleX, scaleY: s.baseScaleY, duration: 150, ease: "Back.easeOut" });
+        }
         const pct = max > 0 ? cd / max : 0;
         if (s.lastCdPct === undefined || Math.abs(pct - s.lastCdPct) >= 0.025) {
           s.shade.clear();
@@ -369,8 +550,15 @@ export class UIScene extends Phaser.Scene {
       }
       s.icon.setAlpha(lacking ? 0.35 : 1);
       const ready = s.slot === "ultimate" && !lacking && cd <= 0;
+      if (s.ultHalo) {
+        if (ready) {
+          s.ultHalo.setAlpha(0.85).setRotation(s.ultHalo.rotation + dt * 2.2);
+        } else {
+          s.ultHalo.setAlpha(0);
+        }
+      }
       if (s.lastReady !== ready) {
-        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffe45c : h.def.color, ready ? 1 : 0.6);
+        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffe45c : h.def.color, ready ? 1 : 0.65);
         s.lastReady = ready;
       }
     }
@@ -382,14 +570,28 @@ export class UIScene extends Phaser.Scene {
     if (!boss) return;
     const y = GAME_HEIGHT - 44;
     const root = this.add.container(GAME_WIDTH / 2, y);
-    root.add(this.add.rectangle(0, 0, 640, 34, 0x02070d, 0.85).setStrokeStyle(2, 0xb06cff));
-    const trail = this.add.rectangle(-310, -2, 620, 14, 0xffffff, 0.7).setOrigin(0, 0.5);
-    const fill = this.add.rectangle(-310, -2, 620, 14, 0xb06cff).setOrigin(0, 0.5);
-    const postureFill = this.add.rectangle(-310, 9, 620, 4, 0xffa500).setOrigin(0, 0.5);
-    root.add([trail, fill, postureFill, text(this, 0, -30, boss.def.name.toUpperCase(), 18, "#e6c8ff", "900").setOrigin(0.5)]);
-    root.setAlpha(0);
-    this.tweens.add({ targets: root, alpha: 1, duration: 400 });
-    this.bossBar = { root, fill, trail, postureFill, boss, t: 1 };
+    const frame = this.add.graphics();
+    const pts = [
+      { x: -326, y: -18 },
+      { x: 326, y: -18 },
+      { x: 338, y: 0 },
+      { x: 326, y: 18 },
+      { x: -326, y: 18 },
+      { x: -338, y: 0 },
+    ];
+    frame.fillStyle(0x030812, 0.9).fillPoints(pts, true);
+    frame.lineStyle(2.2, 0xb06cff, 0.9).strokePoints(pts, true);
+    const trail = this.add.rectangle(-310, -3, 620, 14, 0xffffff, 0.75).setOrigin(0, 0.5);
+    const fill = this.add.rectangle(-310, -3, 620, 14, 0xb06cff).setOrigin(0, 0.5);
+    const gloss = this.add.rectangle(-310, -8, 620, 4, 0xffffff, 0.2).setOrigin(0, 0.5);
+    const midTick = this.add.rectangle(0, -3, 2, 16, 0x02070d, 0.85);
+    const postureFill = this.add.rectangle(-310, 9, 620, 4.5, 0xffa500).setOrigin(0, 0.5);
+    const nameLbl = text(this, 0, -32, `☠ ${boss.def.name.toUpperCase()}`, 18, "#f0dbff", "900").setOrigin(0.5);
+    const statusTag = text(this, 312, -32, "", 14, "#ff4d6d", "900").setOrigin(1, 0.5);
+    root.add([frame, trail, fill, gloss, midTick, postureFill, nameLbl, statusTag]);
+    root.setAlpha(0).setY(y + 20);
+    this.tweens.add({ targets: root, alpha: 1, y, duration: 360, ease: "Cubic.easeOut" });
+    this.bossBar = { root, fill, trail, postureFill, statusTag, boss, t: 1 };
   }
 
   // ---------- announcements ----------

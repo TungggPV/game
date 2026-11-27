@@ -21,6 +21,7 @@ export type Field = {
   style: FieldStyle;
   hit: Hit;
   g: Phaser.GameObjects.Graphics;
+  sigil?: Phaser.GameObjects.Image;
   sprite?: Phaser.GameObjects.Image;
   blendSprite?: Phaser.GameObjects.Image;
   animKeys?: string[];
@@ -60,12 +61,19 @@ export class FieldSystem {
         f.acc = 0;
         const count = this.scene.areaHit(f.owner, f.x, f.y, f.radius, f.hit);
         if (count > 0 && f.style === "cage") {
-          this.scene.fx.sparks(f.x, f.y, f.color, 1, 4, 300, 30);
-          this.scene.fx.flashCore(f.x, f.y, 0.6);
+          for (const t of this.scene.targetsFor(f.owner)) {
+            if (!t.dead && Math.abs(t.x - f.x) <= f.radius) {
+              this.scene.fx.lightning(f.x, GROUND_Y - 78, t.cx, t.cy, f.color, 0.9, 1, 160);
+            }
+          }
+          this.scene.fx.sparks(f.x, f.y, f.color, 1, 6, 360, 60);
+        } else if (count > 0 && f.style === "blizzard" && this.scene.textures.exists("shock_wave")) {
+          this.scene.fx.ring(f.x, GROUND_Y - 8, 0xe0faff, f.radius * 0.95, 260, 0.28, "shock_wave");
         }
       }
       if (f.time <= 0) {
         f.g.destroy();
+        f.sigil?.destroy();
         f.sprite?.destroy();
         f.blendSprite?.destroy();
         this.scene.fx.stopTrail(f.particles, 500);
@@ -77,6 +85,7 @@ export class FieldSystem {
   clear() {
     this.fields.forEach((f) => {
       f.g.destroy();
+      f.sigil?.destroy();
       f.sprite?.destroy();
       f.blendSprite?.destroy();
       this.scene.fx.stopTrail(f.particles, 100);
@@ -87,6 +96,15 @@ export class FieldSystem {
   spawnField(spec: Omit<Field, "g" | "acc" | "time" | "age"> & { duration: number }) {
     const pal = PALETTE[spec.owner.def.element];
     const g = this.scene.add.graphics().setDepth(DEPTH.fx - 1);
+    const sigil = this.scene.textures.exists("magic_sigil")
+      ? this.scene.add
+          .image(spec.x, GROUND_Y - 2, "magic_sigil")
+          .setTint(pal.main)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale((spec.radius * 1.9) / 384, ((spec.radius * 1.9) / 384) * 0.28)
+          .setAlpha(0.72)
+          .setDepth(DEPTH.shadow + 2)
+      : undefined;
     const animKeys =
       spec.style === "cage"
         ? fxSeq("fx_volt_dome", 8)
@@ -138,11 +156,17 @@ export class FieldSystem {
         blendMode: Phaser.BlendModes.ADD,
       });
     }
-    this.fields.push({ ...spec, g, sprite, blendSprite, animKeys, animFps, age: 0, particles, anchor, time: spec.duration, acc: 0 });
+    this.fields.push({ ...spec, g, sigil, sprite, blendSprite, animKeys, animFps, age: 0, particles, anchor, time: spec.duration, acc: 0 });
   }
 
   private drawField(f: Field) {
     const fade = Math.min(1, f.time * 2);
+    if (f.sigil) {
+      f.sigil
+        .setPosition(f.x, GROUND_Y - 2)
+        .setRotation(f.age * (f.style === "spiral" ? 2.4 : 1.15))
+        .setAlpha(0.68 * fade);
+    }
     if (f.sprite && f.animKeys?.length) {
       const phase = f.age * (f.animFps ?? 14);
       const curIdx = Math.floor(phase) % f.animKeys.length;

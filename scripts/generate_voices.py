@@ -1,8 +1,8 @@
-"""Generate high-emotion multi-segment English character & announcer voice clips.
+"""Generate 41 high-emotion English character & announcer voice clips.
 
-Synthesizes contrasting prosody sub-phrases per line via `edge-tts` (e.g., quiet
-intense focus -> explosive high-energy battle shout) and concatenates them into
-expression-rich `.mp3` clips in `public/assets/audio/voice/`.
+Uses natural expressive sentence casing, em-dash breath pivots, and dynamic
+two-stage prosody (intense dramatic setup -> explosive climax shout) so
+neural TTS renders genuine vocal emotion instead of flat acronym monotone.
 """
 
 from __future__ import annotations
@@ -17,117 +17,154 @@ OUT_DIR = Path(__file__).resolve().parent.parent / "public" / "assets" / "audio"
 Seg = tuple[str, str, str, str, str]
 
 CLIPS: dict[str, list[Seg]] = {
-    # Nova Blade — Determined Heroic Lead (AndrewNeural)
+    # 1. Nova Blade — Heroic Plasma Commander (AndrewNeural)
     "select_nova_blade": [
-        ("Nova Blade... systems armed!", "en-US-AndrewNeural", "+0%", "+0Hz", "+10%"),
-        ("Let's cut straight through the dark!", "en-US-AndrewNeural", "+14%", "+10Hz", "+35%"),
+        ("Nova Blade, online...", "en-US-AndrewNeural", "-2%", "-2Hz", "+12%"),
+        ("Stand back— I'll carve a path straight through the dark!", "en-US-AndrewNeural", "+13%", "+11Hz", "+42%"),
     ],
     "skill_nova_blade": [
-        ("Hmph!", "en-US-AndrewNeural", "+18%", "+8Hz", "+20%"),
-        ("Plasma SLASH!!", "en-US-AndrewNeural", "+20%", "+16Hz", "+45%"),
+        ("Locked on—", "en-US-AndrewNeural", "+16%", "+8Hz", "+22%"),
+        ("Plasma Slash!", "en-US-AndrewNeural", "+19%", "+16Hz", "+48%"),
     ],
     "ult_nova_blade": [
-        ("All reactors... OVERLIMIT!", "en-US-AndrewNeural", "-6%", "-4Hz", "+15%"),
-        ("NOVA!! OVERDRIVE!!", "en-US-AndrewNeural", "+16%", "+18Hz", "+50%"),
+        ("Reactor limiters... disengaged!", "en-US-AndrewNeural", "-6%", "-4Hz", "+18%"),
+        ("Take everything I have— Nova Overdrive!", "en-US-AndrewNeural", "+15%", "+18Hz", "+50%"),
     ],
-    # Crimson Flare — Fiery Hot-Blooded Brawler (GuyNeural)
+    "kiai_nova_blade": [
+        ("Hah! Break through!", "en-US-AndrewNeural", "+22%", "+16Hz", "+48%"),
+    ],
+
+    # 2. Crimson Flare — Fierce Hot-Blooded Pyro Brawler (GuyNeural)
     "select_crimson_flare": [
-        ("Heh... finally some action!", "en-US-GuyNeural", "+2%", "-4Hz", "+15%"),
-        ("Burn EVERY LAST ONE to ash!!", "en-US-GuyNeural", "+15%", "+12Hz", "+45%"),
+        ("Heh, my gauntlets are already burning up...", "en-US-GuyNeural", "+2%", "-3Hz", "+15%"),
+        ("Come on! Let's turn this whole battlefield to ash!", "en-US-GuyNeural", "+15%", "+13Hz", "+46%"),
     ],
     "skill_crimson_flare": [
-        ("Eat THIS!", "en-US-GuyNeural", "+18%", "+10Hz", "+30%"),
-        ("FIRE BURST!!", "en-US-GuyNeural", "+20%", "+16Hz", "+50%"),
+        ("Burn, baby!", "en-US-GuyNeural", "+16%", "+10Hz", "+30%"),
+        ("Inferno Burst!", "en-US-GuyNeural", "+20%", "+17Hz", "+50%"),
     ],
     "ult_crimson_flare": [
-        ("Can you handle the heat?!", "en-US-GuyNeural", "+8%", "+4Hz", "+20%"),
-        ("IGNITE!! CRIMSON METEOR!!", "en-US-GuyNeural", "+18%", "+18Hz", "+50%"),
+        ("Think you can survive my flames?!", "en-US-GuyNeural", "+8%", "+6Hz", "+25%"),
+        ("Roar from the heavens— Crimson Meteor!", "en-US-GuyNeural", "+17%", "+18Hz", "+50%"),
     ],
-    # Volt Sentinel — Cocky Lightning Speedster (RogerNeural)
+    "kiai_crimson_flare": [
+        ("Graah! Eat flames!", "en-US-GuyNeural", "+22%", "+16Hz", "+50%"),
+    ],
+
+    # 3. Volt Sentinel — Reckless Hyper-Speedster (RogerNeural)
     "select_volt_sentinel": [
-        ("Volt Sentinel! Ready to roll!", "en-US-RogerNeural", "+10%", "+4Hz", "+15%"),
-        ("Blink... and you're ALREADY FRIED!", "en-US-RogerNeural", "+18%", "+14Hz", "+40%"),
+        ("Volt Sentinel, charged to the max!", "en-US-RogerNeural", "+10%", "+4Hz", "+18%"),
+        ("Blink once— and you're already history!", "en-US-RogerNeural", "+18%", "+14Hz", "+42%"),
     ],
     "skill_volt_sentinel": [
-        ("Too slow!", "en-US-RogerNeural", "+20%", "+10Hz", "+25%"),
-        ("HIGH VOLTAGE!!", "en-US-RogerNeural", "+22%", "+18Hz", "+45%"),
+        ("Way too slow!", "en-US-RogerNeural", "+20%", "+10Hz", "+28%"),
+        ("Thunder Strike!", "en-US-RogerNeural", "+22%", "+18Hz", "+48%"),
     ],
     "ult_volt_sentinel": [
-        ("Feel the sky CRACK!", "en-US-RogerNeural", "+8%", "+6Hz", "+25%"),
-        ("STORM... BREAKER!!", "en-US-RogerNeural", "+18%", "+18Hz", "+50%"),
+        ("Hear the thunder tear the sky apart?!", "en-US-RogerNeural", "+9%", "+6Hz", "+25%"),
+        ("Ten million volts— Storm Breaker!", "en-US-RogerNeural", "+18%", "+18Hz", "+50%"),
     ],
-    # Emerald Phantom — Cheeky Razor-Fast Assassin (AvaNeural)
+    "kiai_volt_sentinel": [
+        ("Zapped ya!", "en-US-RogerNeural", "+24%", "+16Hz", "+46%"),
+    ],
+
+    # 4. Emerald Phantom — Razor-Sharp Wind Assassin (AvaNeural)
     "select_emerald_phantom": [
-        ("Emerald Phantom, locked on.", "en-US-AvaNeural", "+0%", "+2Hz", "+10%"),
-        ("Try keeping up... if you CAN!", "en-US-AvaNeural", "+14%", "+12Hz", "+35%"),
+        ("Emerald Phantom... in the shadows.", "en-US-AvaNeural", "-4%", "+0Hz", "+12%"),
+        ("Catch the wind— if you dare!", "en-US-AvaNeural", "+14%", "+13Hz", "+38%"),
     ],
     "skill_emerald_phantom": [
-        ("Tch—missed me!", "en-US-AvaNeural", "+18%", "+10Hz", "+25%"),
-        ("WIND BLADE!!", "en-US-AvaNeural", "+20%", "+16Hz", "+45%"),
+        ("Too late!", "en-US-AvaNeural", "+18%", "+11Hz", "+28%"),
+        ("Venom Gale!", "en-US-AvaNeural", "+20%", "+17Hz", "+48%"),
     ],
     "ult_emerald_phantom": [
-        ("Now you see me...", "en-US-AvaNeural", "-6%", "-2Hz", "+10%"),
-        ("Now you're GONE!! EMERALD MIRAGE!!", "en-US-AvaNeural", "+20%", "+18Hz", "+50%"),
+        ("You're already inside my tempest...", "en-US-AvaNeural", "-6%", "-2Hz", "+15%"),
+        ("Vanish into the gale— Emerald Mirage!", "en-US-AvaNeural", "+18%", "+18Hz", "+50%"),
     ],
-    # Obsidian Warden — Deep Immovable Juggernaut (ChristopherNeural)
+    "kiai_emerald_phantom": [
+        ("Hyah! Slice!", "en-US-AvaNeural", "+24%", "+18Hz", "+46%"),
+    ],
+
+    # 5. Obsidian Warden — Unbreakable Titan Guardian (ChristopherNeural)
     "select_obsidian_warden": [
-        ("Obsidian Warden.", "en-US-ChristopherNeural", "-12%", "-20Hz", "+20%"),
-        ("Stand behind me! NOTHING BREAKS THIS WALL!!", "en-US-ChristopherNeural", "+4%", "-10Hz", "+45%"),
+        ("Obsidian Warden... standing guard.", "en-US-ChristopherNeural", "-10%", "-18Hz", "+22%"),
+        ("Not a single step further— I am the mountain!", "en-US-ChristopherNeural", "+6%", "-8Hz", "+48%"),
     ],
     "skill_obsidian_warden": [
-        ("HOLD THE LINE!", "en-US-ChristopherNeural", "+6%", "-12Hz", "+35%"),
-        ("EARTHQUAKE!!", "en-US-ChristopherNeural", "+12%", "-6Hz", "+50%"),
+        ("Stand firm!", "en-US-ChristopherNeural", "+8%", "-12Hz", "+35%"),
+        ("Earth Shatter!", "en-US-ChristopherNeural", "+12%", "-4Hz", "+50%"),
     ],
     "ult_obsidian_warden": [
-        ("Brace for impact...", "en-US-ChristopherNeural", "-12%", "-20Hz", "+20%"),
-        ("CRUMBLE TO DUST!! TECTONIC WRATH!!", "en-US-ChristopherNeural", "+10%", "-6Hz", "+50%"),
+        ("Feel the weight of the earth itself...", "en-US-ChristopherNeural", "-10%", "-18Hz", "+24%"),
+        ("Kneel and crumble— Tectonic Wrath!", "en-US-ChristopherNeural", "+10%", "-4Hz", "+50%"),
     ],
-    # Cryo Archon — Cold Regal Empress -> Furious Tempest (SoniaNeural)
+    "kiai_obsidian_warden": [
+        ("Hmph! Crush them!", "en-US-ChristopherNeural", "+14%", "-8Hz", "+50%"),
+    ],
+
+    # 6. Cryo Archon — Sovereign Ice Empress (SoniaNeural)
     "select_cryo_archon": [
-        ("Cryo Archon.", "en-GB-SoniaNeural", "-8%", "-6Hz", "+10%"),
-        ("Silence... and KNEEL before the frost!", "en-GB-SoniaNeural", "+6%", "+6Hz", "+35%"),
+        ("Cryo Archon... the frost awakens.", "en-GB-SoniaNeural", "-8%", "-4Hz", "+14%"),
+        ("Tremble, mortals— winter claims this battlefield!", "en-GB-SoniaNeural", "+8%", "+10Hz", "+42%"),
     ],
     "skill_cryo_archon": [
-        ("SHATTER!", "en-GB-SoniaNeural", "+16%", "+10Hz", "+35%"),
-        ("Glacial LANCE!", "en-GB-SoniaNeural", "+18%", "+14Hz", "+45%"),
+        ("Freeze where you stand!", "en-GB-SoniaNeural", "+14%", "+10Hz", "+34%"),
+        ("Glacial Lance!", "en-GB-SoniaNeural", "+18%", "+16Hz", "+48%"),
     ],
     "ult_cryo_archon": [
-        ("Winter... claims your soul.", "en-GB-SoniaNeural", "-10%", "-6Hz", "+15%"),
-        ("ABSOLUTE ZERO!! ETERNAL PERMAFROST!!", "en-GB-SoniaNeural", "+14%", "+15Hz", "+50%"),
+        ("Even time itself freezes before my throne...", "en-GB-SoniaNeural", "-8%", "-4Hz", "+18%"),
+        ("Shatter into eternity— Eternal Permafrost!", "en-GB-SoniaNeural", "+14%", "+16Hz", "+50%"),
     ],
-    # Void Reaper — Sinister Whisper -> Maniacal Abyssal Roar (RyanNeural)
+    "kiai_cryo_archon": [
+        ("Hah! Shatter!", "en-GB-SoniaNeural", "+20%", "+15Hz", "+46%"),
+    ],
+
+    # 7. Void Reaper — Sinister Abyssal Phantom (RyanNeural)
     "select_void_reaper": [
-        ("Void Reaper...", "en-GB-RyanNeural", "-14%", "-20Hz", "+10%"),
-        ("Reality is so fragile. Let's SHATTER it!", "en-GB-RyanNeural", "+6%", "-6Hz", "+40%"),
+        ("Void Reaper...hungers.", "en-GB-RyanNeural", "-12%", "-18Hz", "+14%"),
+        ("Reality is so fragile— let's rip it wide open!", "en-GB-RyanNeural", "+8%", "-4Hz", "+45%"),
     ],
     "skill_void_reaper": [
-        ("Nowhere to run!", "en-GB-RyanNeural", "+12%", "-10Hz", "+30%"),
-        ("VOID RIFT!!", "en-GB-RyanNeural", "+18%", "-2Hz", "+50%"),
+        ("No escape!", "en-GB-RyanNeural", "+14%", "-8Hz", "+32%"),
+        ("Phantom Rift!", "en-GB-RyanNeural", "+18%", "+0Hz", "+50%"),
     ],
     "ult_void_reaper": [
-        ("Gaze into oblivion...", "en-GB-RyanNeural", "-14%", "-22Hz", "+15%"),
-        ("TEAR REALITY!! DIMENSION ECLIPSE!!", "en-GB-RyanNeural", "+16%", "-4Hz", "+50%"),
+        ("Stare into the abyss, and despair...", "en-GB-RyanNeural", "-12%", "-20Hz", "+18%"),
+        ("Devour the light— Dimension Eclipse!", "en-GB-RyanNeural", "+15%", "-2Hz", "+50%"),
     ],
-    # Visceral Combat Kiai / Exertions
-    "kiai_1": [("HAAAH!!", "en-US-GuyNeural", "+24%", "+18Hz", "+45%")],
-    "kiai_2": [("KYAAAH!!", "en-US-AvaNeural", "+24%", "+20Hz", "+45%")],
-    "kiai_3": [("BREAK THROUGH!!", "en-US-AndrewNeural", "+20%", "+16Hz", "+50%")],
-    # Booming Arcade Announcer (ChristopherNeural)
-    "ann_fight": [("ENGAGE!! FIGHT!!", "en-US-ChristopherNeural", "+16%", "-4Hz", "+50%")],
-    "ann_break": [("SHIELD SHATTERED! ARMOR BREAK!!", "en-US-ChristopherNeural", "+14%", "-4Hz", "+50%")],
-    "ann_parry": [("INCREDIBLE! PERFECT PARRY!!", "en-US-ChristopherNeural", "+14%", "-2Hz", "+50%")],
-    "ann_reaction": [("CRITICAL RESONANCE! ELEMENTAL SURGE!!", "en-US-ChristopherNeural", "+14%", "-2Hz", "+48%")],
+    "kiai_void_reaper": [
+        ("Reap their souls!", "en-GB-RyanNeural", "+18%", "-4Hz", "+48%"),
+    ],
+
+    # Legacy generic kiai fallbacks + Matched Hurt Reactions
+    "kiai_1": [("Hah! Take this!", "en-US-AndrewNeural", "+22%", "+15Hz", "+45%")],
+    "kiai_2": [("Hyah! Too slow!", "en-US-AvaNeural", "+22%", "+18Hz", "+45%")],
+    "kiai_3": [("Finish it!", "en-US-GuyNeural", "+20%", "+16Hz", "+50%")],
+    "hurt_male": [("Ugh— not yet!", "en-US-AndrewNeural", "+18%", "+8Hz", "+38%")],
+    "hurt_female": [("Kh— watch it!", "en-US-AvaNeural", "+18%", "+12Hz", "+38%")],
+    "hurt_heavy": [("Grrgh— scratch damage!", "en-US-ChristopherNeural", "+10%", "-10Hz", "+42%")],
+
+    # High-Drama Arcade Combat Announcer (EricNeural / ChristopherNeural)
+    "ann_fight": [
+        ("Armor cores synchronized...", "en-US-EricNeural", "+6%", "-4Hz", "+30%"),
+        ("Engage— Fight!", "en-US-EricNeural", "+16%", "+8Hz", "+50%"),
+    ],
+    "ann_break": [("Defense obliterated— Armor Break!", "en-US-EricNeural", "+15%", "+8Hz", "+50%")],
+    "ann_parry": [("Unbelievable reflex— Perfect Parry!", "en-US-EricNeural", "+16%", "+10Hz", "+50%")],
+    "ann_reaction": [("Elemental surge— Critical Resonance!", "en-US-EricNeural", "+15%", "+8Hz", "+48%")],
+    "ann_style_s": [("Savage combo— S Rank Style!", "en-US-EricNeural", "+15%", "+10Hz", "+50%")],
+    "ann_style_sss": [("Unstoppable! Godlike Triple-S Style!", "en-US-EricNeural", "+16%", "+14Hz", "+50%")],
     "ann_boss": [
-        ("DANGER!!", "en-US-ChristopherNeural", "+12%", "-4Hz", "+50%"),
-        ("Massive threat detected... BOSS APPROACHING!", "en-US-ChristopherNeural", "-6%", "-14Hz", "+40%"),
+        ("Warning! Extreme energy reading ahead!", "en-US-EricNeural", "+12%", "+6Hz", "+45%"),
+        ("Apex threat approaching— prepare for battle!", "en-US-ChristopherNeural", "-4%", "-12Hz", "+48%"),
     ],
     "ann_victory": [
-        ("ALL TARGETS ELIMINATED!", "en-US-ChristopherNeural", "+10%", "-4Hz", "+45%"),
-        ("VICTORY!!", "en-US-ChristopherNeural", "+14%", "+2Hz", "+50%"),
+        ("All hostiles neutralized!", "en-US-EricNeural", "+10%", "+4Hz", "+44%"),
+        ("Glorious Victory!", "en-US-EricNeural", "+14%", "+12Hz", "+50%"),
     ],
     "ann_defeat": [
-        ("Armor offline...", "en-US-ChristopherNeural", "-14%", "-18Hz", "+15%"),
-        ("Mission failed.", "en-US-ChristopherNeural", "-12%", "-20Hz", "+20%"),
+        ("Critical core failure...", "en-US-ChristopherNeural", "-12%", "-16Hz", "+22%"),
+        ("Armor offline... Mission failed.", "en-US-ChristopherNeural", "-14%", "-20Hz", "+26%"),
     ],
 }
 
@@ -149,7 +186,7 @@ async def synth_seg(sem: asyncio.Semaphore, seg: Seg) -> bytes:
             except Exception:
                 if attempt == 3:
                     raise
-                await asyncio.sleep(0.5 * (attempt + 1))
+                await asyncio.sleep(0.6 * (attempt + 1))
     raise RuntimeError(f"Failed segment: {phrase}")
 
 
@@ -162,8 +199,6 @@ async def synth_clip(sem: asyncio.Semaphore, key: str, segs: list[Seg]) -> None:
 
 async def run() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for old_wav in OUT_DIR.glob("*.wav"):
-        old_wav.unlink()
     sem = asyncio.Semaphore(2)
     await asyncio.gather(*(synth_clip(sem, k, segs) for k, segs in CLIPS.items()))
     print(f"EMOTIONAL_TTS_OK:{len(CLIPS)}")

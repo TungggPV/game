@@ -38,9 +38,12 @@ export class MenuScene extends Phaser.Scene {
   private p2Label!: Phaser.GameObjects.Text;
   private art!: Phaser.GameObjects.Image;
   private artGlow!: Phaser.GameObjects.Image;
+  private heroSigil?: Phaser.GameObjects.Image;
+  private heroFloorSigil?: Phaser.GameObjects.Image;
   private skinButton!: Button;
   private modeHint!: Phaser.GameObjects.Text;
   private bg!: Phaser.GameObjects.TileSprite;
+  private bgMid?: Phaser.GameObjects.TileSprite;
   private modal?: Phaser.GameObjects.Container;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private transitioning = false;
@@ -64,8 +67,39 @@ export class MenuScene extends Phaser.Scene {
     this.cameras.main.fadeIn(180, 2, 7, 13);
 
     this.bg = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_city_vista").setOrigin(0);
-    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.48).setOrigin(0);
-    this.add.rectangle(0, 0, 640, GAME_HEIGHT, 0x02070d, 0.56).setOrigin(0);
+    if (this.textures.exists("bg_city_mid")) {
+      this.bgMid = this.add.tileSprite(0, 140, GAME_WIDTH, 580, "bg_city_mid").setOrigin(0).setAlpha(0.75);
+    }
+    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.42).setOrigin(0);
+    // Sleek cyber-hangar left command console backdrop with glowing border rail
+    const consoleGfx = this.add.graphics();
+    consoleGfx.fillStyle(0x030914, 0.78);
+    consoleGfx.fillPoints(
+      [
+        { x: 0, y: 0 },
+        { x: 626, y: 0 },
+        { x: 598, y: GAME_HEIGHT },
+        { x: 0, y: GAME_HEIGHT },
+      ],
+      true,
+    );
+    consoleGfx.lineStyle(2, 0x18e6ff, 0.48);
+    consoleGfx.lineBetween(626, 0, 598, GAME_HEIGHT);
+
+    // Floating holographic hangar sparks
+    this.add.particles(0, 0, "dot", {
+      x: { min: 600, max: GAME_WIDTH },
+      y: { min: 60, max: GAME_HEIGHT - 60 },
+      speedY: { min: -42, max: -14 },
+      speedX: { min: -16, max: 22 },
+      lifespan: { min: 2600, max: 4800 },
+      scale: { start: 0.55, end: 0.08 },
+      alpha: { start: 0, end: 0.42 },
+      tint: [0x18e6ff, 0xd946ef, 0xffe45c],
+      blendMode: Phaser.BlendModes.ADD,
+      frequency: 180,
+      maxAliveParticles: 24,
+    });
 
     text(this, 40, 20, "ELEMENT ARMOR", 16, "#18e6ff", "900").setLetterSpacing(6);
     text(this, 38, 38, "HÀO QUANG GIÁP", 44, "#ffffff", "900");
@@ -106,7 +140,19 @@ export class MenuScene extends Phaser.Scene {
 
     this.extraOptions = this.add.container(40, 232);
 
-    this.artGlow = this.add.image(950, 280, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(4.5).setAlpha(0.35);
+    this.artGlow = this.add.image(950, 280, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(4.5).setAlpha(0.38);
+    if (this.textures.exists("magic_sigil")) {
+      this.heroSigil = this.add
+        .image(950, 276, "magic_sigil")
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(1.02)
+        .setAlpha(0.28);
+      this.heroFloorSigil = this.add
+        .image(950, 488, "magic_sigil")
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(1.12, 0.28)
+        .setAlpha(0.42);
+    }
     this.art = addImg(this, 950, 270, `${HEROES[0].id}_art`).setScale(0.85);
     this.tweens.add({ targets: this.art, y: 252, yoyo: true, repeat: -1, duration: 1600, ease: "Sine.easeInOut" });
 
@@ -168,7 +214,10 @@ export class MenuScene extends Phaser.Scene {
   }
 
   update(_t: number, dms: number) {
-    this.bg.tilePositionX += dms * 0.01;
+    this.bg.tilePositionX += dms * 0.008;
+    if (this.bgMid) this.bgMid.tilePositionX += dms * 0.022;
+    if (this.heroSigil) this.heroSigil.rotation += dms * 0.00045;
+    if (this.heroFloorSigil) this.heroFloorSigil.rotation -= dms * 0.0007;
     const jd = (k: string) => Phaser.Input.Keyboard.JustDown(this.keys[k]);
     if (this.modal) {
       if (jd("h") || jd("esc") || jd("enter") || jd("j")) this.closeModal();
@@ -295,8 +344,33 @@ export class MenuScene extends Phaser.Scene {
 
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
     const skinDef = getSkinDef();
+    const heroCol = skinDef.accent ?? hero.color;
     setTex(this.art, `${hero.id}_art`).setScale(0.85);
-    this.artGlow.setTint(skinDef.accent ?? hero.color);
+    this.artGlow.setTint(heroCol);
+    this.heroSigil?.setTint(heroCol).setScale(0.84);
+    this.heroFloorSigil?.setTint(heroCol);
+    if (this.heroSigil) {
+      this.tweens.killTweensOf(this.heroSigil);
+      this.tweens.add({ targets: this.heroSigil, scale: 1.04, duration: 280, ease: "Back.easeOut" });
+    }
+    if (this.textures.exists("blade_crescent")) {
+      const flashSlash = this.add
+        .image(950, 275, "blade_crescent")
+        .setTint(heroCol)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setRotation(-0.45)
+        .setScale(0.75)
+        .setAlpha(0.82);
+      this.tweens.add({
+        targets: flashSlash,
+        rotation: 0.45,
+        scale: 1.05,
+        alpha: 0,
+        duration: 240,
+        ease: "Cubic.easeOut",
+        onComplete: () => flashSlash.destroy(),
+      });
+    }
     this.art.setAlpha(0).setX(990);
     this.tweens.add({ targets: this.art, alpha: 1, x: 950, duration: 220, ease: "Cubic.easeOut" });
 
@@ -309,7 +383,14 @@ export class MenuScene extends Phaser.Scene {
     STAT_LABELS.forEach(([k, label], i) => {
       const y = 54 + i * 17;
       d.add(text(this, 0, y, label, 13, "#9fb8cc", "700"));
-      for (let s = 0; s < 5; s += 1) d.add(this.add.rectangle(75 + s * 28, y + 3, 24, 9, s < hero.stats[k] ? hero.color : 0x1d2b3a).setOrigin(0));
+      for (let s = 0; s < 5; s += 1) {
+        const filled = s < hero.stats[k];
+        const bar = this.add.rectangle(75 + s * 28, y + 3, filled ? 2 : 24, 9, filled ? hero.color : 0x1d2b3a).setOrigin(0);
+        d.add(bar);
+        if (filled) {
+          this.tweens.add({ targets: bar, width: 24, duration: 180 + s * 35, ease: "Cubic.easeOut" });
+        }
+      }
     });
     const skills = [
       { key: "J", slot: "basic", name: hero.basic.name, desc: hero.basic.desc },
@@ -317,9 +398,11 @@ export class MenuScene extends Phaser.Scene {
     ];
     skills.forEach((s, i) => {
       const y = 128 + i * 40;
-      d.add(addImg(this, 16, y + 15, `${hero.id}_icon_${s.slot}`).setDisplaySize(30, 30));
-      d.add(text(this, 40, y, `${s.key} · ${s.name}`, 14, "#ffffff", "800"));
-      d.add(text(this, 40, y + 17, s.desc, 12, "#9fb8cc", "600"));
+      const rowBg = this.add.rectangle(0, y - 2, 536, 36, 0x071525, 0.72).setOrigin(0).setStrokeStyle(1, hero.color, s.slot === "ultimate" ? 0.55 : 0.22);
+      d.add(rowBg);
+      d.add(addImg(this, 20, y + 16, `${hero.id}_icon_${s.slot}`).setDisplaySize(30, 30));
+      d.add(text(this, 44, y, `${s.key} · ${s.name}`, 14, s.slot === "ultimate" ? "#ffe45c" : "#ffffff", "800"));
+      d.add(text(this, 44, y + 17, s.desc, 12, "#9fb8cc", "600"));
     });
     if (twoPlayer) {
       const p2 = unlocked[this.picks[1]] ?? unlocked[0];

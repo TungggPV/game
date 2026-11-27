@@ -338,19 +338,18 @@ export class Fx {
 
   /** Animated impact ground crack decal that fades smoothly into the arena floor. */
   groundCrack(x: number, scale = 1, tint = 0x18e6ff, duration = 900) {
-    if (!this.scene.textures.exists("fx_ground_crack")) return;
-    const crack = this.scene.add
-      .image(x, GROUND_Y + 2, "fx_ground_crack")
+    if (!hasTex(this.scene, "fx_ground_crack")) return;
+    const crack = addImg(this.scene, x, GROUND_Y + 2, "fx_ground_crack")
       .setOrigin(0.5, 0.5)
       .setTint(tint)
       .setBlendMode(ADD)
-      .setScale(scale * 0.65, scale * 0.34)
-      .setAlpha(0.9)
+      .setScale(scale * 0.78, scale * 0.38)
+      .setAlpha(0.92)
       .setDepth(DEPTH.shadow + 1);
     this.scene.tweens.add({
       targets: crack,
-      scaleX: scale * 0.9,
-      scaleY: scale * 0.44,
+      scaleX: scale * 1.05,
+      scaleY: scale * 0.48,
       alpha: 0,
       duration,
       ease: "Cubic.easeOut",
@@ -358,73 +357,214 @@ export class Fx {
     });
   }
 
-  /**
-   * Multi-frame painted slash crescent sweeping across the front of the attacker (`dir`),
-   * paired with white core highlight & tip sparks.
-   */
-  slash(x: number, y: number, dir: number, palette: Palette, opts: { scale?: number; tilt?: number; sweep?: number; duration?: number; thin?: boolean } = {}) {
-    const scale = opts.scale ?? 1;
-    const tilt = Phaser.Math.Clamp(opts.tilt ?? 0, -0.32, 0.32);
-    const sweep = Math.min(0.78, opts.sweep ?? 0.65);
-    const duration = opts.duration ?? 240;
-    const flip = dir < 0;
-    const startRot = (tilt - sweep * 0.32) * dir;
-    const endRot = (tilt + sweep * 0.32) * dir;
-    const sx = scale * 0.85;
-    const sy = scale * (opts.thin ? 0.65 : 0.9);
-    const slashFrames = fxSeq("fx_slash_anim", 8);
+  /** Arcane-tech casting sigil under boots and/or upright behind the caster. */
+  castSigil(x: number, y: number, palette: Palette, scale = 1, duration = 480, upright = false) {
+    if (!this.scene.textures.exists("magic_sigil")) return;
+    const ground = this.scene.add
+      .image(x, GROUND_Y - 2, "magic_sigil")
+      .setTint(palette.main)
+      .setBlendMode(ADD)
+      .setScale(scale * 0.24, scale * 0.07)
+      .setAlpha(0.95)
+      .setDepth(DEPTH.shadow + 2);
+    this.scene.tweens.add({
+      targets: ground,
+      scaleX: scale * 0.92,
+      scaleY: scale * 0.26,
+      rotation: 1.85,
+      alpha: 0,
+      duration,
+      ease: "Cubic.easeOut",
+      onComplete: () => ground.destroy(),
+    });
 
-    this.playAnim(x + dir * 24 * scale, y, slashFrames, {
-      scale: sx,
-      endScale: sx * 1.18,
-      scaleY: sy / sx,
+    if (upright) {
+      const halo = this.scene.add
+        .image(x, y, "magic_sigil")
+        .setTint(palette.light)
+        .setBlendMode(ADD)
+        .setScale(scale * 0.18)
+        .setAlpha(0.92)
+        .setDepth(DEPTH.hero - 1);
+      this.scene.tweens.add({
+        targets: halo,
+        scale: scale * 0.72,
+        rotation: -1.6,
+        alpha: 0,
+        duration: Math.round(duration * 0.92),
+        ease: "Back.easeOut",
+        onComplete: () => halo.destroy(),
+      });
+    }
+  }
+
+  /** Crystalline glass / dimensional reality shatter burst. */
+  screenShatter(x: number, y: number, palette: Palette, count = 16, radius = 220) {
+    if (this.scene.textures.exists("shock_wave")) {
+      this.ring(x, y, palette.light, radius * 1.15, 320, 1, "shock_wave");
+    }
+    const tex = this.scene.textures.exists("screen_shard") ? "screen_shard" : "shard";
+    this.particles(
+      x,
+      y,
+      tex,
+      {
+        speed: { min: 280, max: 980 },
+        angle: { min: 0, max: 360 },
+        lifespan: { min: 320, max: 640 },
+        scale: { start: tex === "screen_shard" ? 0.52 : 1.1, end: 0.05 },
+        rotate: { start: 0, end: 540 },
+        alpha: { start: 0.95, end: 0 },
+        color: [0xffffff, palette.light, palette.main],
+        blendMode: ADD,
+        gravityY: 520,
+      },
+      count,
+      DEPTH.fx + 5,
+    );
+  }
+
+  /**
+   * 3-layer high-res anime chromatic blade crescent (`dark` aura + `main` body + `white` razor core)
+   * layered with dynamic turbulence wisps, apex glint, and tangential spark fountain.
+   */
+  slash(
+    x: number,
+    y: number,
+    dir: number,
+    palette: Palette,
+    opts: { scale?: number; tilt?: number; sweep?: number; duration?: number; thin?: boolean; cross?: boolean } = {},
+  ) {
+    const scale = opts.scale ?? 1;
+    const tilt = Phaser.Math.Clamp(opts.tilt ?? 0, -0.45, 0.45);
+    const sweep = Math.min(0.95, opts.sweep ?? 0.72);
+    const duration = opts.duration ?? 230;
+    const flip = dir < 0;
+    const startRot = (tilt - sweep * 0.42) * dir;
+    const endRot = (tilt + sweep * 0.42) * dir;
+    const syRatio = opts.thin ? 0.68 : 0.94;
+    const cx = x + dir * 26 * scale;
+
+    if (this.scene.textures.exists("blade_crescent")) {
+      const mkArc = (tint: number, sc: number, dur: number, alpha: number, depthOff: number) => {
+        const arc = this.scene.add
+          .image(cx, y, "blade_crescent")
+          .setTint(tint)
+          .setFlipX(flip)
+          .setBlendMode(ADD)
+          .setRotation(startRot)
+          .setScale(sc * 0.56, sc * 0.56 * syRatio)
+          .setAlpha(alpha)
+          .setDepth(DEPTH.fx + depthOff);
+        this.scene.tweens.add({
+          targets: arc,
+          rotation: endRot,
+          scaleX: sc * 0.74,
+          scaleY: sc * 0.74 * syRatio,
+          alpha: 0,
+          duration: dur,
+          ease: "Cubic.easeOut",
+          onComplete: () => arc.destroy(),
+        });
+      };
+      mkArc(palette.dark, scale * 1.12, duration + 40, 0.75, 1);
+      mkArc(palette.main, scale * 1.0, duration, 0.96, 2);
+      mkArc(0xffffff, scale * 0.86, Math.round(duration * 0.74), 0.92, 3);
+    }
+
+    // Subtle painted flame/plasma turbulence trail
+    const slashFrames = fxSeq("fx_slash_anim", 8);
+    this.playAnim(cx - dir * 6 * scale, y, slashFrames, {
+      scale: scale * 0.82,
+      endScale: scale * 1.08,
+      scaleY: syRatio,
       rotation: startRot,
       endRotation: endRot,
       tint: palette.main,
       flipX: flip,
       duration,
-      depth: DEPTH.fx + 1,
-      alpha: 0.86,
-    });
-    this.playAnim(x + dir * 28 * scale, y, slashFrames.slice(1, 7), {
-      scale: sx * 0.86,
-      endScale: sx * 1.02,
-      scaleY: (sy / sx) * 0.88,
-      rotation: startRot,
-      endRotation: endRot,
-      tint: 0xffffff,
-      flipX: flip,
-      duration: Math.round(duration * 0.82),
       depth: DEPTH.fx + 2,
-      alpha: 0.45,
+      alpha: 0.52,
     });
 
+    // Apex anime impact cross glint on medium/heavy swings
+    if (scale >= 1.2 && this.scene.textures.exists("impact_cross")) {
+      const glint = this.scene.add
+        .image(cx + dir * 56 * scale, y + tilt * 30, "impact_cross")
+        .setTint(palette.light)
+        .setBlendMode(ADD)
+        .setScale(scale * 0.38)
+        .setRotation(Math.random() * 0.6)
+        .setDepth(DEPTH.fx + 4);
+      this.scene.tweens.add({
+        targets: glint,
+        scale: scale * 0.08,
+        alpha: 0,
+        rotation: glint.rotation + 0.8 * dir,
+        duration: 170,
+        ease: "Quad.easeOut",
+        onComplete: () => glint.destroy(),
+      });
+    }
+
     const tipA = (flip ? Math.PI : 0) + endRot;
-    const tipR = 72 * scale;
-    this.particles(x + dir * 20 * scale + Math.cos(tipA) * tipR, y + Math.sin(tipA) * tipR, "streak", {
-      speed: { min: 150, max: 420 },
-      angle: { min: (tipA * toDeg) - 35, max: (tipA * toDeg) + 35 },
-      lifespan: { min: 140, max: 280 },
-      scale: { start: 0.4, end: 0 },
-      color: [0xffffff, palette.main],
-      blendMode: ADD,
-      rotate: alignToVelocity,
-    }, Math.round(5 * scale));
+    const tipR = 76 * scale;
+    this.particles(
+      x + dir * 22 * scale + Math.cos(tipA) * tipR,
+      y + Math.sin(tipA) * tipR,
+      "streak",
+      {
+        speed: { min: 190, max: 540 },
+        angle: { min: tipA * toDeg - 38, max: tipA * toDeg + 38 },
+        lifespan: { min: 150, max: 300 },
+        scale: { start: 0.5, end: 0 },
+        color: [0xffffff, palette.light, palette.main],
+        blendMode: ADD,
+        rotate: alignToVelocity,
+      },
+      Math.round(7 * scale),
+    );
+
+    if (opts.cross) {
+      this.scene.time.delayedCall(45, () => {
+        this.slash(x, y, dir, palette, { ...opts, tilt: -tilt || 0.28, scale: scale * 0.94, cross: false });
+      });
+    }
   }
 
   hit(x: number, y: number, dir: number, palette: Palette, heavy = false) {
+    if (this.scene.textures.exists("impact_cross")) {
+      const cross = this.scene.add
+        .image(x, y, "impact_cross")
+        .setTint(heavy ? 0xffffff : palette.light)
+        .setBlendMode(ADD)
+        .setScale(heavy ? 0.95 : 0.56)
+        .setRotation((Math.random() - 0.5) * 0.9)
+        .setDepth(DEPTH.fx + 4);
+      this.scene.tweens.add({
+        targets: cross,
+        scale: heavy ? 1.35 : 0.82,
+        alpha: 0,
+        duration: heavy ? 200 : 135,
+        ease: "Cubic.easeOut",
+        onComplete: () => cross.destroy(),
+      });
+    }
     this.playAnim(x, y, fxSeq("fx_hit", 8), {
-      scale: heavy ? 1.1 : 0.72,
-      endScale: heavy ? 1.42 : 0.96,
+      scale: heavy ? 1.05 : 0.68,
+      endScale: heavy ? 1.38 : 0.92,
       rotation: (Math.random() - 0.5) * 0.6,
-      tint: palette.light,
+      tint: palette.main,
       flipX: dir < 0,
-      duration: heavy ? 220 : 150,
-      depth: DEPTH.fx + 2,
+      duration: heavy ? 210 : 145,
+      depth: DEPTH.fx + 3,
+      alpha: 0.85,
     });
-    this.glow(x, y, palette.main, heavy ? 2.2 : 1.3, 180);
-    this.sparks(x, y, palette.main, dir, heavy ? 12 : 7, heavy ? 820 : 600);
-    if (heavy) this.ring(x, y, palette.light, 70, 260);
+    this.glow(x, y, palette.main, heavy ? 2.0 : 1.15, 170);
+    this.sparks(x, y, palette.light, dir, heavy ? 15 : 8, heavy ? 920 : 650, 58);
+    if (heavy) {
+      this.ring(x, y, palette.light, 95, 240, 1, this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring");
+    }
   }
 
   explosion(x: number, y: number, palette: Palette, radius = 120, smoky = true) {
@@ -646,32 +786,52 @@ export class Fx {
     this.charge(x, y, palette, duration, 150, 18);
   }
 
-  /** Crisp anime star flare + crossed light beams + staggered shockwaves. */
+  /** Crisp anime star flare + crossed light beams + refractive shockwaves (zero milky blow-out). */
   impactBurst(x: number, y: number, palette: Palette, scale = 1.4) {
-    this.flashCore(x, y, scale * 1.25, 220);
-    this.glow(x, y, palette.main, scale * 2.4, 340, DEPTH.fx + 2);
+    if (this.scene.textures.exists("impact_cross")) {
+      const flare = this.scene.add
+        .image(x, y, "impact_cross")
+        .setTint(0xffffff)
+        .setBlendMode(ADD)
+        .setScale(scale * 0.85)
+        .setRotation(Math.random() * 0.5)
+        .setDepth(DEPTH.fx + 5);
+      this.scene.tweens.add({
+        targets: flare,
+        scale: scale * 1.45,
+        rotation: flare.rotation + 0.45,
+        alpha: 0,
+        duration: 240,
+        ease: "Cubic.easeOut",
+        onComplete: () => flare.destroy(),
+      });
+    } else {
+      this.flashCore(x, y, scale * 1.15, 200);
+    }
+    this.glow(x, y, palette.main, scale * 1.75, 290, DEPTH.fx + 2);
     for (const rot of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
       const beam = this.scene.add
         .image(x, y, "streak")
         .setTint(rot === 0 || rot === Math.PI / 2 ? 0xffffff : palette.light)
         .setBlendMode(ADD)
         .setRotation(rot)
-        .setScale(scale * (rot % (Math.PI / 2) === 0 ? 2.8 : 1.9), scale * 0.55)
+        .setScale(scale * (rot % (Math.PI / 2) === 0 ? 2.7 : 1.85), scale * 0.48)
         .setDepth(DEPTH.fx + 4);
       this.scene.tweens.add({
         targets: beam,
         scaleX: beam.scaleX * 1.55,
         scaleY: 0.04,
         alpha: 0,
-        duration: 240,
+        duration: 230,
         ease: "Cubic.easeOut",
         onComplete: () => beam.destroy(),
       });
     }
-    this.shockRing(x, y, Math.round(145 * scale), 0xffffff, 220);
-    this.shockRing(x, y, Math.round(230 * scale), palette.main, 340);
-    this.sparks(x, y, palette.light, 1, Math.round(10 * scale), 950, 180);
-    this.sparks(x, y, palette.main, -1, Math.round(10 * scale), 950, 180);
+    const waveTex = this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring";
+    this.ring(x, y, palette.light, Math.round(135 * scale), 240, 1, waveTex);
+    this.ring(x, y, palette.main, Math.round(215 * scale), 360, 1, waveTex);
+    this.sparks(x, y, palette.light, 1, Math.round(11 * scale), 980, 180);
+    this.sparks(x, y, palette.main, -1, Math.round(11 * scale), 980, 180);
   }
 
   /** Glowing fissure + ground crack decal + lingering floor embers. */
@@ -714,23 +874,27 @@ export class Fx {
         .setDepth(DEPTH.text);
       this.textPool.push(t);
     }
-    const startX = x + (Math.random() - 0.5) * 30;
+    const spreadX = (Math.random() - 0.5) * 56;
+    const startX = x + spreadX * 0.35;
     this.scene.tweens.killTweensOf(t);
+    const big = crit || value >= 65;
     t.setPosition(startX, y)
-      .setText(crit ? `${value}!` : String(value))
-      .setFontSize(crit ? "34px" : "24px")
-      .setColor(crit ? "#ffe45c" : hex(color))
+      .setText(crit ? `✦ ${value}!` : String(value))
+      .setFontSize(crit ? "38px" : big ? "30px" : "25px")
+      .setColor(crit ? "#ffe45c" : color !== 0xffffff ? hex(color) : "#f8fafc")
+      .setStroke(crit ? "#6a1208" : "#040812", crit ? 7 : 5)
       .setAlpha(1)
-      .setScale(crit ? 1.6 : 1.25)
+      .setScale(crit ? 1.75 : big ? 1.42 : 1.24)
+      .setRotation((Math.random() - 0.5) * 0.12)
       .setVisible(true);
 
-    this.scene.tweens.add({ targets: t, scale: 1, duration: 160, ease: "Back.easeOut" });
-    this.scene.tweens.add({ targets: t, y: y - 64, duration: 700, ease: "Cubic.easeOut" });
+    this.scene.tweens.add({ targets: t, scale: 1, rotation: 0, duration: 170, ease: "Back.easeOut" });
+    this.scene.tweens.add({ targets: t, x: startX + spreadX, y: y - (crit ? 82 : 62), duration: 680, ease: "Cubic.easeOut" });
     this.scene.tweens.add({
       targets: t,
       alpha: 0,
       delay: 420,
-      duration: 280,
+      duration: 260,
       onComplete: () => {
         t.setVisible(false);
       },

@@ -109,8 +109,74 @@ def heal_narrow_limb_slits(arr: np.ndarray) -> None:
         arr[fy, fx] = col
 
 
-def polish_sprite(path: Path, is_actor: bool) -> Image.Image:
+def polish_fx_sprite(im: Image.Image, key: str) -> Image.Image:
+    """Strip muddy AI sheet-grey rectangular halos from fx_* frames so ADD blending stays razor clean."""
+    arr = np.array(im, dtype=np.float32)
+    h, w = arr.shape[:2]
+    if h < 16 or w < 16:
+        return im
+
+    rgb = arr[..., :3] / 255.0
+    a = arr[..., 3] / 255.0
+    max_c = rgb.max(axis=2)
+    min_c = rgb.min(axis=2)
+    sat = max_c - min_c
+
+    # Normal-blend solid props (earth spire, ice monolith): flood-remove low-sat light-grey border haze
+    if key.startswith(("fx_earth_spire", "fx_ice_monolith")):
+        haze = (a > 0.02) & (sat < 0.16) & (min_c > 0.48) & (max_c < 0.94)
+        vis = np.zeros((h, w), dtype=bool)
+        q: deque[tuple[int, int]] = deque()
+        for x in range(w):
+            for y in (0, h - 1):
+                if haze[y, x] and not vis[y, x]:
+                    vis[y, x] = True
+                    q.append((y, x))
+        for y in range(h):
+            for x in (0, w - 1):
+                if haze[y, x] and not vis[y, x]:
+                    vis[y, x] = True
+                    q.append((y, x))
+        while q:
+            cy, cx = q.popleft()
+            a[cy, cx] = 0.0
+            for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                if 0 <= ny < h and 0 <= nx < w and not vis[ny, nx] and haze[ny, nx]:
+                    vis[ny, nx] = True
+                    q.append((ny, nx))
+        arr[..., 3] = np.clip(a * 255.0, 0, 255)
+        return Image.fromarray(arr.astype(np.uint8), "RGBA")
+
+    # Soft rectangular edge vignette so no FX frame ever shows a hard box edge under ADD blend
+    yy = np.linspace(-1.0, 1.0, h, dtype=np.float32)[:, None]
+    xx = np.linspace(-1.0, 1.0, w, dtype=np.float32)[None, :]
+    box_dist = np.maximum(np.abs(xx), np.abs(yy))
+    edge_fade = np.clip((1.0 - box_dist) / 0.14, 0.0, 1.0)
+
+    p98_sat = float(np.percentile(sat[a > 0.08], 98)) if np.any(a > 0.08) else 0.0
+    if p98_sat < 0.16:
+        # Monochrome white tint-mask FX (fx_slash_anim, fx_blast_anim, fx_hit, fx_ground_crack)
+        lum = rgb.mean(axis=2)
+        clean_a = a * (np.clip((lum - 0.56) / 0.38, 0.0, 1.0) ** 1.55) * edge_fade
+        arr[..., :3] = 255.0
+        arr[..., 3] = np.clip(clean_a * 255.0, 0, 255)
+    else:
+        # Colored elemental FX: preserve vivid saturated energy & blazing hot core, strip dull grey smoke box
+        vivid = np.clip((sat - 0.05) / 0.22, 0.0, 1.0)
+        hot_core = np.clip((min_c - 0.65) / 0.22, 0.0, 1.0) * np.clip((a - 0.55) / 0.35, 0.0, 1.0)
+        energy_mask = np.maximum(vivid, hot_core) ** 1.4
+        clean_a = a * energy_mask * edge_fade
+        boosted_rgb = np.clip((rgb - 0.05) * 1.12 + 0.03, 0.0, 1.0)
+        arr[..., :3] = boosted_rgb * 255.0
+        arr[..., 3] = np.clip(clean_a * 255.0, 0, 255)
+
+    return Image.fromarray(arr.astype(np.uint8), "RGBA")
+
+
+def polish_sprite(path: Path, key: str, is_actor: bool) -> Image.Image:
     im = Image.open(path).convert("RGBA")
+    if key.startswith("fx_"):
+        return polish_fx_sprite(im, key)
     if is_actor:
         arr = np.array(im, dtype=np.uint8)
         scrub_grey_pockets(arr)
@@ -148,7 +214,7 @@ def main() -> None:
             if not p.exists():
                 raise FileNotFoundError(f"Missing sprite file for {key}: {p}")
             is_actor = not key.startswith(("fx_", "item_", "prop_")) and "_icon_" not in key and not key.endswith("_art")
-            im = polish_sprite(p, is_actor=is_actor)
+            im = polish_sprite(p, key=key, is_actor=is_actor)
             unique_items[fname] = {"img": im, "w": im.width, "h": im.height}
 
     # Sort tallest first (FFD Shelf / MaxRects shelf packing) for tight 2048x2048 packing

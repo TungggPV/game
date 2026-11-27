@@ -474,6 +474,191 @@ const TEXTURES: Record<string, [number, number, Draw]> = {
     c.moveTo(cx, 30); c.lineTo(cx + 9, 54); c.lineTo(cx, 78); c.lineTo(cx - 9, 54);
     c.closePath(); c.fill();
   }],
+  blade_crescent: [384, 384, (c, w, h) => {
+    const cx = w * 0.44;
+    const cy = h * 0.5;
+    // Soft outer energy bloom along the crescent belly
+    for (let i = 0; i < 18; i += 1) {
+      const t = i / 17;
+      const r = w * (0.44 - t * 0.14);
+      const span = Math.PI * (0.64 - t * 0.26);
+      c.strokeStyle = `rgba(255,255,255,${(1 - t) ** 1.7 * 0.34})`;
+      c.lineWidth = 14 - t * 8;
+      c.lineCap = "round";
+      c.beginPath();
+      c.arc(cx, cy, r, -span, span);
+      c.stroke();
+    }
+    // Crisp razor crescent body (outer arc minus shifted inner arc -> needle-sharp tips)
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, w * 0.45, -Math.PI * 0.62, Math.PI * 0.62, false);
+    c.arc(cx - w * 0.11, cy, w * 0.425, Math.PI * 0.54, -Math.PI * 0.54, true);
+    c.closePath();
+    const grad = c.createRadialGradient(cx, cy, w * 0.2, cx + w * 0.06, cy, w * 0.47);
+    grad.addColorStop(0, "rgba(255,255,255,0.08)");
+    grad.addColorStop(0.68, "rgba(255,255,255,0.85)");
+    grad.addColorStop(0.92, "rgba(255,255,255,1)");
+    grad.addColorStop(1, "rgba(255,255,255,0.95)");
+    c.fillStyle = grad;
+    c.fill();
+    c.restore();
+    // Blazing leading-edge spine
+    c.strokeStyle = "rgba(255,255,255,1)";
+    c.lineWidth = 5.5;
+    c.lineCap = "round";
+    c.beginPath();
+    c.arc(cx, cy, w * 0.442, -Math.PI * 0.52, Math.PI * 0.52);
+    c.stroke();
+    // Kinetic trailing speed wisps streaming behind the slash edge
+    for (let i = -4; i <= 4; i += 1) {
+      const a = i * 0.24;
+      const ex = cx + Math.cos(a) * w * 0.43;
+      const ey = cy + Math.sin(a) * w * 0.43;
+      const len = w * (0.22 - Math.abs(i) * 0.028);
+      const wg = c.createLinearGradient(ex - len, ey, ex, ey);
+      wg.addColorStop(0, "rgba(255,255,255,0)");
+      wg.addColorStop(1, "rgba(255,255,255,0.78)");
+      c.strokeStyle = wg;
+      c.lineWidth = i === 0 ? 4 : 2.4;
+      c.beginPath();
+      c.moveTo(ex - len, ey - Math.sin(a) * 6);
+      c.lineTo(ex, ey);
+      c.stroke();
+    }
+  }],
+  blade_wave: [320, 256, (c, w, h) => {
+    const cy = h / 2;
+    // Supersonic swept projectile crescent facing right
+    const wg = c.createLinearGradient(w * 0.08, cy, w * 0.94, cy);
+    wg.addColorStop(0, "rgba(255,255,255,0)");
+    wg.addColorStop(0.45, "rgba(255,255,255,0.55)");
+    wg.addColorStop(0.85, "rgba(255,255,255,0.98)");
+    wg.addColorStop(1, "rgba(255,255,255,1)");
+    c.fillStyle = wg;
+    c.beginPath();
+    c.moveTo(w * 0.96, cy);
+    c.quadraticCurveTo(w * 0.68, h * 0.04, w * 0.1, h * 0.08);
+    c.quadraticCurveTo(w * 0.56, cy * 0.72, w * 0.64, cy);
+    c.quadraticCurveTo(w * 0.56, h - cy * 0.72, w * 0.1, h * 0.92);
+    c.quadraticCurveTo(w * 0.68, h * 0.96, w * 0.96, cy);
+    c.closePath();
+    c.fill();
+    // Bright nose lance
+    c.fillStyle = radial(c, w * 0.8, cy, w * 0.24, [[0, 1], [0.45, 0.75], [1, 0]]);
+    c.fillRect(0, 0, w, h);
+  }],
+  magic_sigil: [384, 384, (c, w, h) => {
+    const r = w / 2;
+    c.translate(r, r);
+    c.strokeStyle = "rgba(255,255,255,0.92)";
+    c.lineWidth = 3.5;
+    c.beginPath(); c.arc(0, 0, r - 10, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 2;
+    c.beginPath(); c.arc(0, 0, r - 28, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.arc(0, 0, r * 0.56, 0, Math.PI * 2); c.stroke();
+    // Outer degree ticks & rune notches
+    for (let i = 0; i < 36; i += 1) {
+      const a = (i / 36) * Math.PI * 2;
+      const major = i % 3 === 0;
+      c.lineWidth = major ? 3 : 1.5;
+      c.strokeStyle = `rgba(255,255,255,${major ? 0.95 : 0.48})`;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * (r - 26), Math.sin(a) * (r - 26));
+      c.lineTo(Math.cos(a) * (r - (major ? 11 : 17)), Math.sin(a) * (r - (major ? 11 : 17)));
+      c.stroke();
+    }
+    // Inscribed twin counter-rotated triangles (hexagram) + inner diamond star
+    c.strokeStyle = "rgba(255,255,255,0.86)";
+    c.lineWidth = 2.4;
+    for (const offset of [0, Math.PI / 3]) {
+      c.beginPath();
+      for (let i = 0; i <= 3; i += 1) {
+        const a = offset + (i * Math.PI * 2) / 3;
+        const px = Math.cos(a) * (r - 30);
+        const py = Math.sin(a) * (r - 30);
+        if (i === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    // 6 glowing power nodes around the hexagram vertices
+    c.fillStyle = "rgba(255,255,255,0.96)";
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i * Math.PI) / 3;
+      c.beginPath();
+      c.arc(Math.cos(a) * (r - 30), Math.sin(a) * (r - 30), 5.5, 0, Math.PI * 2);
+      c.fill();
+    }
+  }],
+  impact_cross: [256, 256, (c, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    c.translate(cx, cy);
+    c.fillStyle = radial(c, 0, 0, w * 0.22, [[0, 1], [0.45, 0.75], [1, 0]]);
+    c.fillRect(-cx, -cy, w, h);
+    const spike = (ang: number, len: number, thick: number, alpha: number) => {
+      c.save();
+      c.rotate(ang);
+      c.fillStyle = `rgba(255,255,255,${alpha})`;
+      c.beginPath();
+      c.moveTo(-len, 0);
+      c.quadraticCurveTo(0, -thick, len, 0);
+      c.quadraticCurveTo(0, thick, -len, 0);
+      c.closePath();
+      c.fill();
+      c.restore();
+    };
+    spike(0.14, w * 0.49, 8.5, 1);
+    spike(Math.PI / 2 + 0.14, w * 0.44, 7, 0.95);
+    spike(Math.PI / 4 + 0.14, w * 0.31, 4.5, 0.8);
+    spike(-Math.PI / 4 + 0.14, w * 0.31, 4.5, 0.8);
+  }],
+  shock_wave: [256, 256, (c, w) => {
+    const r = w / 2;
+    c.fillStyle = radial(c, r, r, r, [
+      [0, 0],
+      [0.64, 0],
+      [0.72, 0.42],
+      [0.77, 0.06],
+      [0.89, 0.98],
+      [0.95, 0.42],
+      [1, 0],
+    ]);
+    c.fillRect(0, 0, w, w);
+    c.translate(r, r);
+    c.strokeStyle = "rgba(255,255,255,0.75)";
+    c.lineWidth = 2;
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * (r * 0.76), Math.sin(a) * (r * 0.76));
+      c.lineTo(Math.cos(a) * (r * 0.94), Math.sin(a) * (r * 0.94));
+      c.stroke();
+    }
+  }],
+  screen_shard: [96, 96, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.5, "rgba(255,255,255,0.68)");
+    g.addColorStop(1, "rgba(255,255,255,0.22)");
+    c.fillStyle = g;
+    c.strokeStyle = "rgba(255,255,255,0.98)";
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.moveTo(w * 0.14, h * 0.08);
+    c.lineTo(w * 0.92, h * 0.28);
+    c.lineTo(w * 0.66, h * 0.94);
+    c.lineTo(w * 0.08, h * 0.62);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    // Specular facet split line
+    c.beginPath();
+    c.moveTo(w * 0.14, h * 0.08);
+    c.lineTo(w * 0.66, h * 0.94);
+    c.stroke();
+  }],
 };
 
 export class BootScene extends Phaser.Scene {

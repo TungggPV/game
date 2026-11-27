@@ -324,6 +324,35 @@ export class Hero extends Actor {
     this.setState("dash", DASH_TIME);
     this.impulse(1.25, 0.82);
     this.scene.fx.dust(this.x, this.facing, 1.2);
+    if (this.scene.textures.exists("shock_wave")) {
+      this.scene.fx.ring(this.x, this.cy, this.pal.light, 86, 220, 0.55, "shock_wave");
+    }
+    if (this.scene.textures.exists("blade_wave")) {
+      const wake = this.scene.add
+        .image(this.x + this.facing * 26, this.cy, "blade_wave")
+        .setTint(this.pal.main)
+        .setFlipX(this.facing < 0)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(0.42, 0.36)
+        .setAlpha(0.75)
+        .setDepth(DEPTH.fx + 2);
+      this.scene.tweens.add({
+        targets: wake,
+        x: this.x + this.facing * 135,
+        scaleX: 0.72,
+        alpha: 0,
+        duration: 180,
+        ease: "Cubic.easeOut",
+        onComplete: () => wake.destroy(),
+      });
+    }
+    for (const ms of [25, 65, 110]) {
+      this.scene.time.delayedCall(ms, () => {
+        if (!this.dead && this.state === "dash") {
+          this.scene.fx.afterimage(this.sprite, ms === 65 ? this.pal.light : this.pal.main, 0.42, 200);
+        }
+      });
+    }
     sfx.dash();
     return true;
   }
@@ -338,27 +367,70 @@ export class Hero extends Actor {
     if (this.onGround) this.vx = this.facing * (this.comboStep === 3 ? 360 : 180);
     else this.vy = Math.min(this.vy, -120);
     sfx.comboSwing(this.comboStep, this.def.element);
-    if (this.comboStep === 3) voice.playKiai(3);
+    if (this.comboStep === 3 || (this.comboStep === 1 && Math.random() < 0.35)) {
+      voice.playKiai(this.comboStep, this.def.id);
+    }
     this.impulse(1.1, 0.94);
   }
 
   private doMelee() {
     const b = this.def.basic;
     const finisher = this.comboStep === 3;
-    const range = b.range * (finisher ? 1.25 : 1);
+    const range = b.range * (finisher ? 1.28 : 1.05);
     const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x - 10 : this.x - range + 10, this.y - 150, range, 140);
     const step = this.comboStep;
-    const tilt = step === 1 ? -0.18 : step === 2 ? 0.18 : 0;
-    this.scene.fx.slash(this.x + this.facing * range * 0.42, this.y - 88, this.facing, this.pal, {
-      scale: finisher ? 1.45 : 1.1,
+    const tilt = step === 1 ? -0.24 : step === 2 ? 0.24 : -0.22;
+    const fxX = this.x + this.facing * range * 0.44;
+    const fxY = this.y - 88;
+
+    this.scene.fx.slash(fxX, fxY, this.facing, this.pal, {
+      scale: finisher ? 1.58 : step === 2 ? 1.24 : 1.12,
       tilt,
-      sweep: finisher ? 0.82 : 0.6,
-      duration: finisher ? 280 : 200,
-      thin: !finisher,
+      sweep: finisher ? 0.88 : 0.68,
+      duration: finisher ? 270 : 195,
+      thin: step === 1,
+      cross: finisher,
     });
-    if (finisher) this.scene.fx.dust(this.x, this.facing, 1);
-    if (finisher && !this.onGround) {
-      this.vy = Math.max(this.vy, 900);
+
+    if (finisher) {
+      this.scene.fx.dust(this.x, this.facing, 1.3);
+      this.scene.fx.castSigil(this.x, this.cy, this.pal, 0.88, 360, false);
+      const tipX = this.x + this.facing * range * 0.82;
+      switch (this.def.element) {
+        case "plasma":
+          this.scene.fx.impactBurst(tipX, fxY, this.pal, 0.82);
+          break;
+        case "fire":
+          this.scene.fx.playAnim(tipX, GROUND_Y + 6, ["fx_fire_vortex_1", "fx_fire_vortex_2", "fx_fire_vortex_3", "fx_fire_vortex_4", "fx_fire_vortex_5", "fx_fire_vortex_6", "fx_fire_vortex_7", "fx_fire_vortex_8"], {
+            originY: 1, flipX: this.facing < 0, scale: 1.05, endScale: 1.35, duration: 300,
+          });
+          this.scene.fx.groundScorch(tipX, this.pal.main, 0.9, 750);
+          break;
+        case "volt":
+          this.scene.fx.lightning(this.cx, fxY, tipX + this.facing * 45, fxY, this.pal.light, 1.15, 2, 190);
+          break;
+        case "wind":
+          this.scene.fx.playAnim(tipX, GROUND_Y + 6, ["fx_wind_tornado_1", "fx_wind_tornado_2", "fx_wind_tornado_3", "fx_wind_tornado_4", "fx_wind_tornado_5", "fx_wind_tornado_6", "fx_wind_tornado_7", "fx_wind_tornado_8"], {
+            originY: 1, scale: 0.95, endScale: 1.22, duration: 290,
+          });
+          break;
+        case "earth":
+          this.scene.fx.playAnim(tipX, GROUND_Y + 6, ["fx_earth_spire_1", "fx_earth_spire_2", "fx_earth_spire_3", "fx_earth_spire_4", "fx_earth_spire_5", "fx_earth_spire_6", "fx_earth_spire_7", "fx_earth_spire_8"], {
+            originY: 1, blendMode: Phaser.BlendModes.NORMAL, scale: 0.96, endScale: 1.15, duration: 420,
+          });
+          this.scene.fx.groundScorch(tipX, this.pal.main, 1.05, 850);
+          break;
+        case "cryo":
+          this.scene.fx.screenShatter(tipX, fxY, this.pal, 9, 130);
+          break;
+        case "void":
+          this.scene.fx.playAnim(tipX, fxY, ["fx_void_rift_1", "fx_void_rift_2", "fx_void_rift_3", "fx_void_rift_4", "fx_void_rift_5", "fx_void_rift_6", "fx_void_rift_7", "fx_void_rift_8"], {
+            scale: 0.95, endScale: 1.25, duration: 280,
+          });
+          this.scene.fx.screenShatter(tipX, fxY, this.pal, 8, 125);
+          break;
+      }
+      if (!this.onGround) this.vy = Math.max(this.vy, 900);
     }
     const hits = this.scene.meleeHit(this, rect, {
       damage: b.combo[this.comboStep - 1],
@@ -427,6 +499,7 @@ export class Hero extends Actor {
 
   protected onHurt(hit: Hit, dealt: number) {
     sfx.hurt();
+    voice.playHurt(this.def.id);
     this.scene.fx.number(this.cx, this.y - 160, dealt, 0xff5a6a);
     this.gainEnergy(3);
     this.facing = -hit.dir || this.facing;

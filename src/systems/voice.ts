@@ -1,13 +1,15 @@
-// Expressive neural character & announcer voice playback system with studio FX & priority queueing.
+// Expressive neural character & announcer voice playback system with studio FX, stereo Haas doubling & BGM sidechain ducking.
+import { music } from "./music";
 import { loadSettings, saveSettings } from "./settings";
 
-export type AnnouncerKind = "fight" | "break" | "parry" | "reaction" | "boss" | "victory" | "defeat";
+export type AnnouncerKind = "fight" | "break" | "parry" | "reaction" | "boss" | "victory" | "defeat" | "style_s" | "style_sss";
 
-type VoiceCategory = "kiai" | "skill" | "select" | "ultimate" | "announcer";
+type VoiceCategory = "kiai" | "hurt" | "skill" | "select" | "ultimate" | "announcer";
 
 const PRIORITY: Record<VoiceCategory, number> = {
   kiai: 0,
-  skill: 1,
+  hurt: 1,
+  skill: 2,
   select: 2,
   ultimate: 3,
   announcer: 3,
@@ -27,13 +29,19 @@ const VOICE_KEYS: string[] = [
   ...HERO_IDS.map((id) => `select_${id}`),
   ...HERO_IDS.map((id) => `ult_${id}`),
   ...HERO_IDS.map((id) => `skill_${id}`),
+  ...HERO_IDS.map((id) => `kiai_${id}`),
   "kiai_1",
   "kiai_2",
   "kiai_3",
+  "hurt_male",
+  "hurt_female",
+  "hurt_heavy",
   "ann_fight",
   "ann_break",
   "ann_parry",
   "ann_reaction",
+  "ann_style_s",
+  "ann_style_sss",
   "ann_boss",
   "ann_victory",
   "ann_defeat",
@@ -115,12 +123,12 @@ const trimAudioBuffer = (ac: AudioContext, buf: AudioBuffer): AudioBuffer => {
   }
   if (!regions.length) return buf;
 
-  const beatPad = Math.floor(0.06 * sr);
+  const beatPad = Math.floor(0.048 * sr);
   const totalLen = regions.reduce((acc, [s, e], idx) => acc + (e - s) + (idx > 0 ? beatPad : 0), 0);
   const out = ac.createBuffer(buf.numberOfChannels, Math.max(1, totalLen), sr);
   const fadeSamples = Math.min(Math.floor(0.008 * sr), 128);
 
-  // Measure overall peak for crisp vocal normalization
+  // Measure overall peak for crisp vocal normalization + 2-stage dramatic crescendo swell
   let globalPeak = 0.01;
   for (const [s, e] of regions) {
     for (let j = s; j < e; j += 4) {
@@ -128,7 +136,7 @@ const trimAudioBuffer = (ac: AudioContext, buf: AudioBuffer): AudioBuffer => {
       if (a > globalPeak) globalPeak = a;
     }
   }
-  const norm = Math.min(1.45, 0.94 / globalPeak);
+  const norm = Math.min(1.55, 0.95 / globalPeak);
 
   for (let ch = 0; ch < buf.numberOfChannels; ch += 1) {
     const src = buf.getChannelData(ch);
@@ -138,8 +146,10 @@ const trimAudioBuffer = (ac: AudioContext, buf: AudioBuffer): AudioBuffer => {
       if (r > 0) cursor += beatPad;
       const [s, e] = regions[r];
       const segLen = e - s;
+      // Dynamic emotional arc: slightly intimate setup -> explosive climax projection
+      const dynArc = regions.length >= 2 ? (r === 0 ? 0.85 : 1.12) : 1.0;
       for (let k = 0; k < segLen; k += 1) {
-        let v = src[s + k] * norm;
+        let v = src[s + k] * norm * dynArc;
         if (k < fadeSamples) v *= k / fadeSamples;
         else if (k >= segLen - fadeSamples) v *= (segLen - 1 - k) / fadeSamples;
         dst[cursor + k] = Math.max(-1, Math.min(1, v));
@@ -178,11 +188,12 @@ class VoiceSystem {
   private currentEndsAt = 0;
 
   private lastCategoryAt: Record<VoiceCategory, number> = {
-    kiai: 0,
-    skill: 0,
-    select: 0,
-    ultimate: 0,
-    announcer: 0,
+    kiai: -99999,
+    hurt: -99999,
+    skill: -99999,
+    select: -99999,
+    ultimate: -99999,
+    announcer: -99999,
   };
   private lastAnnKindAt: Partial<Record<AnnouncerKind, number>> = {};
 
@@ -403,15 +414,19 @@ class VoiceSystem {
 
     this.stopCurrent();
 
+    // Sidechain duck BGM so acted voice lines cut through the mix with full emotion
+    const durMs = Math.round(buf.duration * 1000);
+    music.duck(category === "ultimate" || category === "announcer" ? 0.28 : category === "skill" || category === "select" ? 0.42 : 0.62, durMs);
+
     const g = ac.createGain();
-    g.gain.setValueAtTime(Math.max(0.1, Math.min(1.5, gainScale)), ac.currentTime);
+    g.gain.setValueAtTime(Math.max(0.1, Math.min(1.6, gainScale)), ac.currentTime);
 
     // Optional character tone shaping (warm bass chest for Obsidian Warden & Announcer)
     if (key.includes("obsidian_warden") || key.startsWith("ann_")) {
       const lowShelf = ac.createBiquadFilter();
       lowShelf.type = "lowshelf";
       lowShelf.frequency.setValueAtTime(180, ac.currentTime);
-      lowShelf.gain.setValueAtTime(4.0, ac.currentTime);
+      lowShelf.gain.setValueAtTime(4.5, ac.currentTime);
       g.connect(lowShelf).connect(this.presenceEQ);
     } else {
       g.connect(this.presenceEQ);
@@ -420,20 +435,34 @@ class VoiceSystem {
     // Epic combat arena reverb send (stronger for Ultimate & Announcer shouts)
     if (this.reverbSend) {
       const wet = ac.createGain();
-      wet.gain.setValueAtTime(category === "ultimate" || category === "announcer" ? 0.34 : 0.18, ac.currentTime);
+      wet.gain.setValueAtTime(category === "ultimate" || category === "announcer" ? 0.38 : 0.2, ac.currentTime);
       g.connect(wet).connect(this.reverbSend);
     }
 
     const src = ac.createBufferSource();
     src.buffer = buf;
     if ((category === "ultimate" || category === "skill" || category === "kiai") && !key.includes("obsidian_warden")) {
-      src.playbackRate.setValueAtTime(1.05, ac.currentTime);
-      src.playbackRate.linearRampToValueAtTime(1.0, ac.currentTime + 0.09);
+      src.playbackRate.setValueAtTime(1.045, ac.currentTime);
+      src.playbackRate.linearRampToValueAtTime(1.0, ac.currentTime + 0.11);
     }
     src.connect(g);
     src.start(ac.currentTime);
 
     const sources: AudioBufferSourceNode[] = [src];
+
+    // Stereo Haas theater widener on Ultimates & Announcer callouts
+    if ((category === "ultimate" || category === "announcer") && ac.createStereoPanner) {
+      const doubleSrc = ac.createBufferSource();
+      doubleSrc.buffer = buf;
+      doubleSrc.playbackRate.setValueAtTime(0.996, ac.currentTime);
+      const pan = ac.createStereoPanner();
+      pan.pan.setValueAtTime(0.55, ac.currentTime);
+      const dg = ac.createGain();
+      dg.gain.setValueAtTime(0.28, ac.currentTime);
+      doubleSrc.connect(pan).connect(dg).connect(g);
+      doubleSrc.start(ac.currentTime + 0.015);
+      sources.push(doubleSrc);
+    }
 
     // Void Reaper ghostly lower-octave shadow whisper layer (32ms delayed)
     if (key.includes("void_reaper")) {
@@ -441,7 +470,7 @@ class VoiceSystem {
       shadow.buffer = buf;
       shadow.playbackRate.setValueAtTime(0.84, ac.currentTime);
       const sg = ac.createGain();
-      sg.gain.setValueAtTime(0.35, ac.currentTime);
+      sg.gain.setValueAtTime(0.38, ac.currentTime);
       shadow.connect(sg).connect(g);
       shadow.start(ac.currentTime + 0.032);
       sources.push(shadow);
@@ -450,8 +479,8 @@ class VoiceSystem {
     this.activeSources = sources;
     this.currentGain = g;
     this.currentPriority = prio;
-    this.currentEndsAt = performance.now() + buf.duration * 1000;
-    debugState.lastDurationMs = Math.round(buf.duration * 1000);
+    this.currentEndsAt = performance.now() + durMs;
+    debugState.lastDurationMs = durMs;
     publishDebug();
 
     src.onended = () => {
@@ -465,29 +494,44 @@ class VoiceSystem {
   }
 
   playSelect(heroId: string) {
-    this.playKey(`select_${heroId}`, "select", 0.96, 120);
+    this.playKey(`select_${heroId}`, "select", 1.04, 120);
   }
 
   playSkill(heroId: string) {
-    this.playKey(`skill_${heroId}`, "skill", 0.94, 1300);
+    this.playKey(`skill_${heroId}`, "skill", 1.05, 1150);
   }
 
   playUltimate(heroId: string) {
-    this.playKey(`ult_${heroId}`, "ultimate", 1.15, 500);
+    this.playKey(`ult_${heroId}`, "ultimate", 1.24, 450);
   }
 
-  playKiai(step = 1) {
+  playKiai(step = 1, heroId?: string) {
+    if (heroId) {
+      this.playKey(`kiai_${heroId}`, "kiai", step === 3 ? 0.96 : 0.84, step === 3 ? 650 : 1100);
+      return;
+    }
     const idx = step === 3 ? 3 : ((Math.floor(Math.random() * 2) % 2) + 1);
-    this.playKey(`kiai_${idx}`, "kiai", 0.82, 950);
+    this.playKey(`kiai_${idx}`, "kiai", 0.85, 950);
+  }
+
+  playHurt(heroId: string) {
+    const key =
+      heroId === "emerald_phantom" || heroId === "cryo_archon"
+        ? "hurt_female"
+        : heroId === "obsidian_warden"
+          ? "hurt_heavy"
+          : "hurt_male";
+    this.playKey(key, "hurt", 0.94, 1650);
   }
 
   playAnnouncer(kind: AnnouncerKind) {
     const now = performance.now();
-    const kindCooldown = kind === "reaction" ? 2600 : kind === "parry" || kind === "break" ? 1200 : 300;
-    const prev = this.lastAnnKindAt[kind] ?? 0;
+    const kindCooldown =
+      kind === "reaction" ? 2600 : kind === "style_s" || kind === "style_sss" ? 4500 : kind === "parry" || kind === "break" ? 1200 : 300;
+    const prev = this.lastAnnKindAt[kind] ?? -99999;
     if (now - prev < kindCooldown) return;
     this.lastAnnKindAt[kind] = now;
-    const gainScale = kind === "boss" || kind === "victory" ? 1.15 : 1.02;
+    const gainScale = kind === "boss" || kind === "victory" || kind === "style_sss" ? 1.24 : 1.1;
     this.playKey(`ann_${kind}`, "announcer", gainScale, 120);
   }
 }

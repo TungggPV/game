@@ -224,6 +224,12 @@ const subDrop = (from = 140, to = 34, dur = 0.36, vol = 0.52, delay = 0) => {
   tone(from, to, dur, { wave: "sine", vol, delay, wet: true, drive: true, attack: 0.004 });
 };
 
+/** Inharmonic anime steel-blade ring + detuned shimmer for visceral sword/armor impacts. */
+const bladeRing = (baseFreq: number, dur = 0.18, vol = 0.18, delay = 0) => {
+  fmTone(baseFreq, baseFreq * 0.96, baseFreq * 1.414, baseFreq * 0.65, dur, vol, delay, true);
+  tone(baseFreq * 2.02, baseFreq * 1.96, dur * 0.85, { wave: "sine", vol: vol * 0.55, delay: delay + 0.008, detuneCents: 18, wet: true });
+};
+
 const ELEMENT_ROOT: Record<HeroElement, number> = {
   plasma: 523.25,
   fire: 349.23,
@@ -257,33 +263,36 @@ export const sfx = {
   comboSwing: (step: number, element: HeroElement) => {
     track(`comboSwing:${element}:${step}`);
     const root = ELEMENT_ROOT[element];
-    const pitchMul = step === 1 ? 1.0 : step === 2 ? 1.18 : 1.42;
-    const dur = step === 3 ? 0.17 : 0.09;
-    noise(dur, step === 3 ? 0.38 : 0.24, 3400 * pitchMul, 0, "bandpass", 900, 1.6, true);
-    tone(root * pitchMul, root * pitchMul * 0.48, dur, {
+    const pitchMul = step === 1 ? 1.0 : step === 2 ? 1.18 : 1.45;
+    const dur = step === 3 ? 0.2 : 0.1;
+    noise(dur, step === 3 ? 0.44 : 0.28, 3800 * pitchMul, 0, "bandpass", 850, 1.5, true);
+    tone(root * pitchMul, root * pitchMul * 0.45, dur, {
       wave: element === "earth" ? "sawtooth" : "triangle",
-      vol: step === 3 ? 0.26 : 0.16,
+      vol: step === 3 ? 0.3 : 0.18,
       wet: true,
       drive: step === 3,
     });
+    bladeRing(root * 2.2 * pitchMul, step === 3 ? 0.22 : 0.11, step === 3 ? 0.2 : 0.1);
     if (step === 3) {
-      subDrop(130, 48, 0.16, 0.35);
-      fmTone(root * 1.5, root * 2.0, root * 0.5, 180, 0.14, 0.16);
+      subDrop(145, 42, 0.2, 0.44);
+      fmTone(root * 1.5, root * 2.2, root * 0.5, 240, 0.18, 0.2);
     }
   },
 
   hit: () => {
     track("hit");
-    noise(0.11, 0.46, 2800, 0, "lowpass", 180, 1.0, false);
-    tone(210, 58, 0.11, { wave: "triangle", vol: 0.32, drive: true });
+    noise(0.035, 0.52, 6200, 0, "highpass", 1800, 1.1, false);
+    noise(0.12, 0.48, 2800, 0.005, "lowpass", 160, 1.0, false);
+    tone(235, 52, 0.12, { wave: "triangle", vol: 0.38, drive: true });
+    subDrop(125, 44, 0.11, 0.34);
   },
 
   crit: () => {
     track("crit");
-    noise(0.15, 0.54, 5800, 0, "bandpass", 1400, 1.5, true);
-    tone(1040, 260, 0.15, { wave: "sawtooth", vol: 0.26, drive: true, wet: true });
-    fmTone(1560, 2080, 420, 260, 0.12, 0.22);
-    subDrop(160, 52, 0.16, 0.42);
+    noise(0.16, 0.58, 6400, 0, "bandpass", 1400, 1.4, true);
+    tone(1120, 240, 0.16, { wave: "sawtooth", vol: 0.3, drive: true, wet: true });
+    bladeRing(1760, 0.24, 0.26);
+    subDrop(175, 42, 0.2, 0.5);
   },
 
   shoot: () => {
@@ -326,18 +335,19 @@ export const sfx = {
 
   parry: () => {
     track("parry");
-    fmTone(1760, 2640, 520, 600, 0.26, 0.42);
-    tone(1320, 1980, 0.22, { wave: "triangle", vol: 0.32, wet: true });
-    tone(2640, 2630, 0.24, { wave: "sine", vol: 0.24, wet: true, delay: 0.02 });
-    noise(0.12, 0.42, 7400, 0, "highpass", 3000, 1.4, true);
+    bladeRing(2093, 0.34, 0.36);
+    bladeRing(2637, 0.3, 0.28, 0.015);
+    tone(1320, 1980, 0.24, { wave: "triangle", vol: 0.34, wet: true });
+    noise(0.12, 0.46, 7800, 0, "highpass", 3200, 1.4, true);
+    subDrop(155, 46, 0.18, 0.42);
   },
 
   break: () => {
     track("break");
-    subDrop(180, 32, 0.45, 0.56);
-    tone(240, 64, 0.36, { wave: "sawtooth", vol: 0.45, drive: true, wet: true });
-    fmTone(1920, 540, 380, 820, 0.28, 0.3, 0.03);
-    noise(0.42, 0.6, 3200, 0, "bandpass", 350, 1.1, true);
+    subDrop(190, 28, 0.52, 0.64);
+    tone(250, 56, 0.4, { wave: "sawtooth", vol: 0.48, drive: true, wet: true });
+    bladeRing(1568, 0.32, 0.3, 0.02);
+    noise(0.46, 0.64, 3600, 0, "bandpass", 340, 1.1, true);
   },
 
   reaction: () => {

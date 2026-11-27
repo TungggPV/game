@@ -9,6 +9,7 @@ type MusicDebugState = {
   intensity: number;
   isRunning: boolean;
   stepsPlayed: number;
+  ducked: boolean;
   contextState: string;
 };
 
@@ -30,8 +31,12 @@ const PROGRESSIONS: Record<MusicMode, readonly number[]> = {
 
 // D Phrygian & tritone ratios: 1, b2, b3, 4, b5, 5, b6, b7, 8
 const PHRYGIAN_ARP = [1, 1.0595, 1.4983, 1.1892, 1.5874, 1.4983, 1.0595, 2.0];
-const COMBAT_LEAD_SCALE = [1, 1.0595, 1.1892, 1.3348, 1.4983, 1.5874, 1.8877, 2.0];
-const BOSS_LEAD_SCALE = [1, 1.0595, 1.4142, 1.4983, 1.5874, 1.8877, 2.0, 2.1189];
+// Composed 16-step dark-heroic Phrygian / harmonic-minor lead hooks (-1 = rest/breath, >0 = frequency ratio)
+const MENU_HOOK = [1.0, -1, 1.1892, -1, 1.4983, -1, 1.5874, 1.4983, 1.3348, -1, 1.1892, -1, 1.0595, -1, -1, -1];
+const STAGE_HOOK_A = [1.0, -1, 1.4983, 1.3348, 1.4983, -1, 1.5874, 1.4983, 1.1892, -1, 1.3348, 1.1892, 1.0595, -1, 1.1892, 1.3348];
+const STAGE_HOOK_B = [1.4983, -1, 1.8877, -1, 2.0, 1.8877, 1.5874, 1.4983, 1.5874, -1, 1.4983, 1.3348, 1.1892, -1, 1.0595, -1];
+const BOSS_HOOK_A = [1.0, 1.0595, 1.4142, -1, 1.4983, 1.4142, 1.0595, -1, 1.5874, -1, 1.4983, 1.4142, 1.8877, -1, 2.0, 1.8877];
+const BOSS_HOOK_B = [2.0, -1, 2.1189, 2.0, 1.8877, -1, 1.5874, 1.4983, 1.4142, -1, 1.4983, 1.5874, 1.8877, 2.0, 2.3784, -1];
 
 const buildDriveCurve = (amount = 28): Float32Array<ArrayBuffer> => {
   const n = 256;
@@ -59,8 +64,13 @@ const buildReverbIR = (ac: AudioContext, seconds = 0.22): AudioBuffer => {
 class MusicSynth {
   private ctx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private vocalPocketEQ: BiquadFilterNode | null = null;
+  private ultFilter: BiquadFilterNode | null = null;
+  private duckGain: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private reverbSend: GainNode | null = null;
+  private ducked = false;
+  private duckTimerId: number | null = null;
   private guitarBus: WaveShaperNode | null = null;
   private guitarGain: GainNode | null = null;
   private bassGain: GainNode | null = null;
@@ -97,6 +107,7 @@ class MusicSynth {
         intensity: this.intensity,
         isRunning: this.isRunning,
         stepsPlayed: this.stepsPlayed,
+        ducked: this.ducked,
         contextState: this.ctx?.state ?? "uninitialized",
       };
     }
@@ -119,6 +130,20 @@ class MusicSynth {
     this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
     this.compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
 
+    this.vocalPocketEQ = this.ctx.createBiquadFilter();
+    this.vocalPocketEQ.type = "peaking";
+    this.vocalPocketEQ.frequency.setValueAtTime(2400, this.ctx.currentTime);
+    this.vocalPocketEQ.Q.setValueAtTime(0.95, this.ctx.currentTime);
+    this.vocalPocketEQ.gain.setValueAtTime(0, this.ctx.currentTime);
+
+    this.ultFilter = this.ctx.createBiquadFilter();
+    this.ultFilter.type = "lowpass";
+    this.ultFilter.frequency.setValueAtTime(18000, this.ctx.currentTime);
+    this.ultFilter.Q.setValueAtTime(1.2, this.ctx.currentTime);
+
+    this.duckGain = this.ctx.createGain();
+    this.duckGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted || loadSettings().muted ? 0 : this.volume * 0.68;
 
@@ -127,7 +152,12 @@ class MusicSynth {
     const rev = this.ctx.createConvolver();
     rev.buffer = buildReverbIR(this.ctx, 0.22);
     this.reverbSend.connect(rev).connect(this.compressor);
-    this.compressor.connect(this.masterGain).connect(this.ctx.destination);
+    this.compressor
+      .connect(this.vocalPocketEQ)
+      .connect(this.ultFilter)
+      .connect(this.duckGain)
+      .connect(this.masterGain)
+      .connect(this.ctx.destination);
 
     // Stem buses
     this.bassGain = this.ctx.createGain();
@@ -205,6 +235,49 @@ class MusicSynth {
     this.publishDebug();
   }
 
+  /** Sidechain duck BGM volume + 2.4kHz vocal pocket whenever characters or announcer speak. */
+  duck(duckFactor = 0.38, durationMs = 1400) {
+    if (!this.ctx || !this.duckGain || !this.vocalPocketEQ) return;
+    const now = this.ctx.currentTime;
+    this.ducked = true;
+    this.duckGain.gain.cancelScheduledValues(now);
+    this.duckGain.gain.setValueAtTime(this.duckGain.gain.value, now);
+    this.duckGain.gain.linearRampToValueAtTime(Math.max(0.18, Math.min(1, duckFactor)), now + 0.028);
+
+    this.vocalPocketEQ.gain.cancelScheduledValues(now);
+    this.vocalPocketEQ.gain.setValueAtTime(this.vocalPocketEQ.gain.value, now);
+    this.vocalPocketEQ.gain.linearRampToValueAtTime(-6.5, now + 0.028);
+    this.publishDebug();
+
+    if (this.duckTimerId !== null) clearTimeout(this.duckTimerId);
+    this.duckTimerId = window.setTimeout(() => {
+      this.duckTimerId = null;
+      this.ducked = false;
+      if (this.ctx && this.duckGain && this.vocalPocketEQ) {
+        const t = this.ctx.currentTime;
+        this.duckGain.gain.cancelScheduledValues(t);
+        this.duckGain.gain.setValueAtTime(this.duckGain.gain.value, t);
+        this.duckGain.gain.linearRampToValueAtTime(1.0, t + 0.24);
+        this.vocalPocketEQ.gain.cancelScheduledValues(t);
+        this.vocalPocketEQ.gain.setValueAtTime(this.vocalPocketEQ.gain.value, t);
+        this.vocalPocketEQ.gain.linearRampToValueAtTime(0, t + 0.24);
+      }
+      this.publishDebug();
+    }, Math.max(180, durationMs));
+  }
+
+  /** Dramatic low-pass time-dilation sweep during Ultimate cut-in freeze frames. */
+  triggerUltimateDrop(durationMs = 950) {
+    if (!this.ctx || !this.ultFilter) return;
+    const now = this.ctx.currentTime;
+    const dur = Math.max(0.3, durationMs / 1000);
+    this.ultFilter.frequency.cancelScheduledValues(now);
+    this.ultFilter.frequency.setValueAtTime(18000, now);
+    this.ultFilter.frequency.exponentialRampToValueAtTime(360, now + 0.045);
+    this.ultFilter.frequency.setValueAtTime(420, now + dur * 0.55);
+    this.ultFilter.frequency.exponentialRampToValueAtTime(18000, now + dur);
+  }
+
   setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
     if (this.masterGain && !this.muted && !loadSettings().muted) {
@@ -280,6 +353,10 @@ class MusicSynth {
         const note = PHRYGIAN_ARP[(bar * 3 + barStep) % PHRYGIAN_ARP.length];
         this.playArp(root * 4 * note, time, stepDur * 0.9, 0.2);
       }
+      const mRatio = MENU_HOOK[barStep];
+      if (mRatio > 0 && bar >= 1) {
+        this.playLead(root * 4 * mRatio, time, stepDur * 2.4);
+      }
       return;
     }
 
@@ -327,14 +404,14 @@ class MusicSynth {
       this.playArp(root * 4 * deg, time, stepDur * 0.85, isBoss ? 0.28 : 0.22);
     }
 
-    // 5. High-Octave Siren Lead Synth & Dread Swell
-    if (this.leadGain && (this.intensity >= 1 || isBoss || bar >= 2)) {
-      const playLeadNote = isBoss ? barStep % 2 === 0 : barStep === 0 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 11 || barStep === 14;
-      if (playLeadNote) {
-        const scale = isBoss ? BOSS_LEAD_SCALE : COMBAT_LEAD_SCALE;
-        const idx = (bar * 5 + Math.floor(barStep / 2) + (barStep % 3)) % scale.length;
+    // 5. Composed Emotional Cyber-Lead Melody with Vibrato
+    if (this.leadGain && (this.intensity >= 1 || isBoss || bar >= 1)) {
+      const hook = isBoss ? (bar % 4 >= 2 ? BOSS_HOOK_B : BOSS_HOOK_A) : bar % 4 >= 2 ? STAGE_HOOK_B : STAGE_HOOK_A;
+      const ratio = hook[barStep];
+      if (ratio > 0) {
         const octave = isBoss && this.intensity >= 2 ? 8 : 6;
-        this.playLead(root * octave * scale[idx], time, stepDur * (isBoss ? 1.85 : 2.1));
+        const holdSteps = hook[(barStep + 1) % 16] < 0 ? 2.6 : 1.35;
+        this.playLead(root * octave * ratio, time, stepDur * holdSteps);
       }
     }
 
@@ -486,25 +563,44 @@ class MusicSynth {
     if (!this.ctx || !this.leadGain) return;
     const osc1 = this.ctx.createOscillator();
     const osc2 = this.ctx.createOscillator();
+    const vib = this.ctx.createOscillator();
+    const vibGain = this.ctx.createGain();
+    const filter = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
     osc1.type = "sawtooth";
     osc2.type = "square";
-    osc1.frequency.setValueAtTime(freq, t);
-    osc2.frequency.setValueAtTime(freq * 1.007, t);
+    osc1.frequency.setValueAtTime(freq * 0.992, t);
+    osc1.frequency.exponentialRampToValueAtTime(freq, t + 0.018);
+    osc2.frequency.setValueAtTime(freq * 1.006, t);
+
+    // Expressive 5.6 Hz singing synth vibrato
+    vib.type = "sine";
+    vib.frequency.setValueAtTime(5.6, t);
+    vibGain.gain.setValueAtTime(0.1, t);
+    vibGain.gain.linearRampToValueAtTime(freq * 0.014, t + Math.min(0.12, dur * 0.5));
+    vib.connect(vibGain);
+    vibGain.connect(osc1.frequency);
+    vibGain.connect(osc2.frequency);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(3800, t);
+    filter.Q.setValueAtTime(1.8, t);
 
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.18, t + 0.015);
+    gain.gain.linearRampToValueAtTime(0.2, t + 0.014);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(this.leadGain);
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain).connect(this.leadGain);
 
     osc1.start(t);
     osc2.start(t);
+    vib.start(t);
     osc1.stop(t + dur + 0.02);
     osc2.stop(t + dur + 0.02);
+    vib.stop(t + dur + 0.02);
   }
 
   private playTensionPad(freq: number, t: number, dur: number, vol = 0.2) {
