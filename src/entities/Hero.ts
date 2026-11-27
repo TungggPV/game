@@ -755,16 +755,20 @@ export class Hero extends Actor {
     a.sx += a.vx * dt;
     a.sy += a.vy * dt;
 
-    // Stride advances briskly in sync with physical ground speed; triggers grounded footfalls every 12 frames (left/right boot strike!).
+    // Natural athletic step cadence (~2.5 steps/sec -> every single stride is crisp & readable!) + visible boot-strike shock & dust!
     if (running) {
-      a.stride += Math.max(18.0, speed / 15.5) * dt;
+      a.stride += Math.max(15.5, speed / 21.0) * dt;
       const stepHalf = Math.floor(a.stride / 12);
       if (stepHalf !== a.lastStepHalf) {
         a.lastStepHalf = stepHalf;
-        const bootX = this.x + this.facing * 10;
-        this.scene.fx.dust(bootX, this.facing, 0.48);
-        if (speed > this.def.speed * 0.65) {
-          this.scene.fx.sparks(bootX, GROUND_Y - 3, this.pal.light, -this.facing, 3, 210, 26);
+        const bootX = this.x + this.facing * 24;
+        this.impulse(1.03, 0.97);
+        this.scene.fx.dust(bootX, this.facing, 0.68);
+        if (this.scene.textures.exists("shock_wave")) {
+          this.scene.fx.ring(bootX, GROUND_Y - 2, this.pal.light, 46, 175, 0.34, "shock_wave");
+        }
+        if (speed > this.def.speed * 0.55) {
+          this.scene.fx.sparks(bootX, GROUND_Y - 3, this.pal.light, -this.facing, 4, 240, 28);
         }
         if (this.index === 0 || this.scene.mode !== "pk") {
           sfx.step(this.def.id === "obsidian_warden");
@@ -798,7 +802,8 @@ export class Hero extends Actor {
 
     const t = this.scene.time.now / 1000;
     const walkCycle = (a.stride / 24) * Math.PI * 2;
-    const targetBob = running ? -Math.abs(Math.sin(walkCycle)) * 1.4 : 0;
+    // Planted stance boot sole is already IK-locked to GROUND_Y inside walk_1..24 with natural hip vault; keep yOff=0 so boots never float!
+    const targetBob = 0;
     a.bob = expDecay(a.bob, targetBob, 24, dt);
     const yOff = a.bob;
 
@@ -850,12 +855,13 @@ export class Hero extends Actor {
     }
 
     const nextKey = heroKey(this.def.id, nextPose);
+    // Keep walk_1..24 100% razor-sharp without ghost-blending fast-moving boots; only sub-blend slow idle breathing!
     const canSubBlend =
       !this.dead &&
       this.flashTime <= 0 &&
       nextKey !== key &&
       frac > 0.04 &&
-      (pose.startsWith("walk") || pose.startsWith("idle") || pose.startsWith("jump")) &&
+      pose.startsWith("idle") &&
       hasTex(this.scene, nextKey);
     if (canSubBlend) {
       setTex(this.subFrameSprite, nextKey);
