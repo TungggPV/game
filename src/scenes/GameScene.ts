@@ -915,7 +915,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.heroes.forEach((h) => h.readInput());
-    if (this.hitstop > 0) { this.hitstop -= real; return; }
+    if (this.hitstop > 0) {
+      this.hitstop -= real;
+      for (const e of this.enemies) e.applyHitstopShake(real);
+      for (const h of this.heroes) h.applyHitstopShake(real);
+      return;
+    }
     this.dt = real;
 
     this.updatePhase(real);

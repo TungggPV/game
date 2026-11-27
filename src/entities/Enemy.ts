@@ -90,6 +90,7 @@ export class Enemy extends Actor {
     }
 
     if (def.tint) {
+      this.baseTint = def.tint;
       this.sprite.setTint(def.tint);
       this.blendSprite.setTint(def.tint);
     }
@@ -530,25 +531,32 @@ export class Enemy extends Actor {
     const d = Math.round(this.def.damage * getDifficultyModifiers().damageMult);
     switch (this.move) {
       case "leap":
-        this.vx = this.facing * 640;
-        this.vy = -560;
+        this.vx = this.facing * 720;
+        this.vy = -590;
+        this.scene.fx.dust(this.x, this.facing, 1.3);
+        sfx.dash();
         this.setState("active", 0.55);
         break;
       case "charge":
-        this.vx = this.facing * 760;
+        this.vx = this.facing * 830;
+        this.scene.fx.dust(this.x, this.facing, 1.6);
+        this.scene.fx.ring(this.x, this.cy, 0xff4d6d, 90, 220, 0.45, "shock_wave");
         this.setState("active", 0.65);
         sfx.dash();
         break;
       case "punch":
       case "bash":
       case "whip": {
-        const range = this.move === "whip" ? 420 : this.move === "punch" ? 190 : 170;
+        const range = this.move === "whip" ? 420 : this.move === "punch" ? 195 : 175;
         const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x : this.x - range, this.y - this.bodyH * 0.9, range, this.bodyH * 0.9);
-        this.scene.enemyAttack(this, rect, { damage: this.move === "whip" ? d * 1.1 : d, dir: this.facing, knock: 560, launch: 380, color: 0xff3355 });
-        this.scene.fx.slash(this.x + this.facing * range * 0.4, this.y - this.bodyH * 0.5, this.facing, this.isBoss ? PALETTE.boss : PALETTE.enemy, { scale: this.move === "whip" ? 2.6 : 1.4, tilt: this.move === "whip" ? 0.3 : 0.5, sweep: 1.5, duration: 260 });
-        this.vx = this.facing * 200;
+        this.scene.enemyAttack(this, rect, { damage: this.move === "whip" ? d * 1.1 : d, dir: this.facing, knock: 580, launch: 390, color: 0xff3355, heavy: true });
+        this.scene.fx.slash(this.x + this.facing * range * 0.45, this.y - this.bodyH * 0.5, this.facing, this.isBoss ? PALETTE.boss : PALETTE.enemy, { scale: this.move === "whip" ? 2.6 : 1.55, tilt: this.move === "whip" ? 0.3 : 0.42, sweep: 1.55, duration: 250, cross: this.move === "bash" });
+        this.scene.fx.dust(this.x, this.facing, 1.25);
+        this.scene.fx.shake(this.isBoss ? 0.012 : 0.0055, 110);
+        this.vx = this.facing * (this.move === "bash" ? 420 : 340);
+        this.impulse(1.26, 0.78);
         sfx.swing();
-        this.setState("active", 0.2);
+        this.setState("active", 0.22);
         break;
       }
       case "shoot": {
@@ -709,12 +717,17 @@ export class Enemy extends Actor {
   }
 
   protected onHurt(hit: Hit, dealt: number) {
-    this.impulse(0.9, 1.08);
+    if (hit.launch && !this.flying) {
+      this.impulse(0.76, 1.32);
+    } else {
+      this.impulse(hit.heavy ? 1.34 : 1.22, hit.heavy ? 0.72 : 0.8);
+    }
+    this.anim.lean = -(hit.dir || this.facing) * (hit.heavy ? 0.3 : 0.2);
     // Light enemies get interrupted; heavy ones only flinch from big hits.
-    const threshold = this.isBoss ? Infinity : this.def.type === "mutant" ? 34 : this.def.type === "aegis" ? 24 : 0;
+    const threshold = this.isBoss ? Infinity : this.def.type === "mutant" ? 28 : this.def.type === "aegis" ? 20 : 0;
     if (dealt > threshold && this.state !== "dying") {
       this.clearTelegraph();
-      this.hitstun = 0.32;
+      this.hitstun = hit.heavy ? 0.42 : 0.32;
       this.setState("hurt", 0);
     }
     if (this.isBoss) {
@@ -722,6 +735,7 @@ export class Enemy extends Actor {
         if (this.hp < this.maxHp * 0.35 && this.phase < 3) {
           this.phase = 3;
           this.enraged = true;
+          this.baseTint = 0xd946ef;
           this.sprite.setTint(0xd946ef);
           this.scene.onBossEnrage(this);
           this.scene.events.emit("toast", "Archon Zero chuyển dạng: Lõi Hư Không — Trảm Không Gian!");
@@ -729,6 +743,7 @@ export class Enemy extends Actor {
           this.scene.fx.shockRing(this.x, this.cy, 380, 0xd946ef);
         } else if (this.hp < this.maxHp * 0.7 && this.phase < 2) {
           this.phase = 2;
+          this.baseTint = 0x8844ff;
           this.sprite.setTint(0x8844ff);
           this.scene.onBossEnrage(this);
           this.scene.events.emit("toast", "Archon Zero chuyển dạng: Lôi Điện Phân Thân!");
@@ -866,9 +881,9 @@ export class Enemy extends Actor {
   private render() {
     const dt = this.scene.dt || 1 / 60;
     const a = this.anim;
-    const moving = (this.state === "move" || this.state === "idle") && Math.abs(this.vx) > 20;
-    if (moving) a.stride += (Math.abs(this.vx) * dt) / (this.isBoss ? 14 : 9.5);
-    else a.stride = 0;
+    const moving = (this.state === "move" || this.state === "idle") && Math.abs(this.vx) > 16;
+    if (moving) a.stride += Math.max(14.5, Math.abs(this.vx) / (this.isBoss ? 11.2 : 7.4)) * dt;
+    else if (Math.abs(this.vx) < 6) a.stride = 0;
 
     const t = this.scene.time.now / 1000;
     const resolved = this.resolveEnemyFrame(moving);
@@ -928,17 +943,19 @@ export class Enemy extends Actor {
     let sx = 1;
     let sy = 1;
     if (this.state === "windup") {
-      // Anticipation: lean back and crouch, building toward the strike.
-      const p = 1 - Math.max(0, this.timer) / 0.6;
-      lean = -this.facing * 0.1 * Math.min(1, p);
-      sy = 1 - 0.07 * Math.min(1, p);
-      sx = 1 + 0.05 * Math.min(1, p);
+      // Deep coiled anticipation crouch before exploding forward
+      const p = Math.min(1, 1 - Math.max(0, this.timer) / Math.max(0.18, this.stateDuration));
+      lean = -this.facing * 0.16 * p;
+      sy = 1 - 0.12 * p;
+      sx = 1 + 0.09 * p;
       yOff = 0;
     } else if (this.state === "active") {
-      lean = this.facing * 0.12;
+      lean = this.facing * 0.18;
+      sx = 1.06;
+      sy = 0.95;
       yOff = 0;
     } else if (this.state === "hurt") {
-      lean = -this.facing * 0.18;
+      lean = -this.facing * 0.24;
       yOff = 0;
     } else if (moving) {
       sy = 1 + Math.cos(runCycle * 2) * 0.025;

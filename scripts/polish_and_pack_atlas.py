@@ -36,7 +36,7 @@ def scrub_grey_pockets(arr: np.ndarray) -> None:
     sat = rgb.max(axis=2) - rgb.min(axis=2)
     lum = rgb.mean(axis=2)
 
-    cand = (alpha > 200) & (sat <= 9.0) & (lum >= 165.0) & (lum <= 228.0)
+    cand = (alpha > 190) & (sat <= 15.0) & (lum >= 155.0) & (lum <= 242.0)
     if not np.any(cand):
         return
 
@@ -58,14 +58,14 @@ def scrub_grey_pockets(arr: np.ndarray) -> None:
                     if 0 <= ny < h and 0 <= nx < w and not vis[ny, nx] and cand[ny, nx]:
                         vis[ny, nx] = True
                         q.append((ny, nx))
-            if touches_border or len(comp) < 28 or len(comp) > int(h * w * 0.14):
+            if touches_border or len(comp) < 24 or len(comp) > int(h * w * 0.16):
                 continue
             ys = [p[0] for p in comp]
             xs = [p[1] for p in comp]
             mean_sat = float(sat[ys, xs].mean())
             std_lum = float(lum[ys, xs].std())
             # Pure sheet grey is very flat (low sat & low std)
-            if mean_sat <= 6.2 and std_lum <= 5.5:
+            if mean_sat <= 9.5 and std_lum <= 9.5:
                 arr[ys, xs, 3] = 0
 
 

@@ -28,7 +28,7 @@ const game = new Phaser.Game({
   width: GAME_WIDTH,
   height: GAME_HEIGHT,
   backgroundColor: "#02070d",
-  fps: { target: 60, forceSetTimeOut: false, smoothStep: true },
+  fps: { target: 240, min: 30, limit: 0, forceSetTimeOut: false, smoothStep: false },
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   render: { antialias: true, antialiasGL: true, powerPreference: "high-performance", roundPixels: false, batchSize: 4096 },
   input: { activePointers: 4 },

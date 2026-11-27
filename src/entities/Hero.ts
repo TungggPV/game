@@ -107,15 +107,6 @@ export class Hero extends Actor {
     this.armorOverlayGfx = scene.add.graphics().setDepth(DEPTH.hero + index + 1);
     this.armorOverlayGfx.setBlendMode(Phaser.BlendModes.ADD);
     this.weaponGlow = scene.add.image(0, 0, "core").setScale(0.45).setTint(this.pal.main).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero + index + 2).setVisible(false);
-
-    if (def.id === "obsidian_warden") {
-      this.hexShield = scene.add
-        .image(x, this.cy, "hex_shield")
-        .setScale(0.85)
-        .setTint(0xffb74d)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(DEPTH.hero + index + 1);
-    }
   }
 
   get speed() {
@@ -586,7 +577,8 @@ export class Hero extends Actor {
     if (this.state === "sweep") return loopFrac("dash", 6, (this.stateTime / 0.24) * 6);
     if (this.state === "attack") {
       const c = Math.min(3, Math.max(1, this.comboStep));
-      return stepFrac(`attack_c${c}`, 4, pState);
+      const cFrames = hasTex(this.scene, heroKey(this.def.id, `attack_c${c}_6` as HeroPose)) ? 6 : 4;
+      return stepFrac(`attack_c${c}`, cFrames, pState);
     }
     if (this.state === "cast") {
       const prefix = this.castAnim === "ult" ? "cast_ult" : "attack_blast";
@@ -594,10 +586,15 @@ export class Hero extends Actor {
     }
     if (!this.onGround) {
       const u = Phaser.Math.Clamp((this.vy + 700) / 1450, 0, 0.999);
-      return stepFrac("jump", 6, u);
+      const jFrames = hasTex(this.scene, heroKey(this.def.id, "jump_8" as HeroPose)) ? 8 : 6;
+      return stepFrac("jump", jFrames, u);
     }
-    if (this.hasWalk && Math.abs(this.vx) > 35) return loopFrac("walk", 16, this.anim.stride);
-    return loopFrac("idle", 8, this.scene.time.now / 95);
+    if (this.hasWalk && Math.abs(this.vx) > 22) {
+      const wFrames = hasTex(this.scene, heroKey(this.def.id, "walk_24" as HeroPose)) ? 24 : 16;
+      return loopFrac("walk", wFrames, this.anim.stride);
+    }
+    const iFrames = hasTex(this.scene, heroKey(this.def.id, "idle_16" as HeroPose)) ? 16 : 8;
+    return loopFrac("idle", iFrames, this.scene.time.now / 72);
   }
 
   private pose(): HeroPose {
@@ -616,7 +613,7 @@ export class Hero extends Actor {
     const a = this.anim;
     const grounded = this.onGround;
     const speed = Math.abs(this.vx);
-    const running = grounded && speed > 35 && (this.state === "free" || this.state === "hurt");
+    const running = grounded && speed > 22 && (this.state === "free" || this.state === "hurt");
 
     // Landing squash + dust.
     if (grounded && !a.wasGround && !this.dead) {
@@ -635,9 +632,9 @@ export class Hero extends Actor {
     a.sx += a.vx * dt;
     a.sy += a.vy * dt;
 
-    // Stride advances at smooth 16-frame sprint cadence proportional to distance covered.
-    if (running) a.stride += (speed * dt) / 10.5;
-    else a.stride = 0;
+    // Stride advances briskly at high frame cadence from the very first step (never freezes on startup).
+    if (running) a.stride += Math.max(18.5, speed / 8.2) * dt;
+    else if (speed < 10) a.stride = 0;
 
     const { pose } = this.resolveFrame();
     const key = heroKey(this.def.id, pose);
@@ -908,41 +905,7 @@ export class Hero extends Actor {
     const sx = this.x - dir * 18;
     const sy = this.y - 118 + yOff;
 
-    // New Hero Procedural Signatures
-    if (this.def.id === "cryo_archon") {
-      const flap = Math.sin(t * 3.2) * 5;
-      for (let i = 0; i < 3; i += 1) {
-        const ang = (-0.95 + i * 0.42) * dir;
-        const len = 46 - i * 8;
-        const tx = sx + Math.sin(ang) * len;
-        const ty = sy - Math.cos(ang) * len + flap * (i + 1) * 0.35;
-        back.fillStyle(0x38bdf8, 0.48 - i * 0.08);
-        back.fillTriangle(sx, sy - 6 + i * 6, sx - dir * 8, sy + 6 + i * 6, tx, ty);
-        back.lineStyle(1.4, 0xe0faff, 0.75 - i * 0.14);
-        back.lineBetween(sx, sy + i * 4, tx, ty);
-      }
-    } else if (this.def.id === "void_reaper") {
-      // Floating Void Eye Singularity above/behind helmet + Shadow Wing Tendrils
-      const ex = this.x - dir * 20;
-      const ey = this.y - 176 + yOff + Math.sin(t * 3.8) * 3;
-      back.fillStyle(0x050210, 0.9);
-      back.fillCircle(ex, ey, 9);
-      back.lineStyle(1.8, 0xd946ef, 0.85);
-      back.strokeEllipse(ex, ey, 26, 9);
-      back.fillStyle(0xffffff, 0.9);
-      back.fillCircle(ex, ey, 3.2);
-      for (let i = 0; i < 2; i += 1) {
-        const wave = Math.sin(t * 6.5 + i * 2) * 8;
-        back.lineStyle(3.2 - i, 0xd946ef, 0.55);
-        back.beginPath();
-        back.moveTo(sx, sy + i * 8);
-        back.lineTo(sx - dir * 32, sy - 12 + i * 16 + wave);
-        back.lineTo(sx - dir * 56, sy - 4 + i * 24 - wave * 0.7);
-        back.strokePath();
-      }
-    }
-
-    // Equip-able Procedural Armor Skins
+    // Equip-able Procedural Armor Skins (painted sprites already carry each hero's native wings/cloaks/shields!)
     if (skinId === "gold") {
       // Golden Seraph Halo Crown cleanly above helmet crest + Twin Golden Cyber Wing Blades
       const hy = this.y - 178 + yOff + Math.sin(t * 4) * 2;

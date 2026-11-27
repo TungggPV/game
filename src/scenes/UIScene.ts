@@ -5,7 +5,7 @@ import { STAGES } from "../config/content";
 import type { SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
-import { addImg, anchorX, heroKey } from "../systems/assets";
+import { addImg } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
@@ -228,16 +228,17 @@ export class UIScene extends Phaser.Scene {
       ? this.add.image(px, 60, "magic_sigil").setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.22).setAlpha(0.45)
       : undefined;
     const ring = this.add.circle(px, 60, 38, 0x0a1a2c).setStrokeStyle(3, color);
-    const key = heroKey(hero.def.id, "idle");
-    const portrait = addImg(this, px, 60, key);
+    // Use the HD painted splash illustration cropped cleanly to a centered bust box so wide weapons/shields never spill over HP bars!
+    const artKey = `${hero.def.id}_art`;
+    const portrait = addImg(this, px, 60, artKey);
     const src = portrait.frame;
-    const ax = anchorX(key);
-    const headH = Math.max(24, Math.round(src.height * 0.44));
-    // Crop around the head/helmet centered on the hero's spine anchor regardless of weapon span.
+    const cropH = Math.max(40, Math.round(src.height * 0.46));
+    const cropW = Math.min(src.width, Math.round(cropH * 1.08));
+    const cropX = Math.max(0, Math.round((src.width - cropW) * 0.5));
     portrait
-      .setCrop(0, 0, src.width, headH)
-      .setOrigin(right ? 1 - ax : ax, 0.22)
-      .setScale(Math.min(1.08, 72 / headH))
+      .setCrop(cropX, 0, cropW, cropH)
+      .setOrigin(0.5, 0.23)
+      .setScale(Math.min(0.45, 82 / Math.max(1, cropH)))
       .setFlipX(right);
     if (portraitSigil) root.add(portraitSigil);
     root.add([ring, portrait]);
@@ -321,7 +322,7 @@ export class UIScene extends Phaser.Scene {
     this.fpsAccum += dt;
     if (this.fpsAccum >= 0.25) {
       this.fpsAccum = 0;
-      const fps = Math.min(60, Math.round(this.game.loop.actualFps || 60));
+      const fps = Math.max(1, Math.round(this.game.loop.actualFps || 60));
       const fpsCol = fps >= 55 ? "#7dffb0" : fps >= 40 ? "#ffe45c" : "#ff5a6a";
       this.setTextFast(this.fpsText, `⚡ ${fps} FPS`, fpsCol);
     }

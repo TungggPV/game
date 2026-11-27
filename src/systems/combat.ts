@@ -253,15 +253,24 @@ export class CombatSystem {
     }
 
     const heavy = crit || !!hit.heavy;
-    if (!blocked) this.scene.fx.hit(target.cx - hit.dir * target.bodyW * 0.15, target.cy - 10, hit.dir, this.paletteFor(attacker), heavy);
+    if (!blocked) {
+      const hx = target.cx - hit.dir * target.bodyW * 0.12;
+      const hy = target.cy - 8;
+      this.scene.fx.hit(hx, hy, hit.dir, this.paletteFor(attacker), heavy);
+      if (target instanceof Enemy) {
+        this.scene.fx.sparks(hx, hy, this.paletteFor(attacker).light, hit.dir, heavy ? 12 : 6, heavy ? 560 : 380);
+      }
+    }
     if (target instanceof Enemy || this.scene.mode === "pk") this.scene.fx.number(target.cx, target.y - target.bodyH - 10, dealt, 0xffffff, crit);
     if (crit) sfx.crit();
     else if (attacker instanceof Hero && heavy) sfx.elementImpact(attacker.def.element, true);
     else sfx.hit();
-    this.hitstop = Math.max(this.hitstop, heavy ? 0.075 : 0.04);
+    this.hitstop = Math.max(this.hitstop, heavy ? 0.068 : 0.032);
     if (heavy) {
-      this.scene.fx.shake(0.006, 110);
-      this.scene.fx.zoomPunch(0.025, 180);
+      this.scene.fx.shake(0.0085, 130);
+      this.scene.fx.zoomPunch(0.03, 175);
+    } else if (attacker instanceof Hero && target instanceof Enemy) {
+      this.scene.fx.shake(0.0032, 65);
     }
 
     if (attacker instanceof Hero) {

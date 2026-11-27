@@ -45,6 +45,9 @@ export abstract class Actor {
   weight = 1;
   status: Partial<Record<StatusKind, { time: number; acc: number }>> = {};
   protected flashTime = 0;
+  protected baseTint: number | null = null;
+  hitShake = 0;
+  hitShakeDir = 1;
   private statusAura?: Phaser.GameObjects.Image;
 
   // Sub-Frame Interpolation (GĐ 6)
@@ -133,8 +136,10 @@ export abstract class Actor {
       dealt = Math.round(dealt * 1.5);
     }
     this.hp = Math.max(0, this.hp - dealt);
-    this.flashTime = 0.09;
-    const knock = (hit.knock ?? 120) * this.weight;
+    this.flashTime = 0.095;
+    this.hitShake = hit.heavy ? 0.14 : 0.085;
+    this.hitShakeDir = hit.dir || 1;
+    const knock = (hit.knock ?? 165) * this.weight;
     this.vx = hit.dir * knock;
     if (hit.launch && !this.flying) {
       const launchMultiplier = this.y < GROUND_Y - 40 ? 0.45 : 1;
@@ -212,11 +217,22 @@ export abstract class Actor {
 
     if (this.flashTime > 0) this.sprite.setTintFill(0xffffff);
     else if (this.isStunned()) this.sprite.setTint(0xfff6a0);
+    else if (this.baseTint !== null) this.sprite.setTint(this.baseTint);
     else this.sprite.clearTint();
+  }
+
+  applyHitstopShake(dt: number) {
+    if (this.hitShake <= 0 || this.dead) return;
+    this.hitShake = Math.max(0, this.hitShake - dt);
+    const amp = (this.hitShake > 0.08 ? 7.5 : 4.8) * (this.hitShake / 0.1);
+    const osc = Math.sin(performance.now() * 0.11) >= 0 ? 1 : -1;
+    this.sprite.x = this.x + osc * amp;
+    if (this.flashTime > 0) this.sprite.setTintFill(0xffffff);
   }
 
   tickTimers(dt: number) {
     this.flashTime -= dt;
+    this.hitShake = Math.max(0, this.hitShake - dt);
     this.invuln = Math.max(0, this.invuln - dt);
     this.hitstun = Math.max(0, this.hitstun - dt);
     if (this.brokenTimer > 0) {

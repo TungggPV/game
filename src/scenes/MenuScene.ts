@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH, hex, loadBest, type GameMode } from "../config/constants";
 import { getDailyDateString } from "../config/daily";
 import { HEROES, cycleSelectedSkin, getSkinDef } from "../config/heroes";
-import { addImg, heroKey, setTex } from "../systems/assets";
+import { addImg, anchorX, hasTex, heroKey, setTex, type HeroPose } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
@@ -33,9 +33,13 @@ export class MenuScene extends Phaser.Scene {
   private modeButtons: Button[] = [];
   private diffButtons: Button[] = [];
   private cards: {
+    heroId: string;
+    cardW: number;
+    cardH: number;
     root: Phaser.GameObjects.Container;
     frame: Phaser.GameObjects.Rectangle;
     idle: Phaser.GameObjects.Image;
+    lastKey: string;
     p1: Phaser.GameObjects.Text;
     p2: Phaser.GameObjects.Text;
   }[] = [];
@@ -43,7 +47,12 @@ export class MenuScene extends Phaser.Scene {
   private extraOptions!: Phaser.GameObjects.Container;
   private p2Label!: Phaser.GameObjects.Text;
   private art!: Phaser.GameObjects.Image;
+  private artSheen!: Phaser.GameObjects.Image;
   private artGlow!: Phaser.GameObjects.Image;
+  private showcaseFx!: Phaser.GameObjects.Graphics;
+  private lastArtKey = "";
+  private menuFpsText!: Phaser.GameObjects.Text;
+  private menuFpsAccum = 0;
   private heroSigil?: Phaser.GameObjects.Image;
   private heroFloorSigil?: Phaser.GameObjects.Image;
   private skinButton!: Button;
@@ -111,6 +120,8 @@ export class MenuScene extends Phaser.Scene {
     text(this, 38, 38, "HÀO QUANG GIÁP", 44, "#ffffff", "900");
     const prog = loadProgress();
     // Keep clear of the DOM fullscreen button in the top-right corner.
+    this.menuFpsText = text(this, GAME_WIDTH - 100, 12, "⚡ 60 FPS", 13, "#7dffb0", "900").setOrigin(1, 0).setDepth(5);
+    this.menuFpsAccum = 0;
     text(this, GAME_WIDTH - 100, 32, `KỶ LỤC ${prog.bestScore || loadBest()}`, 16, "#ffe45c", "900").setOrigin(1, 0).setDepth(5);
     text(this, GAME_WIDTH - 100, 54, `🪙 ${prog.coins} XU`, 16, "#7dffb0", "900").setOrigin(1, 0).setDepth(5);
     text(this, GAME_WIDTH - 100, 76, `🏆 ${prog.achievements.length} THÀNH TỰU`, 14, "#9fe8ff", "700").setOrigin(1, 0).setDepth(5);
@@ -159,8 +170,13 @@ export class MenuScene extends Phaser.Scene {
         .setScale(1.12, 0.28)
         .setAlpha(0.42);
     }
-    this.art = addImg(this, 950, 270, `${HEROES[0].id}_art`).setScale(0.85);
-    this.tweens.add({ targets: this.art, y: 252, yoyo: true, repeat: -1, duration: 1600, ease: "Sine.easeInOut" });
+    this.art = addImg(this, 950, 266, `${HEROES[0].id}_art`).setScale(0.85);
+    this.artSheen = addImg(this, 950, 266, `${HEROES[0].id}_art`)
+      .setScale(0.85)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.16);
+    this.showcaseFx = this.add.graphics();
+    this.lastArtKey = `${HEROES[0].id}_art`;
 
     this.detail = this.add.container(40, 242);
     this.p2Label = text(this, 690, 514, "", 16, "#ff6a8a", "900").setVisible(false);
@@ -180,7 +196,7 @@ export class MenuScene extends Phaser.Scene {
       const p2 = text(this, cardW - 5, 4, "P2", 13, "#ff6a8a", "900").setOrigin(1, 0);
       root.add([frame, idle, p1, p2]);
       frame.setInteractive({ useHandCursor: true }).on("pointerdown", () => this.pick(0, i));
-      this.cards.push({ root, frame, idle, p1, p2 });
+      this.cards.push({ heroId: h.id, cardW, cardH, root, frame, idle, lastKey: heroKey(h.id, "idle"), p1, p2 });
     });
     text(this, 622, 684, "P1: A/D · P2: ←/→ · C: đổi Skin · Tab: chế độ · H: hướng dẫn", 14, "#7f95a8", "700");
 
@@ -219,11 +235,22 @@ export class MenuScene extends Phaser.Scene {
     this.refresh();
   }
 
-  update(_t: number, dms: number) {
-    this.bg.tilePositionX += dms * 0.008;
-    if (this.bgMid) this.bgMid.tilePositionX += dms * 0.022;
-    if (this.heroSigil) this.heroSigil.rotation += dms * 0.00045;
-    if (this.heroFloorSigil) this.heroFloorSigil.rotation -= dms * 0.0007;
+  update(timeMs: number, dms: number) {
+    const dt = Math.min(dms / 1000, 0.05);
+    const t = timeMs / 1000;
+    this.bg.tilePositionX += dms * 0.009;
+    if (this.bgMid) this.bgMid.tilePositionX += dms * 0.025;
+    if (this.heroSigil) this.heroSigil.rotation += dms * 0.00055;
+    if (this.heroFloorSigil) this.heroFloorSigil.rotation -= dms * 0.00085;
+
+    this.menuFpsAccum += dt;
+    if (this.menuFpsAccum >= 0.25) {
+      this.menuFpsAccum = 0;
+      const fps = Math.max(1, Math.round(this.game.loop.actualFps || 60));
+      this.menuFpsText.setText(`⚡ ${fps} FPS`);
+    }
+
+    this.animateShowcaseAndCards(t);
     const jd = (k: string) => Phaser.Input.Keyboard.JustDown(this.keys[k]);
     if (this.modal) {
       if (jd("h") || jd("esc") || jd("enter") || jd("j")) this.closeModal();
@@ -239,6 +266,90 @@ export class MenuScene extends Phaser.Scene {
     if (jd("c")) this.cycleSkin();
     if (jd("h")) this.toggleHelp();
     if (jd("enter") || jd("j") || jd("space")) this.start();
+  }
+
+  private animateShowcaseAndCards(t: number) {
+    const prog = loadProgress();
+    const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
+    const hero = unlocked[this.picks[0]] ?? unlocked[0];
+    const skinDef = getSkinDef();
+    const heroCol = skinDef.accent ?? hero.color;
+
+    // 1. Live Multi-Frame Animated Showcase Character (<id>_art_1..12) + 240Hz Sub-Pixel Breathing & Energy Aura
+    const artIdx = (Math.floor(t * 14) % 12) + 1;
+    const animArtKey = `${hero.id}_art_${artIdx}`;
+    const targetArtKey = hasTex(this, animArtKey) ? animArtKey : `${hero.id}_art`;
+    if (targetArtKey !== this.lastArtKey && hasTex(this, targetArtKey)) {
+      setTex(this.art, targetArtKey);
+      setTex(this.artSheen, targetArtKey);
+      this.lastArtKey = targetArtKey;
+    }
+    const breathe = Math.sin(t * 3.2) * 0.014;
+    const floatY = 262 + Math.sin(t * 2.4) * 7.5;
+    const swayRot = Math.sin(t * 1.8) * 0.012;
+    this.art.setY(floatY).setScale(0.85 * (1 - breathe * 0.4), 0.85 * (1 + breathe)).setRotation(swayRot);
+    this.artSheen
+      .setPosition(this.art.x, floatY)
+      .setScale(0.858 * (1 - breathe * 0.4), 0.858 * (1 + breathe))
+      .setRotation(swayRot)
+      .setAlpha(0.14 + 0.1 * Math.sin(t * 5.2));
+    this.artGlow.setScale(4.3 + Math.sin(t * 3.8) * 0.35).setAlpha(0.34 + 0.1 * Math.sin(t * 3.8));
+
+    // Dynamic orbiting energy shards & scan ring around showcase character
+    const gfx = this.showcaseFx;
+    gfx.clear();
+    for (let i = 0; i < 4; i += 1) {
+      const ang = t * 2.1 + (i * Math.PI) / 2;
+      const ox = 950 + Math.cos(ang) * 148;
+      const oy = 290 + Math.sin(ang) * 44;
+      gfx.fillStyle(heroCol, 0.42);
+      gfx.fillCircle(ox, oy, 5.5);
+      gfx.fillStyle(0xffffff, 0.85);
+      gfx.fillCircle(ox, oy, 2.3);
+    }
+
+    // 2. Live High-FPS Animated Character Cards (Selected card runs Sprint + 3-Hit Weapon Combo reel; others breathe in Idle!)
+    const twoPlayer = this.isTwoPlayerOrPk();
+    this.cards.forEach((c, i) => {
+      const sel = this.picks[0] === i || (twoPlayer && this.picks[1] === i);
+      let pose: HeroPose;
+      if (sel) {
+        // 4.4s action reel: 1.6s sprint -> 0.65s c1 -> 0.65s c2 -> 0.75s c3 -> 0.75s idle
+        const cycle = t % 4.4;
+        if (cycle < 1.6) {
+          const wCount = hasTex(this, heroKey(c.heroId, "walk_24" as HeroPose)) ? 24 : 16;
+          const wf = (Math.floor((cycle / 1.6) * wCount * 2) % wCount) + 1;
+          pose = `walk_${wf}` as HeroPose;
+        } else if (cycle < 2.25) {
+          const cf = Math.min(6, Math.floor(((cycle - 1.6) / 0.65) * 6) + 1);
+          pose = (hasTex(this, heroKey(c.heroId, `attack_c1_${cf}` as HeroPose)) ? `attack_c1_${cf}` : `attack_c1_${Math.min(4, cf)}`) as HeroPose;
+        } else if (cycle < 2.9) {
+          const cf = Math.min(6, Math.floor(((cycle - 2.25) / 0.65) * 6) + 1);
+          pose = (hasTex(this, heroKey(c.heroId, `attack_c2_${cf}` as HeroPose)) ? `attack_c2_${cf}` : `attack_c2_${Math.min(4, cf)}`) as HeroPose;
+        } else if (cycle < 3.65) {
+          const cf = Math.min(6, Math.floor(((cycle - 2.9) / 0.75) * 6) + 1);
+          pose = (hasTex(this, heroKey(c.heroId, `attack_c3_${cf}` as HeroPose)) ? `attack_c3_${cf}` : `attack_c3_${Math.min(4, cf)}`) as HeroPose;
+        } else {
+          const iCount = hasTex(this, heroKey(c.heroId, "idle_16" as HeroPose)) ? 16 : 8;
+          const inf = (Math.floor(t * 14) % iCount) + 1;
+          pose = `idle_${inf}` as HeroPose;
+        }
+      } else {
+        const iCount = hasTex(this, heroKey(c.heroId, "idle_16" as HeroPose)) ? 16 : 8;
+        const inf = (Math.floor(t * 12 + i * 2.3) % iCount) + 1;
+        pose = `idle_${inf}` as HeroPose;
+      }
+
+      const key = heroKey(c.heroId, pose);
+      if (key !== c.lastKey && hasTex(this, key)) {
+        setTex(c.idle, key);
+        c.lastKey = key;
+        const baseIdleKey = heroKey(c.heroId, "idle");
+        const refFrame = this.textures.exists(baseIdleKey) ? this.textures.getFrame(baseIdleKey) : c.idle.frame;
+        const baseSc = Math.min((c.cardH - 22) / Math.max(1, refFrame?.height || c.idle.height), (c.cardW - 10) / Math.max(1, Math.min(138, refFrame?.width || c.idle.width)));
+        c.idle.setOrigin(anchorX(key), 1).setScale(baseSc);
+      }
+    });
   }
 
   private cycleSkin() {
@@ -357,7 +468,10 @@ export class MenuScene extends Phaser.Scene {
 
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
     const heroCol = skinDef.accent ?? hero.color;
-    setTex(this.art, `${hero.id}_art`).setScale(0.85);
+    const baseArtKey = `${hero.id}_art`;
+    setTex(this.art, baseArtKey).setScale(0.85);
+    setTex(this.artSheen, baseArtKey).setScale(0.85).setTint(heroCol);
+    this.lastArtKey = baseArtKey;
     if (skinDef.tintTop !== undefined && skinDef.tintBottom !== undefined) {
       this.art.setTint(skinDef.tintTop, skinDef.tintTop, skinDef.tintBottom, skinDef.tintBottom);
     } else {
@@ -388,8 +502,10 @@ export class MenuScene extends Phaser.Scene {
         onComplete: () => flashSlash.destroy(),
       });
     }
-    this.art.setAlpha(0).setX(990);
-    this.tweens.add({ targets: this.art, alpha: 1, x: 950, duration: 220, ease: "Cubic.easeOut" });
+    this.art.setAlpha(0).setX(986);
+    this.artSheen.setAlpha(0).setX(986);
+    this.tweens.add({ targets: this.art, alpha: 1, x: 950, duration: 210, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: this.artSheen, alpha: 0.18, x: 950, duration: 210, ease: "Cubic.easeOut" });
 
     const modeId = MODES[this.mode].id;
     this.detail.setY(modeId === "pk" ? 298 : modeId === "daily" || modeId === "endless" ? 264 : 242);
