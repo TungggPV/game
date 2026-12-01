@@ -5,8 +5,9 @@ import { STAGES } from "../config/content";
 import type { SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
-import { addImg } from "../systems/assets";
+import { addImg, hasTex } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
+import { expDecay } from "../systems/motionSynth";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { ArmorCore, RARITY_COLORS, getActiveSynergies } from "../systems/armorCores";
@@ -30,19 +31,25 @@ type Panel = {
     icon: Phaser.GameObjects.Image;
     baseScaleX: number;
     baseScaleY: number;
-    shade: Phaser.GameObjects.Graphics;
+    sx: number;
+    sy: number;
+    cdMask: Phaser.GameObjects.Rectangle;
+    cdLine: Phaser.GameObjects.Rectangle;
     cd: Phaser.GameObjects.Text;
     frame: Phaser.GameObjects.Rectangle;
     ultHalo?: Phaser.GameObjects.Image;
     slot: SkillSlot;
     hadCd?: boolean;
-    lastCdPct?: number;
     lastReady?: boolean;
   }[];
   portrait: Phaser.GameObjects.Image;
   portraitRing: Phaser.GameObjects.Arc;
   portraitSigil?: Phaser.GameObjects.Image;
   lastHp: number;
+  hpShown: number;
+  energyShown: number;
+  shakeX: number;
+  shakeY: number;
   wasAttacking?: boolean;
   trail: number;
 };
@@ -60,11 +67,13 @@ export class UIScene extends Phaser.Scene {
   private comboText!: Phaser.GameObjects.Text;
   private comboBarBg!: Phaser.GameObjects.Rectangle;
   private comboBarFill!: Phaser.GameObjects.Rectangle;
+  private comboBarShown = 1;
   private styleCrest?: Phaser.GameObjects.Image;
   private styleRankText!: Phaser.GameObjects.Text;
   private styleTitleText!: Phaser.GameObjects.Text;
   private styleBarBg!: Phaser.GameObjects.Rectangle;
   private styleBarFill!: Phaser.GameObjects.Rectangle;
+  private styleBarShown = 0;
   private lastStyleRank = "D";
   private fpsText!: Phaser.GameObjects.Text;
   private fpsAccum = 0;
@@ -77,6 +86,8 @@ export class UIScene extends Phaser.Scene {
     statusTag?: Phaser.GameObjects.Text;
     boss: Enemy;
     t: number;
+    hpShown: number;
+    postureShown: number;
   };
   private goArrow!: Phaser.GameObjects.Container;
   private coopIndicators: Phaser.GameObjects.Container[] = [];
@@ -105,6 +116,8 @@ export class UIScene extends Phaser.Scene {
     this.overlay = undefined;
     this.bossBar = undefined;
     this.comboShown = 0;
+    this.comboBarShown = 1;
+    this.styleBarShown = 0;
     this.coopIndicators = [];
 
     this.game_.heroes.forEach((h, i) => {
@@ -140,20 +153,20 @@ export class UIScene extends Phaser.Scene {
 
     this.scoreText = text(this, GAME_WIDTH / 2, 16, "", 30, "#ffffff", "900").setOrigin(0.5, 0);
     this.stageText = text(this, GAME_WIDTH / 2, 53, "", 14, "#9fb8cc", "800").setOrigin(0.5, 0);
-    if (this.textures.exists("magic_sigil")) {
-      this.styleCrest = this.add
-        .image(GAME_WIDTH - 64, 178, "magic_sigil")
+    const crestKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
+    if (hasTex(this, crestKey)) {
+      this.styleCrest = addImg(this, GAME_WIDTH - 64, 178, crestKey)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(0.24)
+        .setScale(crestKey === "fx_arcane_rune" ? 0.34 : 0.24)
         .setAlpha(0);
     }
     this.styleRankText = text(this, GAME_WIDTH - 40, 176, "D", 46, "#7f95a8", "900").setOrigin(1, 0.5).setAlpha(0);
     this.styleTitleText = text(this, GAME_WIDTH - 40, 206, "KHỞI ĐỘNG", 12, "#9fb8cc", "900").setOrigin(1, 0.5).setAlpha(0);
     this.styleBarBg = this.add.rectangle(GAME_WIDTH - 40, 218, 132, 6, 0x091320, 0.9).setOrigin(1, 0.5).setStrokeStyle(1, 0x1e3a5f, 0.7).setAlpha(0);
     this.styleBarFill = this.add.rectangle(GAME_WIDTH - 40 - 132, 218, 0, 4, 0x7f95a8, 1).setOrigin(0, 0.5).setAlpha(0);
-    this.comboText = text(this, GAME_WIDTH - 40, 250, "", 44, "#ffe45c", "900").setOrigin(1, 0.5).setAlpha(0);
+    this.comboText = text(this, GAME_WIDTH - 40, 250, "", 44, "#3ad6ff", "900").setOrigin(1, 0.5).setAlpha(0);
     this.comboBarBg = this.add.rectangle(GAME_WIDTH - 40, 277, 132, 4, 0x091320, 0.85).setOrigin(1, 0.5).setAlpha(0);
-    this.comboBarFill = this.add.rectangle(GAME_WIDTH - 40 - 132, 277, 132, 4, 0xffe45c, 1).setOrigin(0, 0.5).setAlpha(0);
+    this.comboBarFill = this.add.rectangle(GAME_WIDTH - 40 - 132, 277, 132, 4, 0x3ad6ff, 1).setOrigin(0, 0.5).setAlpha(0);
     const fpsX = this.game_.mode === "training" ? 868 : this.game_.heroes.length > 1 ? 474 : GAME_WIDTH - 132;
     const fpsY = this.game_.mode === "training" ? 26 : 36;
     const fpsOriginX = this.game_.mode === "training" ? 0.5 : this.game_.heroes.length > 1 ? 0 : 1;
@@ -227,8 +240,9 @@ export class UIScene extends Phaser.Scene {
     root.add(plate);
 
     const px = x + dir * 52;
-    const portraitSigil = this.textures.exists("magic_sigil")
-      ? this.add.image(px, 60, "magic_sigil").setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.22).setAlpha(0.45)
+    const runeKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
+    const portraitSigil = hasTex(this, runeKey)
+      ? addImg(this, px, 60, runeKey).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKey === "fx_arcane_rune" ? 0.31 : 0.22).setAlpha(0.45)
       : undefined;
     const ring = this.add.circle(px, 60, 38, 0x0a1a2c).setStrokeStyle(3, color);
     // Use the HD painted splash illustration cropped cleanly to a centered bust box so wide weapons/shields never spill over HP bars!
@@ -280,27 +294,34 @@ export class UIScene extends Phaser.Scene {
     root.add([coinBg, coinIcon, coinText]);
 
     const slots: Panel["slots"] = [];
+    const runeKeySlot = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     SLOTS.forEach((slot, i) => {
       const sx = right ? bx + BAR_W - 23 - (3 - i) * 58 : bx + 23 + i * 58;
       const sy = 123;
       const isUlt = slot === "ultimate";
       const ultHalo =
-        isUlt && this.textures.exists("magic_sigil")
-          ? this.add.image(sx, sy, "magic_sigil").setTint(0xffe45c).setBlendMode(Phaser.BlendModes.ADD).setScale(0.17).setAlpha(0)
+        isUlt && hasTex(this, runeKeySlot)
+          ? addImg(this, sx, sy, runeKeySlot)
+              .setTint(color)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setScale(runeKeySlot === "fx_arcane_rune" ? 0.24 : 0.17)
+              .setAlpha(0)
           : undefined;
-      const frame = this.add.rectangle(sx, sy, 46, 46, 0x030a15, 0.94).setStrokeStyle(2, isUlt ? 0xffe45c : color, 0.78);
+      const frame = this.add.rectangle(sx, sy, 46, 46, 0x030a15, 0.94).setStrokeStyle(isUlt ? 2.4 : 2, isUlt ? 0x9ff8ff : color, 0.82);
       const icon = addImg(this, sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(43, 43);
       const baseScaleX = icon.scaleX;
       const baseScaleY = icon.scaleY;
-      const shade = this.add.graphics();
+      const cdMask = this.add.rectangle(sx, sy + 21.5, 43, 0, 0x02060e, 0.76).setOrigin(0.5, 1);
+      const cdLine = this.add.rectangle(sx, sy + 21.5, 43, 2, color, 0.92).setOrigin(0.5, 0.5).setVisible(false);
       const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
-      const keyBg = this.add.rectangle(sx + 16, sy + 16, 16, 14, 0x02070d, 0.92).setStrokeStyle(1, isUlt ? 0xffe45c : color, 0.85);
-      const keyLabel = text(this, sx + 16, sy + 16, SLOT_KEYS[index as 0 | 1][i], 10, "#ffe45c", "900").setOrigin(0.5);
+      const keyBg = this.add.rectangle(sx + 16, sy + 16, 16, 14, 0x02070d, 0.94).setStrokeStyle(1, color, 0.85);
+      const keyLabel = text(this, sx + 16, sy + 16, SLOT_KEYS[index as 0 | 1][i], 10, "#e6f7ff", "900").setOrigin(0.5);
       if (ultHalo) root.add(ultHalo);
-      root.add([frame, icon, shade, cd, keyBg, keyLabel]);
-      slots.push({ icon, baseScaleX, baseScaleY, shade, cd, frame, ultHalo, slot });
+      root.add([frame, icon, cdMask, cdLine, cd, keyBg, keyLabel]);
+      slots.push({ icon, baseScaleX, baseScaleY, sx, sy, cdMask, cdLine, cd, frame, ultHalo, slot });
     });
 
+    const initHpRatio = Math.max(0, hero.hp / hero.maxHp);
     return {
       hero,
       root,
@@ -316,7 +337,11 @@ export class UIScene extends Phaser.Scene {
       portraitRing: ring,
       portraitSigil,
       lastHp: hero.hp,
-      trail: 1,
+      hpShown: initHpRatio,
+      energyShown: hero.energy / 100,
+      shakeX: 0,
+      shakeY: 0,
+      trail: initHpRatio,
     };
   }
 
@@ -388,14 +413,16 @@ export class UIScene extends Phaser.Scene {
 
     if (game.combo >= 3 && game.mode !== "pk") {
       if (game.combo !== this.comboShown) {
-        const comboCol = game.combo >= 25 ? "#ff3878" : game.combo >= 12 ? "#ff9438" : "#ffe45c";
-        this.comboText.setText(`${game.combo} COMBO`).setColor(comboCol).setAlpha(1).setScale(1.34);
+        const comboCol = game.combo >= 25 ? "#ff3878" : game.combo >= 12 ? "#ff9438" : "#3ad6ff";
+        this.comboText.setText(`${game.combo} COMBO`).setColor(comboCol).setAlpha(1).setScale(1.32);
+        this.comboBarFill.setFillStyle(game.combo >= 25 ? 0xff3878 : game.combo >= 12 ? 0xff9438 : 0x3ad6ff);
         this.tweens.add({ targets: this.comboText, scale: 1, duration: 140, ease: "Back.easeOut" });
       }
       const cPct = Phaser.Math.Clamp(game.combatSys.comboTimer / 2.2, 0, 1);
+      this.comboBarShown = expDecay(this.comboBarShown, cPct, 16, dt);
       this.comboBarBg.setAlpha(0.85);
       this.comboBarFill.setAlpha(1);
-      this.comboBarFill.width = 132 * cPct;
+      this.comboBarFill.width = 132 * this.comboBarShown;
     } else if (this.comboText.alpha > 0) {
       const ca = Math.max(0, this.comboText.alpha - dt * 3);
       this.comboText.setAlpha(ca);
@@ -415,13 +442,14 @@ export class UIScene extends Phaser.Scene {
       this.styleBarFill.setAlpha(1);
       if (this.styleCrest) {
         this.styleCrest
-          .setAlpha(highStyle ? 0.56 : 0.3)
+          .setAlpha(highStyle ? 0.58 : 0.34)
           .setTint(rankNumCol)
           .setRotation(this.styleCrest.rotation + dt * (highStyle ? 2.6 : 1.0));
       }
       this.setTextFast(this.styleRankText, st.rank, st.color);
       this.setTextFast(this.styleTitleText, st.title, st.color);
-      this.styleBarFill.width = 132 * st.progress;
+      this.styleBarShown = expDecay(this.styleBarShown, st.progress, 12, dt);
+      this.styleBarFill.width = 132 * this.styleBarShown;
       this.styleBarFill.setFillStyle(rankNumCol);
       if (st.rank !== this.lastStyleRank) {
         const wasHigh = this.lastStyleRank === "S" || this.lastStyleRank === "SS" || this.lastStyleRank === "SSS";
@@ -448,18 +476,21 @@ export class UIScene extends Phaser.Scene {
     if (this.bossBar) {
       const b = this.bossBar;
       const ratio = Math.max(0, b.boss.hp / b.boss.maxHp);
-      b.fill.width = 620 * ratio;
-      b.t += (ratio - b.t) * Math.min(1, dt * 2.5);
+      b.hpShown = expDecay(b.hpShown, ratio, 14, dt);
+      b.fill.width = 620 * b.hpShown;
+      b.t = expDecay(b.t, ratio, 3.2, dt);
+      if (b.t < ratio) b.t = ratio;
       b.trail.width = 620 * b.t;
       b.fill.setFillStyle(b.boss.enraged ? 0xff3355 : 0xb06cff);
       if (b.postureFill && b.boss.maxPosture > 0) {
         const pRatio = b.boss.isBroken() ? 0 : Math.max(0, b.boss.posture / b.boss.maxPosture);
-        b.postureFill.width = 620 * pRatio;
-        b.postureFill.setFillStyle(b.boss.isBroken() ? 0xff3355 : 0xffa500);
+        b.postureShown = expDecay(b.postureShown, pRatio, 14, dt);
+        b.postureFill.width = 620 * b.postureShown;
+        b.postureFill.setFillStyle(b.boss.isBroken() ? 0xff3355 : 0x38bdf8);
       }
       if (b.statusTag) {
         const tagStr = b.boss.isBroken() ? "💥 PHÁ GIÁP!" : b.boss.enraged ? "⚡ CUỒNG NỘ" : "";
-        this.setTextFast(b.statusTag, tagStr, b.boss.isBroken() ? "#ffe45c" : "#ff4d6d");
+        this.setTextFast(b.statusTag, tagStr, b.boss.isBroken() ? "#7dd3fc" : "#ff4d6d");
       }
     }
 
@@ -487,39 +518,44 @@ export class UIScene extends Phaser.Scene {
   private updatePanel(p: Panel, dt: number) {
     const h = p.hero;
     const ratio = Math.max(0, h.hp / h.maxHp);
-    p.hp.width = BAR_W * ratio;
+    p.hpShown = expDecay(p.hpShown, ratio, 14, dt);
+    p.hp.width = BAR_W * p.hpShown;
     const lowHp = !h.dead && ratio < 0.3;
-    const pulseDanger = lowHp && Math.floor(this.time.now / 180) % 2 === 0;
-    p.hp.setFillStyle(lowHp ? (pulseDanger ? 0xff2244 : 0xff6b7a) : ratio < 0.6 ? 0xffc84a : 0x52f08a);
-    p.portraitRing.setStrokeStyle(lowHp ? 3.5 : 3, lowHp && pulseDanger ? 0xff2244 : h.def.color);
+    const pulseWave = 0.5 + 0.5 * Math.sin(this.time.now * 0.0085);
+    p.hp.setFillStyle(lowHp ? (pulseWave > 0.55 ? 0xff3858 : 0xff6b7a) : ratio < 0.6 ? 0xf59e0b : 0x34d399);
+    p.portraitRing.setStrokeStyle(lowHp ? 3.5 : 3, lowHp && pulseWave > 0.5 ? 0xff3858 : h.def.color);
     if (p.portraitSigil) {
       p.portraitSigil.rotation += dt * (h.overdriveTimer > 0 ? 2.8 : 0.75);
-      p.portraitSigil.setAlpha(h.overdriveTimer > 0 ? 0.78 : 0.42);
+      p.portraitSigil.setAlpha(h.overdriveTimer > 0 ? 0.78 : 0.44);
     }
 
-    // Subtle HUD shake punch when hero takes HP damage
+    // Silky damped HUD shake recoil when hero takes HP damage
     if (h.hp < p.lastHp - 0.5) {
-      this.tweens.killTweensOf(p.root);
-      p.root.setPosition(6, 3);
-      this.tweens.add({ targets: p.root, x: 0, y: 0, duration: 150, ease: "Back.easeOut" });
+      p.shakeX = h.index === 0 ? 7 : -7;
+      p.shakeY = 3.2;
     }
     p.lastHp = h.hp;
+    p.shakeX = expDecay(p.shakeX, 0, 18, dt);
+    p.shakeY = expDecay(p.shakeY, 0, 18, dt);
+    p.root.setPosition(p.shakeX, p.shakeY);
 
-    p.trail += (ratio - p.trail) * Math.min(1, dt * 3);
+    p.trail = expDecay(p.trail, ratio, 3.8, dt);
     if (p.trail < ratio) p.trail = ratio;
     p.hpTrail.width = BAR_W * p.trail;
     this.setTextFast(
       p.hpText,
       h.dead ? (this.game_.mode === "coop" && this.game_.anyHeroAlive() ? `HỒI SINH ${Math.ceil(h.reviveTimer)}s` : "GỤC NGÃ") : `${Math.ceil(h.hp)} / ${h.maxHp}`,
     );
+
     const full = h.energy >= 100;
-    const eWidth = BAR_W * (h.energy / 100);
+    p.energyShown = expDecay(p.energyShown, h.energy / 100, 14, dt);
+    const eWidth = BAR_W * p.energyShown;
     p.energy.width = eWidth;
-    p.energy.setFillStyle(full ? (Math.floor(this.time.now / 150) % 2 ? 0xffe45c : 0xffffff) : 0x3ad6ff);
+    p.energy.setFillStyle(full ? (pulseWave > 0.5 ? 0x9ff8ff : h.def.color) : 0x3ad6ff);
     if (p.energySheen) {
       if (eWidth > 24) {
-        const sweep = ((this.time.now * 0.16) % eWidth);
-        p.energySheen.setX(p.energy.x + sweep).setVisible(true).setAlpha(full ? 0.85 : 0.45);
+        const sweep = (this.time.now * 0.16) % eWidth;
+        p.energySheen.setX(p.energy.x + sweep).setVisible(true).setAlpha(full ? 0.78 : 0.45);
       } else {
         p.energySheen.setVisible(false);
       }
@@ -527,7 +563,7 @@ export class UIScene extends Phaser.Scene {
     this.setTextFast(
       p.energyText,
       full ? (h.overdriveTimer > 0 ? "⚡ OVERDRIVE + TUYỆT KỸ!" : "⚡ TUYỆT KỸ SẴN SÀNG!") : h.overdriveTimer > 0 ? `⚡ OVERDRIVE · NL ${Math.floor(h.energy)}` : `NĂNG LƯỢNG ${Math.floor(h.energy)}`,
-      full || h.overdriveTimer > 0 ? "#ffe45c" : "#9fe8ff",
+      full || h.overdriveTimer > 0 ? "#9ff8ff" : "#7dd3fc",
     );
     p.portrait.setAlpha(h.dead ? 0.35 : 1);
     if (p.coinText) this.setTextFast(p.coinText, String(this.game_.pendingCoins));
@@ -552,33 +588,33 @@ export class UIScene extends Phaser.Scene {
           s.icon.setScale(s.baseScaleX * 1.24, s.baseScaleY * 1.24);
           this.tweens.add({ targets: s.icon, scaleX: s.baseScaleX, scaleY: s.baseScaleY, duration: 150, ease: "Back.easeOut" });
         }
-        const pct = max > 0 ? cd / max : 0;
-        if (s.lastCdPct === undefined || Math.abs(pct - s.lastCdPct) >= 0.025) {
-          s.shade.clear();
-          const sh = Math.max(2, Math.round(42 * pct));
-          s.shade.fillStyle(0x02060e, 0.74).fillRect(s.icon.x - 21, s.icon.y + 21 - sh, 42, sh);
-          s.shade.lineStyle(1.5, h.def.color, 0.85).lineBetween(s.icon.x - 21, s.icon.y + 21 - sh, s.icon.x + 21, s.icon.y + 21 - sh);
-          s.lastCdPct = pct;
-        }
+        const pct = max > 0 ? Phaser.Math.Clamp(cd / max, 0, 1) : 0;
+        const sh = Math.max(1, 43 * pct);
+        s.cdMask.setSize(43, sh).setVisible(true);
+        s.cdLine.setPosition(s.sx, s.sy + 21.5 - sh).setVisible(true);
         this.setTextFast(s.cd, cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1));
         s.hadCd = true;
       } else if (s.hadCd) {
-        s.shade.clear();
+        s.cdMask.setVisible(false);
+        s.cdLine.setVisible(false);
         this.setTextFast(s.cd, "");
         s.hadCd = false;
-        s.lastCdPct = undefined;
+        if (this.textures.exists("shock_wave")) {
+          const readyRing = this.add.image(s.sx, s.sy, "shock_wave").setTint(h.def.color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.14);
+          this.tweens.add({ targets: readyRing, scale: 0.42, alpha: 0, duration: 220, ease: "Cubic.easeOut", onComplete: () => readyRing.destroy() });
+        }
       }
-      s.icon.setAlpha(lacking ? 0.35 : 1);
+      s.icon.setAlpha(lacking ? 0.38 : 1);
       const ready = s.slot === "ultimate" && !lacking && cd <= 0;
       if (s.ultHalo) {
         if (ready) {
-          s.ultHalo.setAlpha(0.85).setRotation(s.ultHalo.rotation + dt * 2.2);
+          s.ultHalo.setAlpha(0.65 + pulseWave * 0.25).setRotation(s.ultHalo.rotation + dt * 2.2);
         } else {
           s.ultHalo.setAlpha(0);
         }
       }
       if (s.lastReady !== ready) {
-        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffe45c : h.def.color, ready ? 1 : 0.65);
+        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffffff : s.slot === "ultimate" ? 0x9ff8ff : h.def.color, ready ? 0.98 : 0.72);
         s.lastReady = ready;
       }
     }
@@ -611,7 +647,7 @@ export class UIScene extends Phaser.Scene {
     root.add([frame, trail, fill, gloss, midTick, postureFill, nameLbl, statusTag]);
     root.setAlpha(0).setY(y + 20);
     this.tweens.add({ targets: root, alpha: 1, y, duration: 360, ease: "Cubic.easeOut" });
-    this.bossBar = { root, fill, trail, postureFill, statusTag, boss, t: 1 };
+    this.bossBar = { root, fill, trail, postureFill, statusTag, boss, t: 1, hpShown: 1, postureShown: 1 };
   }
 
   // ---------- announcements ----------
@@ -808,12 +844,12 @@ export class UIScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(4.4, 3.0)
       .setAlpha(0.8);
-    const sigil = this.textures.exists("magic_sigil")
-      ? this.add
-          .image(artX, 0, "magic_sigil")
+    const runeKeyCutin = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
+    const sigil = hasTex(this, runeKeyCutin)
+      ? addImg(this, artX, 0, runeKeyCutin)
           .setTint(hero.def.color)
           .setBlendMode(Phaser.BlendModes.ADD)
-          .setScale(0.72)
+          .setScale(runeKeyCutin === "fx_arcane_rune" ? 0.98 : 0.72)
           .setAlpha(0.62)
       : undefined;
     if (sigil) this.tweens.add({ targets: sigil, rotation: dir * 1.8, duration: 900 });
@@ -833,16 +869,16 @@ export class UIScene extends Phaser.Scene {
 
     // HD Painted Ultimate Medallion Emblem + Slammed Anime Typography
     const badgeX = fromLeft ? 452 : GAME_WIDTH - 452;
-    const ultSigil = this.textures.exists("magic_sigil")
-      ? this.add.image(badgeX, 4, "magic_sigil").setTint(0xffe45c).setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.85)
+    const ultSigil = hasTex(this, runeKeyCutin)
+      ? addImg(this, badgeX, 4, runeKeyCutin).setTint(0x9ff8ff).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKeyCutin === "fx_arcane_rune" ? 0.44 : 0.32).setAlpha(0.85)
       : undefined;
     if (ultSigil) this.tweens.add({ targets: ultSigil, rotation: -dir * 2.4, duration: 900 });
-    const ultBezel = this.add.rectangle(badgeX, 4, 84, 84, 0x030a16, 0.96).setStrokeStyle(3, 0xffe45c, 0.98);
+    const ultBezel = this.add.rectangle(badgeX, 4, 84, 84, 0x030a16, 0.96).setStrokeStyle(3, hero.def.color, 0.98);
     const ultIcon = addImg(this, badgeX, 4, `${hero.def.id}_icon_ultimate`).setDisplaySize(78, 78);
 
     const textX = fromLeft ? 514 : GAME_WIDTH - 514;
     const alignOrigin = fromLeft ? 0 : 1;
-    const sub = text(this, textX + 2 * dir, -54, `⚡ TUYỆT KỸ · ${hero.def.name.toUpperCase()}`, 20, "#ffe45c", "900").setOrigin(alignOrigin, 0.5);
+    const sub = text(this, textX + 2 * dir, -54, `⚡ TUYỆT KỸ · ${hero.def.name.toUpperCase()}`, 20, "#9ff8ff", "900").setOrigin(alignOrigin, 0.5);
     const name = this.add
       .text(textX, 6, skill.name.toUpperCase(), {
         fontFamily: FONT,

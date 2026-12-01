@@ -430,6 +430,18 @@ export class Fx {
 
     if (upright) {
       this.charge(x, y, palette, Math.min(260, Math.round(duration * 0.6)), 95 * scale, 10);
+      this.flashCore(x, y, 0.78 * scale, 130);
+    }
+  }
+
+  /** Visceral multi-layered heavy impact combining GPU shockwave refraction, chromatic flash, star flare & deck scorch. */
+  heavyImpact(x: number, y: number, palette: Palette, power = 1) {
+    this.shockwaveDistort(x, y, Math.min(0.036, 0.019 * power), 0.34);
+    this.chromaticHit(Math.min(0.009, 0.0055 * power), 0.14);
+    this.impactBurst(x, y, palette, 1.15 * power);
+    this.ring(x, y, 0xffffff, Math.round(135 * power), 230, 1, this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring", 0.62);
+    if (Math.abs(y - GROUND_Y) < 135) {
+      this.groundScorch(x, palette.main, 0.85 * power, 820);
     }
   }
 
@@ -469,7 +481,7 @@ export class Fx {
     palette: Palette,
     opts: { scale?: number; tilt?: number; sweep?: number; duration?: number; thin?: boolean; cross?: boolean } = {},
   ) {
-    const scale = opts.scale ?? 1;
+    const scale = (opts.scale ?? 1) * 1.18;
     const tilt = Phaser.Math.Clamp(opts.tilt ?? 0, -0.45, 0.45);
     const sweep = Math.min(0.95, opts.sweep ?? 0.72);
     const duration = opts.duration ?? 230;
@@ -482,17 +494,17 @@ export class Fx {
 
     // 0. Dark ink contrast backing (NORMAL blend) so every anime slash cuts razor-sharp against bright Neon skies!
     this.playAnim(cx + dir * 2 * scale, y, slashFrames, {
-      scale: scale * 0.86,
-      endScale: scale * 1.06,
+      scale: scale * 0.88,
+      endScale: scale * 1.1,
       scaleY: syRatio,
       rotation: startRot,
       endRotation: endRot,
-      tint: 0x050914,
+      tint: 0x040710,
       flipX: flip,
       blendMode: Phaser.BlendModes.NORMAL,
-      duration: duration + 18,
+      duration: duration + 20,
       depth: DEPTH.fx + 1,
-      alpha: 0.46,
+      alpha: 0.56,
     });
 
     // 1. Saturated elemental sakuga slash sweep
@@ -649,18 +661,18 @@ export class Fx {
       );
     }
     this.playAnim(x, y - 10, boomKeys, {
-      scale: (radius / 138) * 1.0,
-      endScale: (radius / 138) * 1.3,
+      scale: (radius / 120) * 1.08,
+      endScale: (radius / 120) * 1.42,
       tint: warm ? undefined : palette.light,
-      alpha: 0.94,
+      alpha: 0.96,
       blendMode: ADD,
-      duration: 440,
+      duration: 460,
       depth: DEPTH.fx + 2,
     });
-    this.glow(x, y, palette.light, radius / 38, 220, DEPTH.fx + 2, 0.22);
-    this.glow(x, y, palette.main, radius / 24, 440, DEPTH.fx + 1, 0.2);
-    if (radius >= 110) {
-      this.shockwaveDistort(x, y, 0.022, 0.34);
+    this.glow(x, y, palette.light, radius / 35, 220, DEPTH.fx + 2, 0.24);
+    this.glow(x, y, palette.main, radius / 22, 440, DEPTH.fx + 1, 0.22);
+    if (radius >= 95) {
+      this.shockwaveDistort(x, y, 0.024, 0.36);
     }
     const waveTex = this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring";
     this.ring(x, y, palette.light, radius * 1.15, 340, 1, waveTex, 0.48);

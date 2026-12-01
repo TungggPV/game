@@ -1172,7 +1172,9 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const alive = this.heroes.filter((h) => !h.dead);
     const avgFacing = alive.length > 0 ? alive.reduce((s, h) => s + h.facing, 0) / alive.length : 1;
-    this.camLookAhead = expDecay(this.camLookAhead, avgFacing * 52, 4.2, dt);
+    const avgVx = alive.length > 0 ? alive.reduce((s, h) => s + h.vx, 0) / alive.length : 0;
+    const desiredLead = avgFacing * 56 + Phaser.Math.Clamp(avgVx * 0.14, -68, 68);
+    this.camLookAhead = expDecay(this.camLookAhead, desiredLead, 5.0, dt);
 
     const avg = alive.length > 0 ? alive.reduce((s, h) => s + h.x, 0) / alive.length : this.arenaMin + ARENA_WIDTH * 0.5;
     const maxScroll =
@@ -1181,7 +1183,7 @@ export class GameScene extends Phaser.Scene {
         : Math.max(this.arenaMin, this.arenaMax - GAME_WIDTH);
     const desired = avg - GAME_WIDTH * (this.phase === "advance" ? 0.30 : 0.48) + this.camLookAhead;
     const target = Phaser.Math.Clamp(desired, this.arenaMin, maxScroll);
-    cam.scrollX = expDecay(cam.scrollX, target, 8.5, dt);
+    cam.scrollX = expDecay(cam.scrollX, target, 7.6, dt);
   }
 
   // Callbacks

@@ -69,7 +69,7 @@ export class Hero extends Actor {
   private readonly pal: Palette;
   private readonly hasWalk: boolean;
   // Procedural animation state: spring-driven squash/stretch, smoothed lean, bob and turn.
-  private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, lastStepHalf: 0, bob: 0, dust: 0, wasGround: true, lastKey: "" };
+  private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, lastStepHalf: 0, bob: 0, stretchY: 1, dust: 0, wasGround: true, lastKey: "" };
   readonly afterimages: AfterimageRingBuffer;
   readonly smearArc: ProceduralSmearArc;
   private subFrameSprite: Phaser.GameObjects.Image;
@@ -80,6 +80,8 @@ export class Hero extends Actor {
   private armorOverlayGfx: Phaser.GameObjects.Graphics;
   private weaponGlow?: Phaser.GameObjects.Image;
   overdriveTimer = 0;
+  superArmor = 0;
+  guardTimer = 0;
 
   constructor(
     scene: GameScene,
@@ -164,6 +166,8 @@ export class Hero extends Actor {
     this.afterimages.update(dt);
     this.smearArc.update(dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
+    if (this.superArmor > 0) this.superArmor = Math.max(0, this.superArmor - dt);
+    if (this.guardTimer > 0) this.guardTimer = Math.max(0, this.guardTimer - dt);
 
     this.tickTimers(dt);
     this.stateTime += dt;
@@ -270,7 +274,7 @@ export class Hero extends Actor {
         if (this.take("basic")) this.queuedBasic = true;
         if (this.tryDash()) return;
         if (done) {
-          if (this.queuedBasic && this.comboStep < 3) this.startBasic();
+          if (this.queuedBasic && this.comboStep < this.def.basic.combo.length) this.startBasic();
           else this.setState("free", 0);
         }
         return;
@@ -295,13 +299,13 @@ export class Hero extends Actor {
   private freeMove() {
     const dir = (this.controls.down("right") ? 1 : 0) - (this.controls.down("left") ? 1 : 0);
     const target = dir * this.speed;
-    const accel = this.onGround ? (dir === 0 ? 17 : 23) : 13;
-    if (dir !== 0 && dir !== this.facing && this.onGround && Math.abs(this.vx) > 155) {
+    const accel = this.onGround ? (dir === 0 ? 15 : 21) : 12;
+    if (dir !== 0 && dir !== this.facing && this.onGround && Math.abs(this.vx) > 165) {
       // Natural physical foot-skid dust kick on sharp direction reversal
-      this.scene.fx.dust(this.x - dir * 10, -dir, 1.05);
-      this.impulse(0.95, 1.05);
+      this.scene.fx.dust(this.x - dir * 10, -dir, 0.95);
+      this.impulse(0.95, 1.04);
     }
-    this.vx += (target - this.vx) * Math.min(1, accel * this.scene.dt);
+    this.vx = expDecay(this.vx, target, accel, this.scene.dt);
     if (dir !== 0) this.facing = dir;
 
     if (this.take("jump") && this.jumpsLeft > 0) {
@@ -327,7 +331,7 @@ export class Hero extends Actor {
         0.18,
       );
       if (air) {
-        this.scene.fx.ring(this.x, this.y - 10, this.pal.light, 96, 260, 0.42, this.scene.textures.exists("magic_sigil") ? "magic_sigil" : "ring");
+        this.scene.fx.ring(this.x, this.y - 10, this.pal.light, 96, 260, 0.42, hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "ring");
         if (this.scene.textures.exists("blade_crescent")) {
           const gust = this.scene.add
             .image(this.x, this.y - 18, "blade_crescent")
@@ -365,7 +369,7 @@ export class Hero extends Actor {
     else if (this.take("skill2")) this.tryCast("skill2");
     else if (this.take("skill1")) this.tryCast("skill1");
     else if (this.take("basic")) {
-      if (this.comboStep >= 3) this.comboStep = 0;
+      if (this.comboStep >= this.def.basic.combo.length) this.comboStep = 0;
       this.startBasic();
     }
   }
@@ -427,106 +431,271 @@ export class Hero extends Actor {
   private startBasic() {
     this.queuedBasic = false;
     this.comboStep += 1;
-    this.comboWindow = 0.55;
     const b = this.def.basic;
-    this.setState("attack", b.interval + (this.comboStep === 3 ? 0.14 : 0.06));
-    this.meleeAt = 0.05;
-    if (this.onGround) this.vx = this.facing * (this.comboStep === 3 ? 360 : 180);
-    else this.vy = Math.min(this.vy, -120);
-    sfx.comboSwing(this.comboStep, this.def.element);
-    if (this.comboStep === 3 || (this.comboStep === 1 && Math.random() < 0.35)) {
-      voice.playKiai(this.comboStep, this.def.id);
+    const maxCombo = b.combo.length;
+    const finisher = this.comboStep === maxCombo;
+    this.comboWindow = 0.56;
+    this.setState("attack", b.interval + (finisher ? 0.14 : 0.05));
+    this.meleeAt = b.archetype === "warhammer" ? 0.075 : 0.045;
+    if (b.archetype === "warhammer" && finisher) {
+      this.superArmor = Math.max(this.superArmor, 0.34);
+    }
+    if (this.onGround) {
+      const stepVx =
+        b.archetype === "flurry"
+          ? 145
+          : b.archetype === "halberd"
+          ? finisher ? 160 : 120
+          : b.archetype === "warhammer"
+          ? finisher ? 280 : 140
+          : b.archetype === "kunai" && this.comboStep === 2
+          ? 340
+          : finisher
+          ? 340
+          : 185;
+      this.vx = this.facing * stepVx;
+    } else {
+      this.vy = Math.min(this.vy, -125);
+    }
+    sfx.comboSwing(Math.min(3, this.comboStep), this.def.element);
+    if (finisher || (this.comboStep === 1 && Math.random() < 0.35)) {
+      voice.playKiai(Math.min(3, this.comboStep), this.def.id);
     }
     this.impulse(1.1, 0.94);
   }
 
   private doMelee() {
     const b = this.def.basic;
-    const finisher = this.comboStep === 3;
-    const range = b.range * (finisher ? 1.28 : 1.05);
-    const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x - 10 : this.x - range + 10, this.y - 150, range, 140);
     const step = this.comboStep;
-    const tilt = step === 1 ? -0.24 : step === 2 ? 0.24 : -0.22;
+    const maxCombo = b.combo.length;
+    const finisher = step === maxCombo;
+    const range = b.range * (finisher ? 1.25 : 1.04);
+    const dmg = b.combo[Math.min(step - 1, maxCombo - 1)] ?? b.combo[0];
+    const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x - 14 : this.x - range + 14, this.y - 154, range, 144);
+    const tilt = step % 2 === 1 ? -0.24 : 0.24;
     const fxX = this.x + this.facing * range * 0.46;
     const fxY = this.y - 88;
+    const tipMidX = this.x + this.facing * range * 0.72;
+    const [minX, maxX] = this.scene.arenaBounds();
 
     // 60-240Hz Procedural Weapon Smear Arc synchronized with every combo strike!
-    const smearR = range * (finisher ? 0.72 : 0.6);
-    const sAng = this.facing > 0 ? (step === 2 ? 0.68 : -1.05) : (step === 2 ? Math.PI - 0.68 : Math.PI + 1.05);
-    const eAng = this.facing > 0 ? (step === 2 ? -0.92 : 0.78) : (step === 2 ? Math.PI + 0.92 : Math.PI - 0.78);
+    const smearR = range * (finisher ? 0.74 : 0.62);
+    const sAng = this.facing > 0 ? (step % 2 === 0 ? 0.68 : -1.05) : (step % 2 === 0 ? Math.PI - 0.68 : Math.PI + 1.05);
+    const eAng = this.facing > 0 ? (step % 2 === 0 ? -0.92 : 0.78) : (step % 2 === 0 ? Math.PI + 0.92 : Math.PI - 0.78);
     this.smearArc.trigger(this.x + this.facing * 20, fxY, this.facing, smearR, sAng, eAng, this.pal);
 
     this.scene.fx.slash(fxX, fxY, this.facing, this.pal, {
-      scale: finisher ? 1.38 : step === 2 ? 1.08 : 0.94,
+      scale: finisher ? 1.38 : step === 2 ? 1.1 : 0.96,
       tilt,
-      sweep: finisher ? 0.92 : 0.74,
-      duration: finisher ? 260 : 195,
+      sweep: finisher ? 0.92 : 0.76,
+      duration: finisher ? 260 : 190,
       thin: step === 1,
-      cross: finisher,
+      cross: finisher && (b.archetype === "iaido" || b.archetype === "scythe"),
     });
 
-    // Per-hero bespoke crisp melee edge accent (no oversized spell casts on normal J!)
-    const tipMidX = this.x + this.facing * range * 0.68;
-    switch (this.def.element) {
-      case "plasma":
-        this.scene.fx.sparks(tipMidX, fxY, this.pal.light, this.facing, finisher ? 14 : 7, 560, 42);
-        break;
-      case "fire":
-        this.scene.fx.embers(tipMidX, fxY, this.pal, finisher ? 16 : 7, 34);
-        break;
-      case "volt":
-        this.scene.fx.lightning(this.x + this.facing * 18, fxY - 12, tipMidX, fxY + (step === 2 ? -18 : 16), this.pal.light, finisher ? 1.15 : 0.72, 1, 130);
-        break;
-      case "wind":
-        if (hasTex(this.scene, "fx_proj_wind")) {
-          const wArc = addImg(this.scene, fxX, fxY, "fx_proj_wind")
-            .setFlipX(this.facing < 0)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(0.46, 0.42)
-            .setRotation(tilt * this.facing)
-            .setDepth(DEPTH.fx + 3);
-          this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 52, scaleX: 0.64, alpha: 0, duration: 165, onComplete: () => wArc.destroy() });
-        }
-        break;
-      case "earth":
-        if (this.scene.textures.exists("shock_wave")) {
-          this.scene.fx.ring(tipMidX, GROUND_Y - 4, this.pal.main, finisher ? 115 : 70, 190, 0.34, "shock_wave");
-        }
-        break;
-      case "cryo":
-        this.scene.fx.shards(tipMidX, fxY, this.pal, finisher ? 11 : 5, 420);
-        break;
-      case "void":
-        this.scene.fx.playAnim(fxX + this.facing * 12, fxY, fxSeq("fx_void_rift", 8), {
-          scale: finisher ? 0.56 : 0.4,
-          endScale: finisher ? 0.72 : 0.52,
-          rotation: tilt * this.facing,
-          duration: 185,
-          depth: DEPTH.fx + 3,
-          alpha: 0.85,
+    // Execute primary basic hit with archetype-specific physics & mechanics!
+    let hitOpts: Hit = {
+      damage: dmg,
+      dir: this.facing,
+      knock: finisher ? (this.onGround ? 440 : 250) : 135,
+      launch: finisher ? (this.onGround ? 360 : 0) : 0,
+      color: b.color,
+      status: finisher ? b.finisherStatus : undefined,
+      source: this,
+    };
+
+    if (b.archetype === "iaido") {
+      // Nova Blade: Hit 2 blink-steps through targets with cyan ghosts; Hit 3 applies Delayed Judgement Cut!
+      this.scene.fx.sparks(tipMidX, fxY, this.pal.light, this.facing, finisher ? 16 : 8, 620, 44);
+      if (step === 2) {
+        const fromX = this.x;
+        this.x = Phaser.Math.Clamp(this.x + this.facing * 115, minX + 45, maxX - 45);
+        this.afterimages.emitIntermediate(
+          fromX, this.y, this.x, this.y, this.sprite.texture.key, this.sprite.frame?.name,
+          this.pal.light, this.sprite.scaleX, this.sprite.scaleY, this.sprite.rotation, 4,
+          this.sprite.flipX, this.sprite.originX, this.sprite.originY, 0.45, 0.22,
+        );
+        rect.setTo(Math.min(fromX, this.x) - 20, this.y - 154, Math.abs(this.x - fromX) + range * 0.7, 144);
+      }
+      if (finisher) {
+        const hitTargets = this.scene.targetsFor(this).filter((t) => !t.dead && Phaser.Geom.Intersects.RectangleToRectangle(rect, t.bounds()));
+        const jx = tipMidX;
+        this.scene.time.delayedCall(155, () => {
+          if (this.dead) return;
+          const spots = hitTargets.filter((t) => !t.dead).map((t) => ({ t, x: t.cx, y: t.cy }));
+          if (!spots.length) {
+            this.scene.fx.slash(jx, fxY, -this.facing, this.pal, { scale: 1.25, tilt: 0.34, cross: true, duration: 210 });
+            this.scene.fx.ring(jx, fxY, this.pal.light, 95, 220);
+            return;
+          }
+          for (const sp of spots) {
+            this.scene.fx.slash(sp.x, sp.y, -this.facing, this.pal, { scale: 1.25, tilt: 0.34, cross: true, duration: 220 });
+            this.scene.fx.heavyImpact(sp.x, sp.y, this.pal, 0.9);
+            this.scene.dealDamage(this, sp.t, {
+              damage: Math.round(dmg * 0.55),
+              dir: this.facing,
+              knock: 220,
+              launch: 260,
+              color: 0x9ff8ff,
+              heavy: true,
+              source: this,
+            });
+          }
         });
-        break;
+      }
+    } else if (b.archetype === "gauntlet") {
+      // Crimson Flare: Hit 1 armor-crack punch, Hit 2 rising flame uppercut, Hit 3 seismic ground slam AoE!
+      this.scene.fx.embers(tipMidX, fxY, this.pal, finisher ? 20 : 8, 38);
+      hitOpts.postureMult = 1.6;
+      if (step === 2) {
+        hitOpts.launch = 400;
+        hitOpts.knock = 140;
+        this.scene.fx.pillar(tipMidX, this.pal.main, 0.55, 0.55, 220);
+      } else if (finisher) {
+        hitOpts.knock = 320;
+        hitOpts.launch = 420;
+        this.scene.fx.groundScorch(tipMidX, this.pal.main, 1.15, 920);
+        this.scene.fx.explosion(tipMidX, GROUND_Y - 24, this.pal, 115, true);
+        this.scene.fx.heavyImpact(tipMidX, GROUND_Y - 30, this.pal, 1.05);
+        this.scene.areaHit(this, tipMidX, GROUND_Y - 60, 175, { ...hitOpts, damage: Math.round(dmg * 0.65), heavy: true });
+      }
+    } else if (b.archetype === "flurry") {
+      // Volt Sentinel (4 hits!): Hit 2/3 chain live arcs; Hit 4 electric shock burst + back-vault!
+      this.scene.fx.lightning(this.x + this.facing * 18, fxY - 12, tipMidX, fxY + (step % 2 === 0 ? -18 : 16), this.pal.light, finisher ? 1.25 : 0.85, 1, 150);
+      hitOpts.knock = finisher ? 280 : 65;
+      hitOpts.launch = finisher ? 260 : 0;
+      if (step === 2 || step === 3) {
+        const hitOne = this.scene.targetsFor(this).find((t) => !t.dead && Phaser.Geom.Intersects.RectangleToRectangle(rect, t.bounds()));
+        if (hitOne) this.scene.projectileSys.chainFrom(this, hitOne, step === 3 ? 2 : 1, { ...hitOpts, damage: Math.round(dmg * 0.8) }, b.color);
+      }
+      if (finisher) {
+        hitOpts.stun = 0.42;
+        this.scene.fx.heavyImpact(tipMidX, fxY, this.pal, 0.95);
+        this.scene.fx.ring(tipMidX, fxY, this.pal.light, 145, 240);
+        this.vx = -this.facing * 270;
+        this.vy = Math.min(this.vy, -240);
+        this.scene.fx.afterimage(this.sprite, this.pal.light, 0.52, 220);
+      }
+    } else if (b.archetype === "kunai") {
+      // Emerald Phantom: Hit 3 fires a fan of 3 short-range piercing wind kunai!
+      if (hasTex(this.scene, "fx_proj_wind")) {
+        const wArc = addImg(this.scene, fxX, fxY, "fx_proj_wind")
+          .setFlipX(this.facing < 0)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(0.48, 0.44)
+          .setRotation(tilt * this.facing)
+          .setDepth(DEPTH.fx + 3);
+        this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 56, scaleX: 0.68, alpha: 0, duration: 165, onComplete: () => wArc.destroy() });
+      }
+      if (finisher) {
+        for (const deg of [-10, 0, 10]) {
+          const rad = Phaser.Math.DegToRad(deg) * this.facing;
+          const spd = 980;
+          this.scene.spawnProjectile({
+            owner: this,
+            x: this.x + this.facing * 42,
+            y: fxY,
+            vx: Math.cos(rad) * spd * this.facing,
+            vy: Math.sin(rad) * spd,
+            size: 15,
+            color: b.color,
+            pierce: 2,
+            style: "wind",
+            life: 0.34,
+            hit: { damage: 10, dir: this.facing, knock: 90, color: b.color, status: { kind: "poison", time: 2.5 }, source: this },
+          });
+        }
+      }
+    } else if (b.archetype === "warhammer") {
+      // Obsidian Warden: Hit 1 posture break, Hit 2 Shield Bash reflect + stun, Hit 3 3-step ground tremor wave!
+      hitOpts.postureMult = 2.2;
+      hitOpts.knock = finisher ? 420 : 230;
+      if (this.scene.textures.exists("shock_wave")) {
+        this.scene.fx.ring(tipMidX, GROUND_Y - 4, this.pal.main, finisher ? 135 : 80, 210, 0.34, "shock_wave");
+      }
+      if (step === 2) {
+        this.scene.projectileSys.deflectAt(new Phaser.Geom.Rectangle(this.x + this.facing * 10 - 95, this.y - 170, 190, 175), this);
+        hitOpts.stun = 0.55;
+        this.scene.fx.clashSpark(tipMidX, fxY, this.facing);
+      } else if (finisher) {
+        hitOpts.launch = 460;
+        this.scene.fx.heavyImpact(tipMidX, GROUND_Y - 24, this.pal, 1.15);
+        for (let w = 0; w < 3; w += 1) {
+          this.scene.time.delayedCall(w * 65, () => {
+            if (this.dead) return;
+            const wx = Phaser.Math.Clamp(this.x + this.facing * (105 + w * 82), minX + 40, maxX - 40);
+            this.scene.fx.playAnim(wx, GROUND_Y + 6, fxSeq("fx_earth_spire", 8), {
+              originY: 1,
+              blendMode: Phaser.BlendModes.NORMAL,
+              scale: 0.52 - w * 0.05,
+              endScale: 0.66 - w * 0.05,
+              duration: 320,
+            });
+            this.scene.fx.groundCrack(wx, 0.65, this.pal.main, 650);
+            if (w > 0) {
+              this.scene.areaHit(this, wx, GROUND_Y - 50, 95, { damage: Math.round(dmg * 0.45), dir: this.facing, knock: 220, launch: 300, color: b.color, postureMult: 1.8, source: this });
+            }
+          });
+        }
+      }
+    } else if (b.archetype === "halberd") {
+      // Cryo Archon: Long reach thrusts; Hit 2 chills; Hit 3 erupts a solid ice spike directly under target!
+      this.scene.fx.shards(tipMidX, fxY, this.pal, finisher ? 14 : 6, 460);
+      hitOpts.shatterBonus = true;
+      if (step === 2) hitOpts.status = { kind: "slow", time: 2.2 };
+      if (finisher) {
+        const foe = this.scene
+          .targetsFor(this)
+          .filter((t) => !t.dead && Math.sign(t.x - this.x || this.facing) === this.facing && Math.abs(t.x - this.x) < 360)
+          .sort((a, b2) => Math.abs(a.x - this.x) - Math.abs(b2.x - this.x))[0];
+        const gx = foe ? foe.x : Phaser.Math.Clamp(this.x + this.facing * 230, minX + 50, maxX - 50);
+        this.scene.fx.playAnim(gx, GROUND_Y + 6, fxSeq("fx_ice_monolith", 8), {
+          originY: 1,
+          blendMode: Phaser.BlendModes.NORMAL,
+          scale: 0.72,
+          endScale: 0.88,
+          duration: 420,
+        });
+        this.scene.fx.heavyImpact(gx, GROUND_Y - 35, this.pal, 0.95);
+        this.scene.areaHit(this, gx, GROUND_Y - 65, 115, {
+          damage: Math.round(dmg * 0.75),
+          dir: this.facing,
+          knock: 140,
+          launch: 390,
+          status: { kind: "slow", time: 2.5 },
+          shatterBonus: true,
+          heavy: true,
+          color: b.color,
+          source: this,
+        });
+      }
+    } else if (b.archetype === "scythe") {
+      // Void Reaper: Wide scythe sweeps PULL targets inward; Hit 3 heals +4 HP per hit!
+      this.scene.fx.playAnim(fxX + this.facing * 12, fxY, fxSeq("fx_void_rift", 8), {
+        scale: finisher ? 0.66 : 0.44,
+        endScale: finisher ? 0.86 : 0.56,
+        rotation: tilt * this.facing,
+        duration: 210,
+        depth: DEPTH.fx + 3,
+        alpha: 0.9,
+      });
+      hitOpts.pull = finisher ? 185 : 135;
+      hitOpts.knock = 0;
+      if (finisher) {
+        hitOpts.lifesteal = 4;
+        hitOpts.launch = 260;
+        this.scene.fx.heavyImpact(tipMidX, fxY, this.pal, 0.92);
+      }
     }
 
     if (finisher) {
       this.scene.fx.dust(this.x, this.facing, 1.25);
-      const tipX = this.x + this.facing * range * 0.82;
-      this.scene.fx.impactBurst(tipX, fxY, this.pal, 0.78);
-      if (this.def.element === "fire" || this.def.element === "earth") {
-        this.scene.fx.groundScorch(tipX, this.pal.main, 0.72, 650);
-      }
-      if (!this.onGround) this.vy = Math.max(this.vy, 900);
+      this.scene.fx.impactBurst(this.x + this.facing * range * 0.82, fxY, this.pal, 0.84);
+      if (!this.onGround && b.archetype !== "flurry") this.vy = Math.max(this.vy, 760);
     }
-    const hits = this.scene.meleeHit(this, rect, {
-      damage: b.combo[this.comboStep - 1],
-      dir: this.facing,
-      knock: finisher ? (this.onGround ? 480 : 260) : 140,
-      launch: finisher ? (this.onGround ? 420 : 0) : 0,
-      color: b.color,
-      status: finisher ? b.finisherStatus : undefined,
-      source: this,
-    });
-    if (hits > 0) this.gainEnergy(4 * hits);
+
+    const hits = this.scene.meleeHit(this, rect, hitOpts);
+    if (hits > 0) this.gainEnergy((b.archetype === "flurry" ? 5 : 4) * hits);
   }
 
   private tryCast(slot: Exclude<SkillSlot, "basic">) {
@@ -539,28 +708,45 @@ export class Hero extends Actor {
     this.energy -= skill.cost;
     this.cooldowns[slot] = skill.cooldown * (slot === "ultimate" ? 1 : this.mods.cooldown);
     if (slot === "ultimate") this.overdriveTimer = 6.0;
-    this.castPose = skill.kind === "projectile" ? "attack_blast" : skill.kind === "sweep" || skill.kind === "burst" ? "attack_slash" : "attack_blast";
-    this.castAnim = slot === "ultimate" || skill.kind !== "projectile" ? "ult" : "blast";
-    const windup = slot === "ultimate" ? 0.32 : 0.08;
+    const isBlastKind =
+      skill.kind === "projectile" ||
+      skill.kind === "railbeam" ||
+      skill.kind === "fan_volley" ||
+      skill.kind === "gravity_well" ||
+      skill.kind === "boomerang";
+    this.castPose = isBlastKind ? "attack_blast" : "attack_slash";
+    this.castAnim = slot === "ultimate" || !isBlastKind ? "ult" : "blast";
+    const windup = slot === "ultimate" ? 0.32 : 0.085;
+    if (
+      skill.kind === "charge" ||
+      skill.kind === "eruption_wave" ||
+      skill.kind === "aegis_wall" ||
+      skill.kind === "fissure_spires" ||
+      skill.kind === "worldbreaker"
+    ) {
+      this.superArmor = Math.max(this.superArmor, 0.24);
+    }
     this.pendingCast = { slot, skill, at: windup };
     this.setState("cast", windup + (slot === "ultimate" ? 0.35 : 0.24));
-    this.impulse(0.9, 1.1);
+    this.impulse(0.86, 1.14);
     if (slot === "ultimate") {
       this.invuln = Math.max(this.invuln, 0.9);
       this.scene.ultimateIntro(this, skill);
     } else {
       sfx.skillCast(this.def.element, slot);
       voice.playSkill(this.def.id);
+      this.scene.fx.castSigil(this.x, this.cy, this.pal, 0.85, 240, false);
+      this.scene.fx.flashCore(this.x + this.facing * 26, this.y - 84, 0.72, 110);
       this.scene.events.emit("skillCast", this, slot, skill);
     }
     if (this.onGround) this.vx = 0;
     else this.vy = Math.min(this.vy, 0);
   }
 
-  /** Used by the Emerald Mirage ultimate. */
-  enterSweep(duration: number) {
+  /** Used by timed motion skills (Phantom Cuts, Charge, Eclipse, Rising, Blink). */
+  enterSweep(duration: number, invuln = duration + 0.2) {
     this.setState("sweep", duration);
-    this.invuln = duration + 0.2;
+    this.invuln = Math.max(this.invuln, invuln);
   }
 
   endSweep() {
@@ -569,6 +755,13 @@ export class Hero extends Actor {
   }
 
   protected onHurt(hit: Hit, dealt: number) {
+    if (this.guardTimer > 0 || this.superArmor > 0) {
+      sfx.parry();
+      this.scene.fx.clashSpark(this.cx + this.facing * 24, this.cy, this.facing);
+      this.scene.fx.number(this.cx, this.y - 160, dealt, this.pal.light);
+      this.gainEnergy(5);
+      return;
+    }
     sfx.hurt();
     voice.playHurt(this.def.id);
     this.scene.fx.number(this.cx, this.y - 160, dealt, 0xff5a6a);
@@ -694,7 +887,7 @@ export class Hero extends Actor {
 
     // Natural athletic step cadence (~2.5 steps/sec) with realistic ground-dust kick & foley footstep
     if (running) {
-      a.stride += Math.max(15.5, speed / 21.0) * dt;
+      a.stride += (speed / 22.0) * dt;
       const stepHalf = Math.floor(a.stride / 12);
       if (stepHalf !== a.lastStepHalf) {
         a.lastStepHalf = stepHalf;
@@ -705,7 +898,7 @@ export class Hero extends Actor {
           sfx.step(this.def.id === "obsidian_warden");
         }
       }
-    } else if (speed < 10) {
+    } else if (speed < 12) {
       a.stride = 0;
       a.lastStepHalf = 0;
     }
@@ -723,9 +916,9 @@ export class Hero extends Actor {
     }
 
     // Crisp turn transition without squashing weapons into paper-thin sticks.
-    a.turn = expDecay(a.turn, this.facing, 36, dt);
+    a.turn = expDecay(a.turn, this.facing, 34, dt);
     const sign = a.turn >= 0 ? 1 : -1;
-    const turnScale = Math.max(0.76, Math.abs(a.turn));
+    const turnScale = Math.max(0.82, Math.abs(a.turn));
 
     const ax = anchorX(key);
     const flip = (sign < 0) !== artFacesLeft(key);
@@ -742,7 +935,7 @@ export class Hero extends Actor {
     let breathe = 0;
     if (running) {
       // Subtle athletic forward poise (2-leg articulated sprites already carry upright running form!)
-      leanTarget = (this.vx / (this.def.speed * 1.15)) * 0.026;
+      leanTarget = (this.vx / (this.def.speed * 1.15)) * 0.028;
       breathe = Math.cos(walkCycle * 2) * 0.012;
     } else if (!grounded && !this.dead) {
       // Heroic upright jump posture: gaze slightly UPWARD on ascent, stay proud & level on descent (NEVER bow head down!)
@@ -755,11 +948,13 @@ export class Hero extends Actor {
       leanTarget = -this.facing * 0.14;
     }
     if (this.dead) leanTarget = -this.facing * 0.28;
-    a.lean = expDecay(a.lean, leanTarget, 18, dt);
+    a.lean = expDecay(a.lean, leanTarget, 16, dt);
 
     const base = this.scaleFactor;
-    // Crisp subtle vertical velocity stretch without rubbery distortion
-    const stretchY = 1 + Math.min(0.075, Math.abs(this.vy) * 0.000065);
+    // Silky smoothed vertical velocity stretch without sudden jump snaps
+    const targetStretchY = 1 + Math.min(0.075, Math.abs(this.vy) * 0.000065);
+    a.stretchY = expDecay(a.stretchY, targetStretchY, 20, dt);
+    const stretchY = a.stretchY;
     const squashX = 1 / Math.sqrt(stretchY);
     const sx = base * a.sx * squashX * (1 - breathe * 0.5) * turnScale;
     const sy = base * a.sy * stretchY * (1 + breathe) * (this.dead ? 0.9 : 1);
@@ -901,6 +1096,12 @@ export class Hero extends Actor {
         back.lineTo(startX - dir * streakLen, startY + 1);
         back.strokePath();
       }
+    }
+
+    // 0. Guard / Super-Armor hexagonal shield shimmer
+    if (this.superArmor > 0 || this.guardTimer > 0) {
+      front.lineStyle(2.6, this.guardTimer > 0 ? 0xffd07a : main, 0.72);
+      front.strokeCircle(this.cx, this.cy, this.guardTimer > 0 ? 64 : 56);
     }
 
     // 4. Subtle Periodic Diagonal Visor Glint Streak once every ~2.4s

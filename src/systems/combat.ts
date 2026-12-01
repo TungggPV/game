@@ -203,6 +203,11 @@ export class CombatSystem {
     if (attacker instanceof Hero) {
       damage *= attacker.def.power * attacker.mods.damage;
       if (attacker.overdriveTimer > 0) damage *= 1.25;
+      if (hit.shatterBonus && (target.isSlowed() || target.isStunned())) {
+        damage *= 1.5;
+        this.scene.fx.shards(target.cx, target.cy, PALETTE.cryo, 12, 560);
+        this.scene.fx.label(target.cx, target.y - target.bodyH - 28, "PHÁ BĂNG x1.5!", "#7dd3fc");
+      }
       if (Math.random() < attacker.mods.crit) {
         damage *= 2;
         crit = true;
@@ -211,6 +216,10 @@ export class CombatSystem {
     } else if (attacker instanceof Enemy) {
       const pwr = STAGE_POWER[this.scene.stageIndex] ?? 1.75;
       damage *= pwr;
+      if (target instanceof Hero) {
+        if (target.guardTimer > 0) damage *= 0.35;
+        else if (target.superArmor > 0) damage *= 0.5;
+      }
       if (attacker.isElite && attacker.affixes.includes("vampiric")) {
         const heal = Math.round(attacker.maxHp * 0.12);
         attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
@@ -240,16 +249,33 @@ export class CombatSystem {
     const dealt = target.takeHit({ ...hit, damage, knock, source: attacker });
     if (dealt <= 0) return 0;
 
-    // Posture reduction
+    // Posture reduction & bespoke combat markers
     if (attacker instanceof Hero) {
-      const basePostureDmg = hit.heavy ? 45 : 8;
+      const basePostureDmg = (hit.heavy ? 45 : 10) * (hit.postureMult ?? 1);
       const isEarth = attacker.def.element === "earth";
       this.damagePosture(target, isEarth ? basePostureDmg * 2.2 : basePostureDmg);
+
+      if (hit.lifesteal && hit.lifesteal > 0 && attacker.alive) {
+        attacker.heal(hit.lifesteal);
+        this.scene.fx.label(attacker.x, attacker.y - 165, `+${hit.lifesteal} HP`, "#f0abfc");
+      }
+
+      if (hit.ionMark && hit.ionMark > 0 && !target.dead) {
+        target.ionMarkTimer = Math.max(target.ionMarkTimer, hit.ionMark);
+        this.scene.fx.ring(target.cx, target.cy, 0x35f6ff, 68, 280);
+      } else if (target.ionMarkTimer > 0 && attacker.def.element === "plasma" && !target.dead) {
+        target.ionMarkTimer = 0;
+        const bonus = Math.max(12, Math.round(18 * attacker.def.power * attacker.mods.damage));
+        target.takeHit({ damage: bonus, dir: hit.dir, knock: 90, color: 0x35f6ff, source: attacker });
+        this.scene.fx.impactBurst(target.cx, target.cy, PALETTE.plasma, 0.95);
+        this.scene.fx.lightning(attacker.cx, attacker.cy, target.cx, target.cy, 0x9ff8ff, 1.15, 1, 160);
+        this.scene.fx.number(target.cx, target.y - target.bodyH - 36, bonus, 0x35f6ff, true);
+      }
 
       // Elemental Status & Reactions
       const heroElem = attacker.def.element;
       const mappedElem: "pyro" | "cryo" | "electro" | "geo" | "void" =
-        heroElem === "fire" ? "pyro" : heroElem === "volt" ? "electro" : heroElem === "earth" ? "geo" : "cryo";
+        heroElem === "fire" ? "pyro" : heroElem === "volt" ? "electro" : heroElem === "earth" ? "geo" : heroElem === "void" ? "void" : "cryo";
       this.handleElementalReaction(attacker, target, mappedElem);
     }
 
@@ -259,22 +285,23 @@ export class CombatSystem {
       const hy = target.cy - 8;
       this.scene.fx.hit(hx, hy, hit.dir, this.paletteFor(attacker), heavy);
       if (target instanceof Enemy) {
-        this.scene.fx.sparks(hx, hy, this.paletteFor(attacker).light, hit.dir, heavy ? 12 : 6, heavy ? 560 : 380);
+        this.scene.fx.sparks(hx, hy, this.paletteFor(attacker).light, hit.dir, heavy ? 14 : 7, heavy ? 640 : 410);
       }
     }
     if (target instanceof Enemy || this.scene.mode === "pk") this.scene.fx.number(target.cx, target.y - target.bodyH - 10, dealt, 0xffffff, crit);
     if (crit) sfx.crit();
     else if (attacker instanceof Hero && heavy) sfx.elementImpact(attacker.def.element, true);
     else sfx.hit();
-    this.hitstop = Math.max(this.hitstop, heavy ? 0.068 : 0.032);
+    this.hitstop = Math.max(this.hitstop, crit ? 0.088 : heavy ? 0.068 : 0.032);
     if (heavy) {
-      this.scene.fx.shake(0.0085, 130);
-      this.scene.fx.zoomPunch(0.03, 175);
+      this.scene.fx.shake(crit ? 0.011 : 0.009, 145);
+      this.scene.fx.zoomPunch(crit ? 0.042 : 0.032, 185);
+      this.scene.fx.chromaticHit(crit ? 0.0055 : 0.0038, 0.1);
       if (crit && attacker instanceof Hero) {
         this.scene.fx.impactFrame(this.paletteFor(attacker).light, 50);
       }
     } else if (attacker instanceof Hero && target instanceof Enemy) {
-      this.scene.fx.shake(0.0032, 65);
+      this.scene.fx.shake(0.0036, 70);
     }
 
     if (attacker instanceof Hero) {

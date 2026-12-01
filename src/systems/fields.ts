@@ -20,6 +20,11 @@ export type Field = {
   color: number;
   style: FieldStyle;
   hit: Hit;
+  vx?: number;
+  launchOnTick?: number;
+  freezeEvery?: number;
+  energyAura?: boolean;
+  tickCount: number;
   g: Phaser.GameObjects.Graphics;
   sigil?: Phaser.GameObjects.Image;
   sprite?: Phaser.GameObjects.Image;
@@ -39,11 +44,23 @@ export class FieldSystem {
   constructor(private scene: GameScene) {}
 
   update(dt: number) {
+    const [minX, maxX] = this.scene.arenaBounds();
     for (const f of this.fields) {
       f.time -= dt;
       f.age += dt;
       f.acc += dt;
-      if (f.style === "spiral") {
+      if (f.vx) {
+        f.x = Phaser.Math.Clamp(f.x + f.vx * dt, minX + 60, maxX - 60);
+        if (f.anchor) {
+          f.anchor.x = f.x;
+          f.anchor.y = f.y;
+        }
+        for (const t of this.scene.targetsFor(f.owner)) {
+          if (!t.dead && Math.abs(t.x - f.x) < f.radius * 1.15) {
+            t.x += Math.sign(f.x - t.x) * 115 * dt;
+          }
+        }
+      } else if (f.style === "spiral") {
         f.x = f.owner.x + f.owner.facing * f.offset;
         f.y = f.owner.y - 70;
         if (f.anchor) {
@@ -54,23 +71,40 @@ export class FieldSystem {
       if (f.style === "blizzard") {
         for (const t of this.scene.targetsFor(f.owner)) {
           if (!t.dead && Math.abs(t.x - f.x) < f.radius * 1.15) {
-            t.x += Math.sign(f.x - t.x) * 85 * dt;
+            t.x += Math.sign(f.x - t.x) * 110 * dt;
           }
         }
       }
       this.drawField(f);
       if (f.acc >= f.tick) {
         f.acc = 0;
-        const count = this.scene.areaHit(f.owner, f.x, f.y, f.radius, f.hit);
+        f.tickCount += 1;
+        const doFreeze = !!f.freezeEvery && f.tickCount % f.freezeEvery === 0;
+        const tickHit: Hit = {
+          ...f.hit,
+          launch: f.launchOnTick ?? f.hit.launch,
+          stun: doFreeze ? 0.9 : f.hit.stun,
+          shatterBonus: f.style === "blizzard",
+        };
+        const count = this.scene.areaHit(f.owner, f.x, f.y, f.radius, tickHit);
+        if (f.energyAura && !f.owner.dead && Math.abs(f.owner.x - f.x) <= f.radius * 1.45) {
+          f.owner.gainEnergy(3);
+          this.scene.fx.lightning(f.x, GROUND_Y - 70, f.owner.cx, f.owner.cy, f.color, 0.55, 0, 120);
+        }
         if (count > 0 && f.style === "cage") {
           for (const t of this.scene.targetsFor(f.owner)) {
             if (!t.dead && Math.abs(t.x - f.x) <= f.radius) {
-              this.scene.fx.lightning(f.x, GROUND_Y - 78, t.cx, t.cy, f.color, 0.9, 1, 160);
+              this.scene.fx.lightning(f.x, GROUND_Y - 78, t.cx, t.cy, f.color, 0.95, 1, 160);
             }
           }
           this.scene.fx.sparks(f.x, f.y, f.color, 1, 6, 360, 60);
-        } else if (count > 0 && f.style === "blizzard" && this.scene.textures.exists("shock_wave")) {
-          this.scene.fx.ring(f.x, GROUND_Y - 8, 0xe0faff, f.radius * 0.95, 260, 0.28, "shock_wave");
+        } else if (f.style === "blizzard" && (doFreeze || count > 0)) {
+          if (this.scene.textures.exists("shock_wave")) {
+            this.scene.fx.ring(f.x, GROUND_Y - 8, 0xe0faff, f.radius * (doFreeze ? 1.2 : 0.95), 260, 0.28, "shock_wave");
+          }
+          if (doFreeze) {
+            this.scene.fx.shards(f.x, GROUND_Y - 40, PALETTE.cryo, 14, 520);
+          }
         }
       }
       if (f.time <= 0) {
@@ -97,7 +131,7 @@ export class FieldSystem {
     this.fields = [];
   }
 
-  spawnField(spec: Omit<Field, "g" | "acc" | "time" | "age"> & { duration: number }) {
+  spawnField(spec: Omit<Field, "g" | "acc" | "time" | "age" | "tickCount"> & { duration: number }) {
     const pal = PALETTE[spec.owner.def.element];
     const g = this.scene.add.graphics().setDepth(DEPTH.fx - 1);
     const runeKey = hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
@@ -187,7 +221,7 @@ export class FieldSystem {
         );
       }
     }
-    this.fields.push({ ...spec, g, sigil, sprite, blendSprite, orbitals, animKeys, animFps, age: 0, arcTick: 0.02, particles, anchor, time: spec.duration, acc: 0 });
+    this.fields.push({ ...spec, g, sigil, sprite, blendSprite, orbitals, animKeys, animFps, age: 0, tickCount: 0, arcTick: 0.02, particles, anchor, time: spec.duration, acc: 0 });
   }
 
   private drawField(f: Field) {

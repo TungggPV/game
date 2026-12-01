@@ -8,12 +8,22 @@ export type Hit = {
   damage: number;
   dir: number;
   knock?: number;
+  /** Pulls target horizontally toward hit.source instead of pushing outward. */
+  pull?: number;
   launch?: number;
   stun?: number;
   status?: StatusEffect;
   color: number;
   /** Ignore shields and super armour (skills, ultimates). */
   heavy?: boolean;
+  /** Optional posture break damage multiplier. */
+  postureMult?: number;
+  /** Optional flat HP healed per hit target. */
+  lifesteal?: number;
+  /** Applies Nova Blade Ion Mark for bonus plasma detonation. */
+  ionMark?: number;
+  /** Cryo shatter: 1.5x bonus damage if target is slowed or stunned. */
+  shatterBonus?: boolean;
   source?: Actor;
   element?: "pyro" | "cryo" | "electro" | "geo" | "void";
 };
@@ -65,6 +75,7 @@ export abstract class Actor {
   // Elemental Status (GĐ 7)
   elementalStatus?: "pyro" | "cryo" | "electro" | "geo" | "void";
   elementalStatusTimer = 0;
+  ionMarkTimer = 0;
 
   abstract readonly team: Team;
 
@@ -137,10 +148,18 @@ export abstract class Actor {
     }
     this.hp = Math.max(0, this.hp - dealt);
     this.flashTime = 0.095;
-    this.hitShake = hit.heavy ? 0.14 : 0.085;
+    this.hitShake = hit.heavy ? 0.16 : 0.09;
     this.hitShakeDir = hit.dir || 1;
-    const knock = (hit.knock ?? 165) * this.weight;
-    this.vx = hit.dir * knock;
+    if (hit.pull && hit.source) {
+      const pullDir = Math.sign(hit.source.x - this.x);
+      this.vx = pullDir * hit.pull * this.weight;
+      if (Math.abs(hit.source.x - this.x) > 58) {
+        this.x += pullDir * Math.min(28, Math.abs(hit.source.x - this.x) - 52) * this.weight;
+      }
+    } else {
+      const knock = (hit.knock ?? 165) * this.weight;
+      this.vx = hit.dir * knock;
+    }
     if (hit.launch && !this.flying) {
       const launchMultiplier = this.y < GROUND_Y - 40 ? 0.45 : 1;
       this.vy = -hit.launch * this.weight * launchMultiplier;
@@ -246,6 +265,9 @@ export abstract class Actor {
       if (this.elementalStatusTimer <= 0) {
         this.elementalStatus = undefined;
       }
+    }
+    if (this.ionMarkTimer > 0) {
+      this.ionMarkTimer = Math.max(0, this.ionMarkTimer - dt);
     }
   }
 

@@ -10,6 +10,8 @@ import { sfx } from "./sfx";
 
 export type ProjectileStyle = "plasma" | "fire" | "volt" | "wind" | "earth" | "cryo" | "void" | "enemy";
 
+export type ProjectileBehavior = "normal" | "boomerang" | "gravity_well";
+
 export type ProjectileSpec = {
   owner: Actor;
   x: number;
@@ -22,13 +24,25 @@ export type ProjectileSpec = {
   style: ProjectileStyle;
   explodeRadius?: number;
   chain?: number;
+  life?: number;
+  behavior?: ProjectileBehavior;
+  maxRange?: number;
+  hoverTime?: number;
+  pullRadius?: number;
+  spinRate?: number;
   hit: Hit;
 };
 
 export type Projectile = ProjectileSpec & {
   parts: Phaser.GameObjects.Image[];
+  baseScales: number[];
   spinRates?: number[];
   fxTick?: number;
+  rehitTick?: number;
+  phase?: "out" | "hover" | "return";
+  startX: number;
+  hoverLeft: number;
+  totalLife: number;
   animKeys?: string[];
   animFps?: number;
   trail?: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -46,11 +60,87 @@ export class ProjectileSystem {
   constructor(private scene: GameScene) {}
 
   update(dt: number) {
+    const [minX, maxX] = this.scene.arenaBounds();
     for (const p of this.projectiles) {
       p.life -= dt;
       p.age += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      const beh = p.behavior ?? "normal";
+
+      if (beh === "boomerang") {
+        const dist = Math.abs(p.x - p.startX);
+        if (p.phase === "out") {
+          const frac = Math.min(1, dist / Math.max(80, p.maxRange ?? 360));
+          const speedScale = Math.max(0.28, 1 - frac * 0.72);
+          p.x += p.vx * speedScale * dt;
+          p.y += p.vy * dt;
+          if (frac >= 0.98 || p.age >= 0.48) {
+            p.phase = "hover";
+            p.hoverLeft = p.hoverTime ?? 0.36;
+            p.rehitTick = 0.08;
+            p.hitSet.clear();
+            this.scene.fx.ring(p.x, p.y, PALETTE.wind.light, 95, 220);
+          }
+        } else if (p.phase === "hover") {
+          p.hoverLeft -= dt;
+          p.rehitTick = (p.rehitTick ?? 0) - dt;
+          if (p.rehitTick <= 0) {
+            p.rehitTick = 0.12;
+            p.hitSet.clear();
+            this.scene.fx.ring(p.x, p.y, PALETTE.wind.main, 82, 180);
+          }
+          for (const t of this.scene.targetsFor(p.owner)) {
+            if (!t.dead && Math.hypot(t.cx - p.x, t.cy - p.y) < 165) {
+              t.x += Math.sign(p.x - t.x) * 180 * dt;
+            }
+          }
+          if (p.hoverLeft <= 0) {
+            p.phase = "return";
+            p.hitSet.clear();
+          }
+        } else if (p.phase === "return") {
+          const tx = p.owner.dead ? p.startX : p.owner.x;
+          const ty = p.owner.dead ? p.y : p.owner.cy;
+          const dx = tx - p.x;
+          const dy = ty - p.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 46) {
+            p.life = -1;
+          } else {
+            const retSpd = Math.max(980, Math.abs(p.vx) * 1.15);
+            p.x += (dx / d) * retSpd * dt;
+            p.y += (dy / d) * retSpd * dt;
+            for (const t of this.scene.targetsFor(p.owner)) {
+              if (!t.dead && p.hitSet.has(t) && Math.abs(t.x - tx) > 65) {
+                t.x += Math.sign(tx - t.x) * 260 * dt;
+              }
+            }
+          }
+        }
+      } else if (beh === "gravity_well") {
+        p.vx *= Math.exp(-2.6 * dt);
+        p.vy *= Math.exp(-2.6 * dt);
+        p.x = Phaser.Math.Clamp(p.x + p.vx * dt, minX + 70, maxX - 70);
+        p.y += p.vy * dt;
+        const grow = 1 + (1 - Math.max(0, p.life) / p.totalLife) * 0.92;
+        p.parts.forEach((o, i) => o.setScale((p.baseScales[i] ?? 1) * grow));
+        const pullR = (p.pullRadius ?? 230) * (0.9 + grow * 0.15);
+        for (const t of this.scene.targetsFor(p.owner)) {
+          if (!t.dead && Math.hypot(t.cx - p.x, t.cy - p.y) < pullR) {
+            t.x += Math.sign(p.x - t.x) * 290 * dt;
+            if (!t.flying && t.y > p.y + 18) t.y -= 65 * dt;
+          }
+        }
+        p.rehitTick = (p.rehitTick ?? 0) - dt;
+        if (p.rehitTick <= 0) {
+          p.rehitTick = 0.25;
+          p.hitSet.clear();
+          this.scene.fx.ring(p.x, p.y, PALETTE.void.main, 90 * grow, 220);
+        }
+      } else {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+
       if (p.anchor) {
         p.anchor.x = p.x;
         p.anchor.y = p.y;
@@ -70,7 +160,7 @@ export class ProjectileSystem {
       const flipVert = p.vx < 0;
       p.parts.forEach((o, i) => {
         o.setPosition(p.x, p.y);
-        const spin = p.spinRates?.[i] ?? 0;
+        const spin = p.spinRates?.[i] ?? (i === 0 && p.spinRate ? p.spinRate : 0);
         if (spin !== 0) {
           o.setRotation(p.age * spin);
         } else if (i === 0) {
@@ -91,15 +181,13 @@ export class ProjectileSystem {
 
       // Bespoke signature flight behavior per hero element!
       p.fxTick = (p.fxTick ?? 0) - dt;
-      if (p.style === "void") {
-        // Singularity Orb pulls nearby enemies toward its event horizon while flying!
+      if (p.style === "void" && beh === "normal") {
         for (const t of this.scene.targetsFor(p.owner)) {
           if (!t.dead && Math.hypot(t.cx - p.x, t.cy - p.y) < 175) {
             t.x += Math.sign(p.x - t.x) * 140 * dt;
           }
         }
       } else if (p.style === "earth" && p.fxTick <= 0) {
-        // Obsidian Spike erupts trailing rock splinters & ground tremors along the floor!
         p.fxTick = 0.075;
         const spireKeys = fxSeq("fx_earth_spire", 8);
         this.scene.fx.playAnim(p.x, GROUND_Y + 6, spireKeys, {
@@ -115,14 +203,15 @@ export class ProjectileSystem {
         this.scene.fx.lightning(p.x - Math.sign(p.vx) * 28, p.y + (Math.random() - 0.5) * 26, p.x + Math.sign(p.vx) * 22, p.y + (Math.random() - 0.5) * 32, PALETTE.volt.light, 0.85, 1, 110);
       }
 
-      const box = new Phaser.Geom.Rectangle(p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
+      const hitSz = beh === "gravity_well" ? p.size * 1.65 : p.size;
+      const box = new Phaser.Geom.Rectangle(p.x - hitSz, p.y - hitSz, hitSz * 2, hitSz * 2);
       for (const t of this.scene.targetsFor(p.owner)) {
         if (t.dead || p.hitSet.has(t) || p.pierce <= 0) continue;
         if (!Phaser.Geom.Intersects.RectangleToRectangle(box, t.bounds())) continue;
         p.hitSet.add(t);
-        p.pierce -= 1;
+        if (beh === "normal") p.pierce -= 1;
         const dir = Math.sign(p.vx) || 1;
-        if (p.explodeRadius) {
+        if (p.explodeRadius && beh === "normal") {
           this.explode(p.owner, p.x, p.y, p.explodeRadius, p.hit);
           p.pierce = 0;
         } else {
@@ -131,14 +220,23 @@ export class ProjectileSystem {
         }
         if (p.chain) this.chainFrom(p.owner, t, p.chain, p.hit, p.color);
       }
-      const [minX, maxX] = this.scene.arenaBounds();
-      if (p.pierce <= 0 || p.life <= 0 || p.x < minX - 60 || p.x > maxX + 60 || p.y > GROUND_Y) {
-        if (p.explodeRadius && p.pierce > 0) this.explode(p.owner, p.x, Math.min(p.y, GROUND_Y - 20), p.explodeRadius, p.hit);
+      const outOfBounds = beh === "normal" && (p.x < minX - 60 || p.x > maxX + 60 || p.y > GROUND_Y);
+      if (p.pierce <= 0 || p.life <= 0 || outOfBounds) {
+        if (beh === "gravity_well") {
+          const pal = this.scene.paletteFor(p.owner);
+          this.explode(p.owner, p.x, p.y, p.explodeRadius ?? 175, { ...p.hit, damage: p.hit.damage * 2.1, heavy: true, launch: 360, knock: 280 });
+          this.scene.fx.heavyImpact(p.x, p.y, pal, 1.35);
+          for (const rot of [-0.42, 0.42]) {
+            this.scene.fx.playAnim(p.x, p.y, fxSeq("fx_void_rift", 8), { scale: 0.92, endScale: 1.24, rotation: rot, duration: 360, depth: DEPTH.fx + 4 });
+          }
+        } else if (p.explodeRadius && p.pierce > 0) {
+          this.explode(p.owner, p.x, Math.min(p.y, GROUND_Y - 20), p.explodeRadius, p.hit);
+        }
         p.life = -1;
         const pal = this.scene.paletteFor(p.owner);
-        this.scene.fx.flashCore(p.x, p.y, 0.6);
-        this.scene.fx.ring(p.x, p.y, pal.main, 50, 220);
-        this.scene.fx.sparks(p.x, p.y, pal.main, -Math.sign(p.vx) || 1, 5, 400, 80);
+        this.scene.fx.flashCore(p.x, p.y, 0.65);
+        this.scene.fx.ring(p.x, p.y, pal.main, 56, 220);
+        this.scene.fx.sparks(p.x, p.y, pal.main, -Math.sign(p.vx) || 1, 6, 420, 80);
         p.parts.forEach((o) => o.destroy());
         p.crackle?.destroy();
         p.ribbon?.fadeAndDestroy(this.scene, 180);
@@ -167,7 +265,7 @@ export class ProjectileSystem {
           p.owner = hero;
           p.vx = -p.vx * 1.5;
           p.vy = -p.vy;
-          p.hit.damage *= 1.8;
+          p.hit.damage *= 2.0;
           p.hit.color = hero.def.color;
           p.hitSet.clear();
           p.parts.forEach((part) => part.setTint(hero.def.color));
@@ -241,13 +339,13 @@ export class ProjectileSystem {
         });
         break;
       case "wind":
-        // Emerald Phantom: Painted Razor Wind Crescent + emerald RibbonTrail + swirling leaves!
+        // Emerald Phantom: Painted Razor Wind Crescent + emerald RibbonTrail + crisp swirling leaves!
         pushPart(add(hasTex(this.scene, "fx_proj_wind") ? "fx_proj_wind" : pickTex(fxSeq("fx_slash_anim", 8)), undefined, 0.74 * s, 0.74 * s, DEPTH.projectile + 2));
-        pushPart(add("glow", pal.main, 1.25 * s, 1.15 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.22));
+        pushPart(add("glow", pal.main, 1.15 * s, 1.05 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.2));
         trail = this.scene.fx.trail(p, "leaf", {
-          speedX: { min: -spec.vx * 0.22, max: -spec.vx * 0.05 }, speedY: { min: -135, max: 135 },
-          lifespan: { min: 280, max: 540 }, frequency: 16, scale: { start: 0.85, end: 0.2 },
-          rotate: { start: 0, end: 720 }, color: [0xffffff, pal.light, pal.main], alpha: { start: 0.95, end: 0 },
+          speedX: { min: -spec.vx * 0.2, max: -spec.vx * 0.05 }, speedY: { min: -115, max: 115 },
+          lifespan: { min: 220, max: 420 }, frequency: 32, scale: { start: 0.52, end: 0.12 },
+          rotate: { start: 0, end: 720 }, color: [pal.light, pal.main, pal.dark], alpha: { start: 0.8, end: 0 },
           blendMode: Phaser.BlendModes.ADD,
         });
         break;
@@ -257,17 +355,17 @@ export class ProjectileSystem {
         pushPart(add("glow", pal.main, 1.3 * s, 1.15 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.24));
         animFps = 26;
         trail = this.scene.fx.trail(p, "fx_crystal_shard", {
-          speed: { min: 50, max: 165 }, lifespan: { min: 190, max: 360 }, frequency: 14,
-          scale: { start: 0.34 * s, end: 0.04 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
+          speed: { min: 50, max: 165 }, lifespan: { min: 190, max: 360 }, frequency: 22,
+          scale: { start: 0.26 * s, end: 0.04 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "cryo":
-        // Cryo Archon: Painted Faceted Glacial Crystal Lance + glacial RibbonTrail + translucent frost mist & tiny shards!
-        pushPart(add(hasTex(this.scene, "fx_proj_cryo") ? "fx_proj_cryo" : pickTex(fxSeq("fx_ice_monolith", 8)), undefined, 0.76 * s, 0.76 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
-        pushPart(add("glow", pal.main, 1.3 * s, 0.95 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.22));
+        // Cryo Archon: Painted Faceted Glacial Crystal Lance + glacial RibbonTrail + fine ice-blue micro shards!
+        pushPart(add(hasTex(this.scene, "fx_proj_cryo") ? "fx_proj_cryo" : pickTex(fxSeq("fx_ice_monolith", 8)), undefined, 0.8 * s, 0.8 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
+        pushPart(add("glow", pal.main, 1.2 * s, 0.85 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.2));
         trail = this.scene.fx.trail(p, "fx_crystal_shard", {
-          speed: { min: 35, max: 140 }, lifespan: { min: 210, max: 390 }, frequency: 14,
-          scale: { start: 0.32 * s, end: 0.04 }, rotate: { min: 0, max: 360 }, color: [0xffffff, pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
+          speed: { min: 35, max: 120 }, lifespan: { min: 180, max: 320 }, frequency: 30,
+          scale: { start: 0.2 * s, end: 0.03 }, alpha: { start: 0.72, end: 0 }, rotate: { min: 0, max: 360 }, color: [pal.light, pal.main], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "void":
@@ -289,7 +387,27 @@ export class ProjectileSystem {
         });
         break;
     }
-    const proj: Projectile = { ...spec, parts, spinRates, animKeys, animFps, trail, ribbon, crackle, life: 1.6, age: 0, hitSet: new Set(), anchor: p };
+    const baseScales = parts.map((o) => o.scaleX);
+    const totalLife = spec.life ?? 1.6;
+    const proj: Projectile = {
+      ...spec,
+      parts,
+      baseScales,
+      spinRates,
+      animKeys,
+      animFps,
+      trail,
+      ribbon,
+      crackle,
+      life: totalLife,
+      totalLife,
+      age: 0,
+      phase: spec.behavior === "boomerang" ? "out" : undefined,
+      startX: spec.x,
+      hoverLeft: spec.hoverTime ?? 0.35,
+      hitSet: new Set(),
+      anchor: p,
+    };
     this.projectiles.push(proj);
   }
 
