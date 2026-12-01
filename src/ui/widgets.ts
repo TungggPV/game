@@ -76,8 +76,8 @@ export class Button extends Phaser.GameObjects.Container {
     const cut = Math.min(12, Math.max(5, Math.round(Math.min(this.bw, this.bh) * 0.22)));
     g.clear();
 
-    const fillCol = this.outline ? (on ? 0x10263d : 0x071322) : on ? this.accent : 0x081626;
-    const fillAlpha = this.outline ? 0.96 : on ? 0.96 : 0.9;
+    const fillCol = this.outline ? (on ? 0x10263d : 0x071322) : on ? this.accent : 0x071322;
+    const fillAlpha = this.outline ? 0.96 : on ? 0.96 : 0.92;
     const pts = [
       { x: -hw + cut, y: -hh },
       { x: hw, y: -hh },
@@ -91,21 +91,21 @@ export class Button extends Phaser.GameObjects.Container {
 
     // Top inner glass highlight strip
     if (!on || this.outline) {
-      g.fillStyle(this.accent, on ? 0.16 : 0.07);
+      g.fillStyle(this.accent, on ? 0.16 : 0.06);
       g.fillRect(-hw + cut, -hh + 1, this.bw - cut - 2, Math.max(3, this.bh * 0.24));
     }
 
     // Main angled border
-    g.lineStyle(on ? (this.outline ? 3.5 : 2.5) : 1.6, on ? 0xffffff : this.accent, on ? 0.95 : 0.52);
+    g.lineStyle(on ? (this.outline ? 3.2 : 1.8) : 1.4, on ? 0xffffff : this.accent, on ? 0.9 : 0.42);
     g.strokePoints(pts, true);
 
     // Cyber corner bracket ticks & left energy bar
-    const barCol = on && !this.outline ? 0x02070d : this.accent;
-    g.fillStyle(barCol, on ? 1 : 0.85);
+    const barCol = on && !this.outline ? 0x030a14 : this.accent;
+    g.fillStyle(barCol, on ? 1 : 0.72);
     if (!this.outline && this.bh <= 64) {
       g.fillRect(-hw + 3, -hh + cut + 2, 3.5, Math.max(4, this.bh - cut - 8));
     }
-    g.lineStyle(2, this.accent, on ? 1 : 0.78);
+    g.lineStyle(1.8, this.accent, on ? 0.95 : 0.58);
     g.beginPath();
     g.moveTo(hw - 12, -hh - 1);
     g.lineTo(hw + 1, -hh - 1);
@@ -114,6 +114,15 @@ export class Button extends Phaser.GameObjects.Container {
     g.lineTo(-hw - 1, hh + 1);
     g.lineTo(-hw + 12, hh + 1);
     g.strokePath();
+  }
+
+  setAccent(accent: number) {
+    this.accent = accent;
+    this.drawFrame(this.selected);
+    if (!this.outline) {
+      this.label.setColor(this.selected ? "#030a14" : "#eaf8ff").setStroke(this.selected ? hex(this.accent) : "#02070d", this.selected ? 0 : 4);
+    }
+    return this;
   }
 
   setCaption(caption: string) {
@@ -126,7 +135,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.selected = on;
     this.drawFrame(on);
     if (!this.outline) {
-      this.label.setColor(on ? "#02070d" : "#eaf8ff").setStroke(on ? hex(this.accent) : "#02070d", on ? 0 : 4);
+      this.label.setColor(on ? "#030a14" : "#eaf8ff").setStroke(on ? hex(this.accent) : "#02070d", on ? 0 : 4);
     }
     if (changed && this.scene) {
       this.scene.tweens.killTweensOf(this);

@@ -53,8 +53,8 @@ export class MenuScene extends Phaser.Scene {
   private lastArtKey = "";
   private menuFpsText!: Phaser.GameObjects.Text;
   private menuFpsAccum = 0;
-  private heroSigil?: Phaser.GameObjects.Image;
   private heroFloorSigil?: Phaser.GameObjects.Image;
+  private startButton!: Button;
   private skinButton!: Button;
   private modeHint!: Phaser.GameObjects.Text;
   private bg!: Phaser.GameObjects.TileSprite;
@@ -110,7 +110,7 @@ export class MenuScene extends Phaser.Scene {
       lifespan: { min: 2600, max: 4800 },
       scale: { start: 0.55, end: 0.08 },
       alpha: { start: 0, end: 0.42 },
-      tint: [0x18e6ff, 0xd946ef, 0xffe45c],
+      tint: [0x18e6ff, 0x67e8f9, 0x818cf8],
       blendMode: Phaser.BlendModes.ADD,
       frequency: 180,
       maxAliveParticles: 24,
@@ -120,11 +120,11 @@ export class MenuScene extends Phaser.Scene {
     text(this, 38, 38, "HÀO QUANG GIÁP", 44, "#ffffff", "900");
     const prog = loadProgress();
     // Keep clear of the DOM fullscreen button in the top-right corner.
-    this.menuFpsText = text(this, GAME_WIDTH - 100, 12, "⚡ 60 FPS", 13, "#7dffb0", "900").setOrigin(1, 0).setDepth(5);
+    this.menuFpsText = text(this, GAME_WIDTH - 100, 12, "⚡ 60 FPS", 13, "#67e8f9", "900").setOrigin(1, 0).setDepth(5);
     this.menuFpsAccum = 0;
-    text(this, GAME_WIDTH - 100, 32, `KỶ LỤC ${prog.bestScore || loadBest()}`, 16, "#ffe45c", "900").setOrigin(1, 0).setDepth(5);
-    text(this, GAME_WIDTH - 100, 54, `🪙 ${prog.coins} XU`, 16, "#7dffb0", "900").setOrigin(1, 0).setDepth(5);
-    text(this, GAME_WIDTH - 100, 76, `🏆 ${prog.achievements.length} THÀNH TỰU`, 14, "#9fe8ff", "700").setOrigin(1, 0).setDepth(5);
+    text(this, GAME_WIDTH - 100, 32, `KỶ LỤC ${prog.bestScore || loadBest()}`, 16, "#e2f1ff", "900").setOrigin(1, 0).setDepth(5);
+    text(this, GAME_WIDTH - 100, 54, `🪙 ${prog.coins} XU`, 16, "#93e5c7", "900").setOrigin(1, 0).setDepth(5);
+    text(this, GAME_WIDTH - 100, 76, `🏆 ${prog.achievements.length} THÀNH TỰU`, 14, "#94b8d4", "700").setOrigin(1, 0).setDepth(5);
 
     // Mode Buttons: 2 rows of 3 buttons (y = 93..167)
     MODES.forEach((m, i) => {
@@ -142,7 +142,7 @@ export class MenuScene extends Phaser.Scene {
 
     // Difficulty Selector
     const curDiff = getDifficulty();
-    text(this, 40, 204, "ĐỘ KHÓ:", 14, "#7dffb0", "800");
+    text(this, 40, 204, "ĐỘ KHÓ:", 14, "#94b8d4", "800");
     const diffLevels: DifficultyLevel[] = ["easy", "normal", "hard"];
     const diffNames = ["DỄ", "THƯỜNG", "KHÓ"];
     diffLevels.forEach((lvl, idx) => {
@@ -157,24 +157,21 @@ export class MenuScene extends Phaser.Scene {
 
     this.extraOptions = this.add.container(40, 232);
 
-    this.artGlow = this.add.image(950, 280, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(4.5).setAlpha(0.38);
-    if (this.textures.exists("magic_sigil")) {
-      this.heroSigil = this.add
-        .image(950, 276, "magic_sigil")
+    this.artGlow = this.add.image(950, 280, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(4.1).setAlpha(0.26);
+    const floorRuneKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
+    if (hasTex(this, floorRuneKey)) {
+      const floorWrap = this.add.container(950, 492).setScale(1, 0.24);
+      this.heroFloorSigil = addImg(this, 0, 0, floorRuneKey)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(1.02)
-        .setAlpha(0.28);
-      this.heroFloorSigil = this.add
-        .image(950, 488, "magic_sigil")
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(1.12, 0.28)
-        .setAlpha(0.42);
+        .setScale(floorRuneKey === "fx_arcane_rune" ? 0.96 : 1.05)
+        .setAlpha(0.45);
+      floorWrap.add(this.heroFloorSigil);
     }
     this.art = addImg(this, 950, 266, `${HEROES[0].id}_art`).setScale(0.85);
     this.artSheen = addImg(this, 950, 266, `${HEROES[0].id}_art`)
       .setScale(0.85)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.16);
+      .setAlpha(0.11);
     this.showcaseFx = this.add.graphics();
     this.lastArtKey = `${HEROES[0].id}_art`;
 
@@ -200,23 +197,23 @@ export class MenuScene extends Phaser.Scene {
     });
     text(this, 622, 684, "P1: A/D · P2: ←/→ · C: đổi Skin · Tab: chế độ · H: hướng dẫn", 14, "#7f95a8", "700");
 
-    // Row 1: Primary action & gameplay modes (left pane, x <= 580, no overlap with cards)
-    new Button(this, 125, 618, 170, 42, "BẮT ĐẦU", () => this.start(), 0xffe45c).setSelected(true);
+    // Row 1: Primary action & gameplay modes (left pane, x <= 580, unified cyber-glass palette)
+    this.startButton = new Button(this, 125, 618, 170, 42, "BẮT ĐẦU", () => this.start(), 0x18e6ff).setSelected(true);
     new Button(this, 275, 618, 110, 42, "Võ Đường", () => {
       sfx.confirm();
       const prog = loadProgress();
       const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
       const heroId = (unlocked[this.picks[0]] ?? unlocked[0]).id;
       this.scene.start("training", { mode: "training", heroes: [heroId] });
-    }, 0xd946ef);
-    new Button(this, 400, 618, 120, 42, "Xưởng Giáp", () => this.scene.start("workshop"), 0x18e6ff);
-    new Button(this, 525, 618, 110, 42, "Sổ Tay", () => this.scene.start("codex"), 0x7dffb0);
+    }, 0x38bdf8);
+    new Button(this, 400, 618, 120, 42, "Xưởng Giáp", () => this.scene.start("workshop"), 0x38bdf8);
+    new Button(this, 525, 618, 110, 42, "Sổ Tay", () => this.scene.start("codex"), 0x38bdf8);
 
-    // Row 2: Secondary utilities (y = 651..685, all cleanly separated)
-    new Button(this, 125, 668, 170, 34, "BXH Vô Tận", () => this.openEndlessLeaderboard(), 0xffa500);
-    new Button(this, 275, 668, 110, 34, "Giúp (H)", () => this.toggleHelp());
+    // Row 2: Secondary utilities (y = 651..685, cohesive slate-blue accents)
+    new Button(this, 125, 668, 170, 34, "BXH Vô Tận", () => this.openEndlessLeaderboard(), 0x476b8c);
+    new Button(this, 275, 668, 110, 34, "Giúp (H)", () => this.toggleHelp(), 0x476b8c);
     const initSkin = getSkinDef();
-    this.skinButton = new Button(this, 464, 668, 242, 34, `Skin: ${initSkin.name} (C)`, () => this.cycleSkin(), initSkin.accent ?? 0x38bdf8);
+    this.skinButton = new Button(this, 464, 668, 242, 34, `Skin: ${initSkin.name} (C)`, () => this.cycleSkin(), 0x38bdf8);
 
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = this.input.keyboard!.addKeys({
@@ -240,7 +237,6 @@ export class MenuScene extends Phaser.Scene {
     const t = timeMs / 1000;
     this.bg.tilePositionX += dms * 0.009;
     if (this.bgMid) this.bgMid.tilePositionX += dms * 0.025;
-    if (this.heroSigil) this.heroSigil.rotation += dms * 0.00055;
     if (this.heroFloorSigil) this.heroFloorSigil.rotation -= dms * 0.00085;
 
     this.menuFpsAccum += dt;
@@ -272,10 +268,9 @@ export class MenuScene extends Phaser.Scene {
     const prog = loadProgress();
     const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
-    const skinDef = getSkinDef();
-    const heroCol = skinDef.accent ?? hero.color;
+    const heroCol = hero.color;
 
-    // 1. Live Multi-Frame Animated Showcase Character (<id>_art_1..12) + 240Hz Sub-Pixel Breathing & Energy Aura
+    // 1. Live Multi-Frame Animated Showcase Character (<id>_art_1..12) + 240Hz Sub-Pixel Breathing & Subtle Energy Rim
     const artIdx = (Math.floor(t * 14) % 12) + 1;
     const animArtKey = `${hero.id}_art_${artIdx}`;
     const targetArtKey = hasTex(this, animArtKey) ? animArtKey : `${hero.id}_art`;
@@ -292,8 +287,8 @@ export class MenuScene extends Phaser.Scene {
       .setPosition(this.art.x, floatY)
       .setScale(0.858 * (1 - breathe * 0.4), 0.858 * (1 + breathe))
       .setRotation(swayRot)
-      .setAlpha(0.14 + 0.1 * Math.sin(t * 5.2));
-    this.artGlow.setScale(4.3 + Math.sin(t * 3.8) * 0.35).setAlpha(0.34 + 0.1 * Math.sin(t * 3.8));
+      .setAlpha(0.08 + 0.06 * Math.sin(t * 5.2));
+    this.artGlow.setScale(4.0 + Math.sin(t * 3.8) * 0.3).setAlpha(0.24 + 0.07 * Math.sin(t * 3.8));
 
     // Dynamic orbiting energy shards & scan ring around showcase character
     const gfx = this.showcaseFx;
@@ -417,7 +412,7 @@ export class MenuScene extends Phaser.Scene {
     } else if (mode === "daily") {
       const dateStr = getDailyDateString();
       const dailyBest = getDailyRecord(dateStr);
-      this.extraOptions.add(text(this, 0, 4, `Hạt giống hôm nay: ${dateStr}  ·  Kỷ lục ngày: ${dailyBest} điểm`, 13, "#ffe45c", "800"));
+      this.extraOptions.add(text(this, 0, 4, `Hạt giống hôm nay: ${dateStr}  ·  Kỷ lục ngày: ${dailyBest} điểm`, 13, "#67e8f9", "800"));
     } else if (mode === "endless") {
       const top = getEndlessLeaderboard()[0];
       const bestText = top ? `Kỷ lục Vô Tận: Đợt ${top.wave} · ${top.score} điểm (${top.hero})` : "Chưa có kỷ lục Vô Tận. Hãy là người đầu tiên!";
@@ -449,53 +444,39 @@ export class MenuScene extends Phaser.Scene {
     const twoPlayer = this.isTwoPlayerOrPk();
     const prog = loadProgress();
     const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
-    const skinDef = getSkinDef();
     this.cards.forEach((c, i) => {
       const sel1 = this.picks[0] === i;
       const sel2 = twoPlayer && this.picks[1] === i;
-      const cardCol = skinDef.accent ?? unlocked[i]?.color ?? 0x18e6ff;
-      c.frame.setStrokeStyle(sel1 || sel2 ? 4 : 2, sel1 ? (skinDef.accent ?? 0x18e6ff) : sel2 ? 0xff6a8a : cardCol, sel1 || sel2 ? 1 : 0.35);
-      c.frame.setFillStyle(sel1 || sel2 ? 0x14304a : 0x0a1a2c, 0.95);
-      if (skinDef.tintTop !== undefined && skinDef.tintBottom !== undefined) {
-        c.idle.setTint(skinDef.tintTop, skinDef.tintTop, skinDef.tintBottom, skinDef.tintBottom);
-      } else {
-        c.idle.clearTint();
-      }
+      const baseCol = unlocked[i]?.color ?? 0x18e6ff;
+      c.frame.setStrokeStyle(sel1 || sel2 ? 3.5 : 1.8, sel1 ? baseCol : sel2 ? 0xff6a8a : baseCol, sel1 || sel2 ? 1 : 0.35);
+      c.frame.setFillStyle(sel1 || sel2 ? 0x112a44 : 0x081626, 0.95);
+      c.idle.clearTint();
       c.p1.setVisible(sel1);
       c.p2.setVisible(sel2);
       c.root.y = sel1 ? 540 : 548;
     });
 
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
-    const heroCol = skinDef.accent ?? hero.color;
+    const heroCol = hero.color;
+    this.startButton.setAccent(0x18e6ff);
     const baseArtKey = `${hero.id}_art`;
     setTex(this.art, baseArtKey).setScale(0.85);
     setTex(this.artSheen, baseArtKey).setScale(0.85).setTint(heroCol);
     this.lastArtKey = baseArtKey;
-    if (skinDef.tintTop !== undefined && skinDef.tintBottom !== undefined) {
-      this.art.setTint(skinDef.tintTop, skinDef.tintTop, skinDef.tintBottom, skinDef.tintBottom);
-    } else {
-      this.art.clearTint();
-    }
+    this.art.clearTint();
     this.artGlow.setTint(heroCol);
-    this.heroSigil?.setTint(heroCol).setScale(0.84);
     this.heroFloorSigil?.setTint(heroCol);
-    if (this.heroSigil) {
-      this.tweens.killTweensOf(this.heroSigil);
-      this.tweens.add({ targets: this.heroSigil, scale: 1.04, duration: 280, ease: "Back.easeOut" });
-    }
-    if (this.textures.exists("blade_crescent")) {
-      const flashSlash = this.add
-        .image(950, 275, "blade_crescent")
+    if (hasTex(this, "fx_slash_anim_3")) {
+      const flashSlash = addImg(this, 950, 275, "fx_slash_anim_3")
         .setTint(heroCol)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setRotation(-0.45)
-        .setScale(0.75)
-        .setAlpha(0.82);
+        .setRotation(-0.35)
+        .setScale(0.95)
+        .setAlpha(0.75);
       this.tweens.add({
         targets: flashSlash,
-        rotation: 0.45,
-        scale: 1.05,
+        rotation: 0.35,
+        scale: 1.2,
         alpha: 0,
         duration: 240,
         ease: "Cubic.easeOut",
@@ -505,7 +486,7 @@ export class MenuScene extends Phaser.Scene {
     this.art.setAlpha(0).setX(986);
     this.artSheen.setAlpha(0).setX(986);
     this.tweens.add({ targets: this.art, alpha: 1, x: 950, duration: 210, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: this.artSheen, alpha: 0.18, x: 950, duration: 210, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: this.artSheen, alpha: 0.12, x: 950, duration: 210, ease: "Cubic.easeOut" });
 
     const modeId = MODES[this.mode].id;
     this.detail.setY(modeId === "pk" ? 298 : modeId === "daily" || modeId === "endless" ? 264 : 242);
@@ -533,15 +514,15 @@ export class MenuScene extends Phaser.Scene {
       const y = 126 + i * 41;
       const isUlt = s.slot === "ultimate";
       const rowBg = this.add
-        .rectangle(0, y - 3, 540, 38, isUlt ? 0x101c30 : 0x071525, 0.82)
+        .rectangle(0, y - 3, 540, 38, isUlt ? 0x0d2138 : 0x071525, 0.85)
         .setOrigin(0)
-        .setStrokeStyle(isUlt ? 1.6 : 1, isUlt ? 0xffe45c : hero.color, isUlt ? 0.72 : 0.3);
+        .setStrokeStyle(isUlt ? 1.6 : 1, hero.color, isUlt ? 0.72 : 0.3);
       const slotBezel = this.add
         .rectangle(22, y + 16, 36, 36, 0x030913, 0.95)
-        .setStrokeStyle(1.5, isUlt ? 0xffe45c : hero.color, 0.85);
+        .setStrokeStyle(1.5, hero.color, isUlt ? 0.95 : 0.8);
       const iconImg = addImg(this, 22, y + 16, `${hero.id}_icon_${s.slot}`).setDisplaySize(34, 34);
       d.add([rowBg, slotBezel, iconImg]);
-      d.add(text(this, 48, y - 1, `${s.key} · ${s.name}`, 14, isUlt ? "#ffe45c" : "#ffffff", "800"));
+      d.add(text(this, 48, y - 1, `${s.key} · ${s.name}`, 14, isUlt ? "#e0faff" : "#ffffff", "800"));
       d.add(text(this, 48, y + 16, s.desc, 12, "#9fb8cc", "600"));
     });
     if (twoPlayer) {
