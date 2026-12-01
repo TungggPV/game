@@ -108,7 +108,7 @@ export class CombatSystem {
   }
 
   paletteFor(actor: Actor | undefined): Palette {
-    if (actor instanceof Hero) return PALETTE[actor.def.element];
+    if (actor instanceof Hero) return actor.activePal;
     if (actor instanceof Enemy && actor.isBoss) return PALETTE.boss;
     return PALETTE.enemy;
   }

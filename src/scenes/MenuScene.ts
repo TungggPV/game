@@ -1,8 +1,8 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH, hex, loadBest, type GameMode } from "../config/constants";
 import { getDailyDateString } from "../config/daily";
-import { HEROES, cycleSelectedSkin, getSkinDef } from "../config/heroes";
-import { addImg, anchorX, hasTex, heroKey, setTex, type HeroPose } from "../systems/assets";
+import { HEROES, cycleSelectedSkin, getHeroSkinDisplay, getSelectedSkin } from "../config/heroes";
+import { addImg, anchorX, hasTex, heroArtKey, heroKey, setTex, type HeroPose } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
@@ -212,8 +212,18 @@ export class MenuScene extends Phaser.Scene {
     // Row 2: Secondary utilities (y = 651..685, cohesive slate-blue accents)
     new Button(this, 125, 668, 170, 34, "BXH Vô Tận", () => this.openEndlessLeaderboard(), 0x476b8c);
     new Button(this, 275, 668, 110, 34, "Giúp (H)", () => this.toggleHelp(), 0x476b8c);
-    const initSkin = getSkinDef();
-    this.skinButton = new Button(this, 464, 668, 242, 34, `Skin: ${initSkin.name} (C)`, () => this.cycleSkin(), 0x38bdf8);
+    const initSkin = getSelectedSkin();
+    const initDisp = getHeroSkinDisplay(HEROES[0], initSkin);
+    this.skinButton = new Button(
+      this,
+      464,
+      668,
+      242,
+      34,
+      initDisp.isSkin ? `★ ${initDisp.name} (C)` : "Skin: Nguyên Bản (C)",
+      () => this.cycleSkin(),
+      initDisp.isSkin ? initDisp.color : 0x38bdf8,
+    );
 
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = this.input.keyboard!.addKeys({
@@ -268,12 +278,17 @@ export class MenuScene extends Phaser.Scene {
     const prog = loadProgress();
     const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
-    const heroCol = hero.color;
+    const skinId = getSelectedSkin();
+    const skin = getHeroSkinDisplay(hero, skinId);
+    const heroCol = skin.color;
 
-    // 1. Live Multi-Frame Animated Showcase Character (<id>_art_1..12) + 240Hz Sub-Pixel Breathing & Subtle Energy Rim
-    const artIdx = (Math.floor(t * 14) % 12) + 1;
-    const animArtKey = `${hero.id}_art_${artIdx}`;
-    const targetArtKey = hasTex(this, animArtKey) ? animArtKey : `${hero.id}_art`;
+    // 1. Live Showcase Character (animated 12-frame base art or HD Legendary Skin art) + 240Hz Breathing & Glow
+    let targetArtKey = heroArtKey(hero.id, skinId);
+    if (!skin.isSkin) {
+      const artIdx = (Math.floor(t * 14) % 12) + 1;
+      const animArtKey = `${hero.id}_art_${artIdx}`;
+      if (hasTex(this, animArtKey)) targetArtKey = animArtKey;
+    }
     if (targetArtKey !== this.lastArtKey && hasTex(this, targetArtKey)) {
       setTex(this.art, targetArtKey);
       setTex(this.artSheen, targetArtKey);
@@ -287,70 +302,85 @@ export class MenuScene extends Phaser.Scene {
       .setPosition(this.art.x, floatY)
       .setScale(0.858 * (1 - breathe * 0.4), 0.858 * (1 + breathe))
       .setRotation(swayRot)
-      .setAlpha(0.08 + 0.06 * Math.sin(t * 5.2));
-    this.artGlow.setScale(4.0 + Math.sin(t * 3.8) * 0.3).setAlpha(0.24 + 0.07 * Math.sin(t * 3.8));
+      .setAlpha((skin.isSkin ? 0.14 : 0.08) + 0.06 * Math.sin(t * 5.2));
+    this.artGlow.setScale((skin.isSkin ? 4.4 : 4.0) + Math.sin(t * 3.8) * 0.3).setAlpha((skin.isSkin ? 0.32 : 0.24) + 0.07 * Math.sin(t * 3.8));
 
     // Dynamic orbiting energy shards & scan ring around showcase character
     const gfx = this.showcaseFx;
     gfx.clear();
-    for (let i = 0; i < 4; i += 1) {
-      const ang = t * 2.1 + (i * Math.PI) / 2;
+    const orbCount = skin.isSkin ? 6 : 4;
+    for (let i = 0; i < orbCount; i += 1) {
+      const ang = t * 2.1 + (i * Math.PI * 2) / orbCount;
       const ox = 950 + Math.cos(ang) * 148;
       const oy = 290 + Math.sin(ang) * 44;
-      gfx.fillStyle(heroCol, 0.42);
+      gfx.fillStyle(heroCol, 0.48);
       gfx.fillCircle(ox, oy, 5.5);
-      gfx.fillStyle(0xffffff, 0.85);
+      gfx.fillStyle(skin.light, 0.9);
       gfx.fillCircle(ox, oy, 2.3);
     }
 
-    // 2. Live High-FPS Animated Character Cards (Selected card runs Sprint + 3-Hit Weapon Combo reel; others breathe in Idle!)
+    // 2. Live High-FPS Animated Character Cards (transforms ENTIRE roster into Legendary Skins when toggled!)
     const twoPlayer = this.isTwoPlayerOrPk();
     this.cards.forEach((c, i) => {
       const sel = this.picks[0] === i || (twoPlayer && this.picks[1] === i);
+      const resolvePose = (p: HeroPose) => {
+        const sk = heroKey(c.heroId, p, skinId);
+        return hasTex(this, sk) ? sk : heroKey(c.heroId, p, "default");
+      };
+      const wMax = hasTex(this, heroKey(c.heroId, "walk_24" as HeroPose, skinId))
+        ? 24
+        : hasTex(this, heroKey(c.heroId, "walk_12" as HeroPose, skinId))
+        ? 12
+        : 16;
+      const cMax = hasTex(this, heroKey(c.heroId, "attack_c1_6" as HeroPose, skinId)) ? 6 : 4;
+      const iMax = hasTex(this, heroKey(c.heroId, "idle_16" as HeroPose, skinId)) ? 16 : 8;
+
       let pose: HeroPose;
       if (sel) {
-        // 4.4s action reel: 1.6s sprint -> 0.65s c1 -> 0.65s c2 -> 0.75s c3 -> 0.75s idle
         const cycle = t % 4.4;
         if (cycle < 1.6) {
-          const wCount = hasTex(this, heroKey(c.heroId, "walk_24" as HeroPose)) ? 24 : 16;
-          const wf = (Math.floor((cycle / 1.6) * wCount * 2) % wCount) + 1;
+          const wf = (Math.floor((cycle / 1.6) * wMax * 2) % wMax) + 1;
           pose = `walk_${wf}` as HeroPose;
         } else if (cycle < 2.25) {
-          const cf = Math.min(6, Math.floor(((cycle - 1.6) / 0.65) * 6) + 1);
-          pose = (hasTex(this, heroKey(c.heroId, `attack_c1_${cf}` as HeroPose)) ? `attack_c1_${cf}` : `attack_c1_${Math.min(4, cf)}`) as HeroPose;
+          const cf = Math.min(cMax, Math.floor(((cycle - 1.6) / 0.65) * cMax) + 1);
+          pose = `attack_c1_${cf}` as HeroPose;
         } else if (cycle < 2.9) {
-          const cf = Math.min(6, Math.floor(((cycle - 2.25) / 0.65) * 6) + 1);
-          pose = (hasTex(this, heroKey(c.heroId, `attack_c2_${cf}` as HeroPose)) ? `attack_c2_${cf}` : `attack_c2_${Math.min(4, cf)}`) as HeroPose;
+          const cf = Math.min(cMax, Math.floor(((cycle - 2.25) / 0.65) * cMax) + 1);
+          pose = `attack_c2_${cf}` as HeroPose;
         } else if (cycle < 3.65) {
-          const cf = Math.min(6, Math.floor(((cycle - 2.9) / 0.75) * 6) + 1);
-          pose = (hasTex(this, heroKey(c.heroId, `attack_c3_${cf}` as HeroPose)) ? `attack_c3_${cf}` : `attack_c3_${Math.min(4, cf)}`) as HeroPose;
+          const cf = Math.min(cMax, Math.floor(((cycle - 2.9) / 0.75) * cMax) + 1);
+          pose = `attack_c3_${cf}` as HeroPose;
         } else {
-          const iCount = hasTex(this, heroKey(c.heroId, "idle_16" as HeroPose)) ? 16 : 8;
-          const inf = (Math.floor(t * 14) % iCount) + 1;
+          const inf = (Math.floor(t * (iMax === 8 ? 8 : 14)) % iMax) + 1;
           pose = `idle_${inf}` as HeroPose;
         }
       } else {
-        const iCount = hasTex(this, heroKey(c.heroId, "idle_16" as HeroPose)) ? 16 : 8;
-        const inf = (Math.floor(t * 12 + i * 2.3) % iCount) + 1;
+        const inf = (Math.floor(t * (iMax === 8 ? 7 : 12) + i * 2.3) % iMax) + 1;
         pose = `idle_${inf}` as HeroPose;
       }
 
-      const key = heroKey(c.heroId, pose);
+      const key = resolvePose(pose);
       if (key !== c.lastKey && hasTex(this, key)) {
         setTex(c.idle, key);
         c.lastKey = key;
-        const baseIdleKey = heroKey(c.heroId, "idle");
+        const baseIdleKey = resolvePose("idle");
         const refFrame = this.textures.exists(baseIdleKey) ? this.textures.getFrame(baseIdleKey) : c.idle.frame;
-        const baseSc = Math.min((c.cardH - 22) / Math.max(1, refFrame?.height || c.idle.height), (c.cardW - 10) / Math.max(1, Math.min(138, refFrame?.width || c.idle.width)));
+        const baseSc = Math.min(
+          (c.cardH - 22) / Math.max(1, refFrame?.height || c.idle.height),
+          (c.cardW - 10) / Math.max(1, Math.min(138, refFrame?.width || c.idle.width)),
+        );
         c.idle.setOrigin(anchorX(key), 1).setScale(baseSc);
       }
     });
   }
 
   private cycleSkin() {
-    const next = cycleSelectedSkin();
+    cycleSelectedSkin();
     sfx.confirm();
-    this.skinButton.setCaption(`Skin: ${next.name} (C)`);
+    if (this.textures.exists("shock_wave")) {
+      const wave = this.add.image(950, 290, "shock_wave").setTint(0xffffff).setBlendMode(Phaser.BlendModes.ADD).setScale(0.35);
+      this.tweens.add({ targets: wave, scale: 1.9, alpha: 0, duration: 360, ease: "Cubic.easeOut", onComplete: () => wave.destroy() });
+    }
     this.refresh();
   }
 
@@ -444,22 +474,29 @@ export class MenuScene extends Phaser.Scene {
     const twoPlayer = this.isTwoPlayerOrPk();
     const prog = loadProgress();
     const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
+    const skinId = getSelectedSkin();
     this.cards.forEach((c, i) => {
       const sel1 = this.picks[0] === i;
       const sel2 = twoPlayer && this.picks[1] === i;
-      const baseCol = unlocked[i]?.color ?? 0x18e6ff;
+      const cardHero = unlocked[i];
+      const baseCol = cardHero ? getHeroSkinDisplay(cardHero, skinId).color : 0x18e6ff;
       c.frame.setStrokeStyle(sel1 || sel2 ? 3.5 : 1.8, sel1 ? baseCol : sel2 ? 0xff6a8a : baseCol, sel1 || sel2 ? 1 : 0.35);
       c.frame.setFillStyle(sel1 || sel2 ? 0x112a44 : 0x081626, 0.95);
       c.idle.clearTint();
+      c.lastKey = "";
       c.p1.setVisible(sel1);
       c.p2.setVisible(sel2);
       c.root.y = sel1 ? 540 : 548;
     });
 
     const hero = unlocked[this.picks[0]] ?? unlocked[0];
-    const heroCol = hero.color;
-    this.startButton.setAccent(0x18e6ff);
-    const baseArtKey = `${hero.id}_art`;
+    const skin = getHeroSkinDisplay(hero, skinId);
+    const heroCol = skin.color;
+    this.startButton.setAccent(skin.isSkin ? heroCol : 0x18e6ff);
+    this.skinButton.setCaption(skin.isSkin ? `★ ${skin.name} (C)` : `Skin: Nguyên Bản (C)`);
+    this.skinButton.setAccent(skin.isSkin ? heroCol : 0x38bdf8);
+
+    const baseArtKey = hasTex(this, skin.artKey) ? skin.artKey : `${hero.id}_art`;
     setTex(this.art, baseArtKey).setScale(0.85);
     setTex(this.artSheen, baseArtKey).setScale(0.85).setTint(heroCol);
     this.lastArtKey = baseArtKey;
@@ -492,14 +529,15 @@ export class MenuScene extends Phaser.Scene {
     this.detail.setY(modeId === "pk" ? 298 : modeId === "daily" || modeId === "endless" ? 264 : 242);
     this.detail.removeAll(true);
     const d = this.detail;
-    d.add(text(this, 0, 0, hero.name.toUpperCase(), 28, hex(hero.color), "900"));
-    d.add(text(this, 0, 32, hero.role, 13, "#c8dcea", "700"));
+    d.add(text(this, 0, 0, hero.name.toUpperCase(), 28, hex(heroCol), "900"));
+    const roleLabel = skin.isSkin ? `★ SKIN: ${skin.name.toUpperCase()} · ${skin.title}` : hero.role;
+    d.add(text(this, 0, 32, roleLabel, 13, skin.isSkin ? hex(skin.light) : "#c8dcea", skin.isSkin ? "900" : "700"));
     STAT_LABELS.forEach(([k, label], i) => {
       const y = 54 + i * 17;
       d.add(text(this, 0, y, label, 13, "#9fb8cc", "700"));
       for (let s = 0; s < 5; s += 1) {
         const filled = s < hero.stats[k];
-        const bar = this.add.rectangle(75 + s * 28, y + 3, filled ? 2 : 24, 9, filled ? hero.color : 0x1d2b3a).setOrigin(0);
+        const bar = this.add.rectangle(75 + s * 28, y + 3, filled ? 2 : 24, 9, filled ? heroCol : 0x1d2b3a).setOrigin(0);
         d.add(bar);
         if (filled) {
           this.tweens.add({ targets: bar, width: 24, duration: 180 + s * 35, ease: "Cubic.easeOut" });
@@ -516,10 +554,10 @@ export class MenuScene extends Phaser.Scene {
       const rowBg = this.add
         .rectangle(0, y - 3, 540, 38, isUlt ? 0x0d2138 : 0x071525, 0.85)
         .setOrigin(0)
-        .setStrokeStyle(isUlt ? 1.6 : 1, hero.color, isUlt ? 0.72 : 0.3);
+        .setStrokeStyle(isUlt ? 1.6 : 1, heroCol, isUlt ? 0.72 : 0.3);
       const slotBezel = this.add
         .rectangle(22, y + 16, 36, 36, 0x030913, 0.95)
-        .setStrokeStyle(1.5, hero.color, isUlt ? 0.95 : 0.8);
+        .setStrokeStyle(1.5, heroCol, isUlt ? 0.95 : 0.8);
       const iconImg = addImg(this, 22, y + 16, `${hero.id}_icon_${s.slot}`).setDisplaySize(34, 34);
       d.add([rowBg, slotBezel, iconImg]);
       d.add(text(this, 48, y - 1, `${s.key} · ${s.name}`, 14, isUlt ? "#e0faff" : "#ffffff", "800"));

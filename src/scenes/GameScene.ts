@@ -1194,7 +1194,7 @@ export class GameScene extends Phaser.Scene {
   onPerfectDodge(hero: Hero) { this.callbacks.onPerfectDodge(hero); }
 
   ultimateIntro(hero: Hero, skill: SkillDef) {
-    const pal = PALETTE[hero.def.element];
+    const pal = hero.activePal;
     sfx.ultimateCharge(hero.def.element);
     music.triggerUltimateDrop(950);
     voice.playUltimate(hero.def.id);
@@ -1226,7 +1226,7 @@ export class GameScene extends Phaser.Scene {
         .setPosition(h.x, GROUND_Y + 4 + dist * 0.12)
         .setFlipX(h.sprite.flipX)
         .setFlipY(true)
-        .setTint(PALETTE[h.def.element].light)
+        .setTint(h.activePal.light)
         .setScale(Math.abs(h.sprite.scaleX), Math.abs(h.sprite.scaleY) * 0.24)
         .setAlpha(0.24 * fade)
         .setVisible(true);

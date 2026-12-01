@@ -972,54 +972,56 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
 };
 
 export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef) => {
-  const pal = PALETTE[hero.def.element];
+  const pal = hero.activePal;
   const dir = hero.facing;
-  const base: Hit = { damage: skill.damage, dir, color: skill.color, status: skill.status, source: hero, heavy: slot !== "skill1" };
+  const col = hero.skinId === "legendary" ? pal.main : skill.color;
+  const activeSkill = col === skill.color ? skill : ({ ...skill, color: col } as SkillDef);
+  const base: Hit = { damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1" };
 
-  switch (skill.kind) {
+  switch (activeSkill.kind) {
     case "projectile":
-      return castProjectile(scene, hero, skill, pal, dir, base);
+      return castProjectile(scene, hero, activeSkill, pal, dir, base);
     case "burst":
-      return castLocalBurst(scene, hero, skill, pal, dir, base);
+      return castLocalBurst(scene, hero, activeSkill, pal, dir, base);
     case "field":
-      return castField(scene, hero, skill, pal, dir, base);
+      return castField(scene, hero, activeSkill, pal, dir, base);
     case "strikes":
-      return castStrikes(scene, hero, skill, pal, dir, base);
+      return castStrikes(scene, hero, activeSkill, pal, dir, base);
     case "sweep":
-      return castSweep(scene, hero, skill, pal, dir, base);
+      return castSweep(scene, hero, activeSkill, pal, dir, base);
     case "railbeam":
-      return castRailbeam(scene, hero, skill, pal, dir, base);
+      return castRailbeam(scene, hero, activeSkill, pal, dir, base);
     case "rising":
-      return castRising(scene, hero, skill, pal, dir, base);
+      return castRising(scene, hero, activeSkill, pal, dir, base);
     case "orbital_railgun":
-      return castOrbitalRailgun(scene, hero, skill, pal, dir, base);
+      return castOrbitalRailgun(scene, hero, activeSkill, pal, dir, base);
     case "charge":
-      return castCharge(scene, hero, skill, pal, dir, base);
+      return castCharge(scene, hero, activeSkill, pal, dir, base);
     case "eruption_wave":
-      return castEruptionWave(scene, hero, skill, pal, dir, base);
+      return castEruptionWave(scene, hero, activeSkill, pal, dir, base);
     case "blink_strike":
-      return castBlinkStrike(scene, hero, skill, pal, dir, base);
+      return castBlinkStrike(scene, hero, activeSkill, pal, dir, base);
     case "boomerang":
-      return castBoomerang(scene, hero, skill, pal, dir, base);
+      return castBoomerang(scene, hero, activeSkill, pal, dir, base);
     case "moving_cyclone":
-      return castMovingCyclone(scene, hero, skill, pal, dir, base);
+      return castMovingCyclone(scene, hero, activeSkill, pal, dir, base);
     case "phantom_cuts":
-      return castPhantomCuts(scene, hero, skill, pal, dir, base);
+      return castPhantomCuts(scene, hero, activeSkill, pal, dir, base);
     case "aegis_wall":
-      return castAegisWall(scene, hero, skill, pal, dir, base);
+      return castAegisWall(scene, hero, activeSkill, pal, dir, base);
     case "fissure_spires":
-      return castFissureSpires(scene, hero, skill, pal, dir, base);
+      return castFissureSpires(scene, hero, activeSkill, pal, dir, base);
     case "worldbreaker":
-      return castWorldbreaker(scene, hero, skill, pal, dir, base);
+      return castWorldbreaker(scene, hero, activeSkill, pal, dir, base);
     case "fan_volley":
-      return castFanVolley(scene, hero, skill, pal, dir, base);
+      return castFanVolley(scene, hero, activeSkill, pal, dir, base);
     case "permafrost":
-      return castPermafrost(scene, hero, skill, pal, dir, base);
+      return castPermafrost(scene, hero, activeSkill, pal, dir, base);
     case "gravity_well":
-      return castGravityWell(scene, hero, skill, pal, dir, base);
+      return castGravityWell(scene, hero, activeSkill, pal, dir, base);
     case "shadow_step":
-      return castShadowStep(scene, hero, skill, pal, dir, base);
+      return castShadowStep(scene, hero, activeSkill, pal, dir, base);
     case "eclipse":
-      return castEclipse(scene, hero, skill, pal, dir, base);
+      return castEclipse(scene, hero, activeSkill, pal, dir, base);
   }
 };

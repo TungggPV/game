@@ -132,7 +132,8 @@ export class FieldSystem {
   }
 
   spawnField(spec: Omit<Field, "g" | "acc" | "time" | "age" | "tickCount"> & { duration: number }) {
-    const pal = PALETTE[spec.owner.def.element];
+    const pal = spec.owner.activePal;
+    const isSkin = spec.owner.skinId === "legendary";
     const g = this.scene.add.graphics().setDepth(DEPTH.fx - 1);
     const runeKey = hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     const runeDim = runeKey === "fx_arcane_rune" ? 280 : 384;
@@ -156,6 +157,7 @@ export class FieldSystem {
       hasTex(this.scene, animKeys[0])
         ? addImg(this.scene, spec.x, isBliz ? GROUND_Y - 12 : GROUND_Y + 6, animKeys[0])
             .setOrigin(0.5, isBliz ? 0.5 : 1)
+            .setTint(isSkin ? pal.main : 0xffffff)
             .setBlendMode(Phaser.BlendModes.ADD)
             .setDepth(depth)
         : undefined;
@@ -205,6 +207,7 @@ export class FieldSystem {
       for (let i = 0; i < 2; i += 1) {
         orbitals.push(
           addImg(this.scene, spec.x, GROUND_Y - 78, "fx_proj_wind")
+            .setTint(isSkin ? pal.main : 0xffffff)
             .setBlendMode(Phaser.BlendModes.ADD)
             .setScale(0.42)
             .setDepth(DEPTH.fx + 2),
@@ -214,7 +217,7 @@ export class FieldSystem {
       for (let i = 0; i < 5; i += 1) {
         orbitals.push(
           addImg(this.scene, spec.x, GROUND_Y - 68, "fx_crystal_shard")
-            .setTint(i % 2 === 0 ? 0xffffff : 0x7dd3fc)
+            .setTint(i % 2 === 0 ? pal.light : pal.main)
             .setBlendMode(Phaser.BlendModes.ADD)
             .setScale(0.32)
             .setDepth(DEPTH.fx + 2),

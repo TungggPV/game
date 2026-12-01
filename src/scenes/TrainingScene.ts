@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/constants";
 import { ENEMIES, type EnemyType } from "../config/content";
 import { ARMOR_CORES, type ArmorCore, calculateSynergies, RARITY_COLORS } from "../systems/armorCores";
-import { cycleSelectedSkin, getSkinDef, heroById } from "../config/heroes";
+import { cycleSelectedSkin, getHeroSkinDisplay, getSelectedSkin, heroById } from "../config/heroes";
 import { Enemy } from "../entities/Enemy";
 import { Hero } from "../entities/Hero";
 import { PlayerControls, setSceneFlag } from "../systems/controls";
@@ -125,11 +125,13 @@ export class TrainingScene extends GameScene {
       "#9fb8cc",
       "700",
     ).setOrigin(0.5);
+    const initHeroDef = this.heroes[0]?.def ?? heroById("nova_blade");
+    const initSkinDisp = getHeroSkinDisplay(initHeroDef, getSelectedSkin());
     const guide2 = text(
       this,
       0,
       20,
-      `[F3] Lắp Lõi · [F4] Đổi Quái · [F5] Skin: ${getSkinDef().name} · [Esc] Menu`,
+      `[F3] Lắp Lõi · [F4] Đổi Quái · [F5] Skin: ${initSkinDisp.isSkin ? initSkinDisp.name : "Nguyên Bản"} · [Esc] Menu`,
       12,
       "#9fb8cc",
       "700",
@@ -191,10 +193,15 @@ export class TrainingScene extends GameScene {
 
   private cycleTrainingSkin() {
     const next = cycleSelectedSkin();
+    const h = this.heroes[0];
+    if (h) h.setSkin(next.id);
+    const disp = h ? getHeroSkinDisplay(h.def, next.id) : { isSkin: false, name: next.name };
+    const skinLabel = disp.isSkin ? `★ ${disp.name}` : "Nguyên Bản";
+    this.events.emit("skinChanged");
     sfx.confirm();
     const g2 = this.shortcutBar.getAt(1) as Phaser.GameObjects.Text;
-    if (g2) g2.setText(`[F3] Lắp Lõi · [F4] Đổi Quái · [F5] Skin: ${next.name} · [Esc] Menu`);
-    this.events.emit("toast", `Đã đổi Skin Giáp: ${next.name}`);
+    if (g2) g2.setText(`[F3] Lắp Lõi · [F4] Đổi Quái · [F5] Skin: ${skinLabel} · [Esc] Menu`);
+    this.events.emit("toast", `Đã đổi Skin: ${skinLabel}`);
   }
 
   private updateShortcutText() {

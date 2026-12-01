@@ -1,8 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, GROUND_Y, type SkillSlot } from "../config/constants";
 import { baseMods, type HeroMods } from "../config/content";
-import type { HeroDef, SkillDef } from "../config/heroes";
-import { getSelectedSkin, getSkinDef } from "../config/heroes";
+import { getHeroSkinDisplay, getSelectedSkin, type ArmorSkinId, type HeroDef, type SkillDef } from "../config/heroes";
 import { addImg, anchorX, artFacesLeft, hasTex, heroKey, setTex, textureHeight, type HeroPose } from "../systems/assets";
 import { ACTIONS, type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
@@ -66,7 +65,8 @@ export class Hero extends Actor {
   private buffer = new Map<Action, number>();
   private scaleFactor: number;
   private ghostTimer = 0;
-  private readonly pal: Palette;
+  skinId: ArmorSkinId;
+  private skinPal: Palette;
   private readonly hasWalk: boolean;
   // Procedural animation state: spring-driven squash/stretch, smoothed lean, bob and turn.
   private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, lastStepHalf: 0, bob: 0, stretchY: 1, dust: 0, wasGround: true, lastKey: "" };
@@ -91,26 +91,54 @@ export class Hero extends Actor {
     readonly controls: Controls,
     hpOverride?: number,
   ) {
-    super(scene, x, heroKey(def.id, "idle"), hpOverride ?? def.hp, HERO_BODY_BY_ID[def.id] ?? { w: 84, h: 168 }, DEPTH.hero + index);
+    const initSkin = getSelectedSkin();
+    const initKey = hasTex(scene, heroKey(def.id, "idle", initSkin)) ? heroKey(def.id, "idle", initSkin) : heroKey(def.id, "idle");
+    super(scene, x, initKey, hpOverride ?? def.hp, HERO_BODY_BY_ID[def.id] ?? { w: 84, h: 168 }, DEPTH.hero + index);
+    this.skinId = initSkin;
+    this.skinPal = getHeroSkinDisplay(def, initSkin).palette;
     const targetH = HERO_HEIGHT_BY_ID[def.id] ?? 178;
-    this.scaleFactor = targetH / textureHeight(heroKey(def.id, "idle"));
+    this.scaleFactor = targetH / textureHeight(initKey);
     this.jumpsLeft = def.jumps;
-    this.pal = PALETTE[def.element];
-    this.hasWalk = hasTex(scene, heroKey(def.id, "walk_1"));
+    this.hasWalk = hasTex(scene, heroKey(def.id, "walk_1", initSkin)) || hasTex(scene, heroKey(def.id, "walk_1"));
     this.facing = index === 0 ? 1 : -1;
     this.applyMods();
     const upEnergy = (this.mods.energyGain - 1) * 100;
     this.energy = 30 + Math.max(0, Math.round(upEnergy));
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.hero - 1);
     this.smearArc = new ProceduralSmearArc(scene);
-    this.subFrameSprite = addImg(scene, x, this.y, heroKey(def.id, "idle")).setDepth(DEPTH.hero + index).setVisible(false);
-    this.blendSprite = addImg(scene, x, this.y, heroKey(def.id, "idle")).setDepth(DEPTH.hero + index).setVisible(false);
+    this.subFrameSprite = addImg(scene, x, this.y, initKey).setDepth(DEPTH.hero + index).setVisible(false);
+    this.blendSprite = addImg(scene, x, this.y, initKey).setDepth(DEPTH.hero + index).setVisible(false);
     this.comboAura = scene.add.image(0, 0, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero - 1).setVisible(false);
     this.energyScarf = scene.add.graphics().setDepth(DEPTH.hero + index - 1);
     this.energyScarf.setBlendMode(Phaser.BlendModes.ADD);
     this.armorOverlayGfx = scene.add.graphics().setDepth(DEPTH.hero + index + 1);
     this.armorOverlayGfx.setBlendMode(Phaser.BlendModes.ADD);
-    this.weaponGlow = scene.add.image(0, 0, "core").setScale(0.45).setTint(this.pal.main).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero + index + 2).setVisible(false);
+    this.weaponGlow = scene.add.image(0, 0, "core").setScale(0.45).setTint(this.skinPal.main).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero + index + 2).setVisible(false);
+  }
+
+  get pal(): Palette {
+    return this.skinPal;
+  }
+
+  get activePal(): Palette {
+    return this.skinPal;
+  }
+
+  setSkin(id: ArmorSkinId) {
+    this.skinId = id;
+    this.skinPal = getHeroSkinDisplay(this.def, id).palette;
+    const idleK = this.poseKey("idle");
+    const targetH = HERO_HEIGHT_BY_ID[this.def.id] ?? 178;
+    this.scaleFactor = targetH / textureHeight(idleK);
+    this.anim.lastKey = "";
+    this.weaponGlow?.setTint(this.skinPal.main);
+    this.scene.fx.ring(this.x, this.cy, this.skinPal.light, 145, 300);
+    this.scene.fx.impactBurst(this.x, this.cy, this.skinPal, 0.95);
+  }
+
+  private poseKey(pose: HeroPose): string {
+    const sk = heroKey(this.def.id, pose, this.skinId);
+    return hasTex(this.scene, sk) ? sk : heroKey(this.def.id, pose);
   }
 
   get speed() {
@@ -803,8 +831,24 @@ export class Hero extends Actor {
     }
   }
 
+  private walkFrameCount(): number {
+    if (hasTex(this.scene, this.poseKey("walk_24" as HeroPose))) return 24;
+    if (hasTex(this.scene, this.poseKey("walk_16" as HeroPose))) return 16;
+    return 12;
+  }
+
   private resolveFrame(): { pose: HeroPose; nextPose: HeroPose; frac: number } {
     const pState = Phaser.Math.Clamp(this.stateTime / Math.max(0.05, this.stateDuration), 0, 0.999);
+    const hasSkinPose = (p: string) => hasTex(this.scene, heroKey(this.def.id, p as HeroPose, this.skinId));
+    const checkCount = (prefix: string, candidates: number[]) => {
+      for (const n of candidates) {
+        const probe = `${prefix}_${n}`;
+        if (this.skinId === "legendary" ? hasSkinPose(probe) : hasTex(this.scene, this.poseKey(probe as HeroPose))) {
+          return n;
+        }
+      }
+      return candidates[candidates.length - 1];
+    };
     const stepFrac = (prefix: string, count: number, u: number) => {
       const f = u * Math.max(1, count - 1);
       const i = Math.min(count - 1, Math.floor(f));
@@ -825,29 +869,30 @@ export class Hero extends Actor {
       };
     };
 
-    if (this.dead || this.state === "hurt") return stepFrac("hit_reaction", 4, pState);
-    if (this.state === "dash") return stepFrac("dash", 6, pState);
-    if (this.state === "sweep") return loopFrac("dash", 6, (this.stateTime / 0.24) * 6);
+    if (this.dead || this.state === "hurt") return stepFrac("hit_reaction", checkCount("hit_reaction", [4, 2]), pState);
+    if (this.state === "dash") return stepFrac("dash", checkCount("dash", [6, 4]), pState);
+    if (this.state === "sweep") {
+      const dFrames = checkCount("dash", [6, 4]);
+      return loopFrac("dash", dFrames, (this.stateTime / 0.24) * dFrames);
+    }
     if (this.state === "attack") {
       const c = Math.min(3, Math.max(1, this.comboStep));
-      const cFrames = hasTex(this.scene, heroKey(this.def.id, `attack_c${c}_6` as HeroPose)) ? 6 : 4;
-      return stepFrac(`attack_c${c}`, cFrames, pState);
+      return stepFrac(`attack_c${c}`, checkCount(`attack_c${c}`, [6, 4]), pState);
     }
     if (this.state === "cast") {
       const prefix = this.castAnim === "ult" ? "cast_ult" : "attack_blast";
-      return stepFrac(prefix, 8, pState);
+      return stepFrac(prefix, checkCount(prefix, [8, 4]), pState);
     }
     if (!this.onGround) {
       const u = Phaser.Math.Clamp((this.vy + 700) / 1450, 0, 0.999);
-      const jFrames = hasTex(this.scene, heroKey(this.def.id, "jump_8" as HeroPose)) ? 8 : 6;
-      return stepFrac("jump", jFrames, u);
+      return stepFrac("jump", checkCount("jump", [8, 6, 4]), u);
     }
     if (this.hasWalk && Math.abs(this.vx) > 22) {
-      const wFrames = hasTex(this.scene, heroKey(this.def.id, "walk_24" as HeroPose)) ? 24 : 16;
+      const wFrames = checkCount("walk", [24, 16, 12]);
       return loopFrac("walk", wFrames, this.anim.stride);
     }
-    const iFrames = hasTex(this.scene, heroKey(this.def.id, "idle_16" as HeroPose)) ? 16 : 8;
-    return loopFrac("idle", iFrames, this.scene.time.now / 72);
+    const iFrames = checkCount("idle", [16, 8]);
+    return loopFrac("idle", iFrames, this.scene.time.now / (iFrames === 8 ? 115 : 72));
   }
 
   private pose(): HeroPose {
@@ -886,9 +931,12 @@ export class Hero extends Actor {
     a.sy += a.vy * dt;
 
     // Natural athletic step cadence (~2.5 steps/sec) with realistic ground-dust kick & foley footstep
+    const wFrames = this.skinId === "legendary" && hasTex(this.scene, heroKey(this.def.id, "walk_12" as HeroPose, "legendary"))
+      ? 12
+      : this.walkFrameCount();
     if (running) {
-      a.stride += (speed / 22.0) * dt;
-      const stepHalf = Math.floor(a.stride / 12);
+      a.stride += (speed / (wFrames <= 12 ? 44.0 : 22.0)) * dt;
+      const stepHalf = Math.floor(a.stride / Math.max(1, wFrames / 2));
       if (stepHalf !== a.lastStepHalf) {
         a.lastStepHalf = stepHalf;
         const bootX = this.x + this.facing * 20;
@@ -904,7 +952,7 @@ export class Hero extends Actor {
     }
 
     const { pose, nextPose, frac } = this.resolveFrame();
-    const key = heroKey(this.def.id, pose);
+    const key = this.poseKey(pose);
     if (key !== a.lastKey) {
       if (hasTex(this.scene, key)) setTex(this.sprite, key);
       const prevGroup = a.lastKey.replace(/_\d+$/, "");
@@ -925,7 +973,7 @@ export class Hero extends Actor {
     this.sprite.setFlipX(flip).setOrigin(flip ? 1 - ax : ax, 1);
 
     const t = this.scene.time.now / 1000;
-    const walkCycle = (a.stride / 24) * Math.PI * 2;
+    const walkCycle = (a.stride / wFrames) * Math.PI * 2;
     // Planted stance boot sole is already IK-locked to GROUND_Y inside walk_1..24 with natural hip vault; keep yOff=0 so boots never float!
     const targetBob = 0;
     a.bob = expDecay(a.bob, targetBob, 24, dt);
@@ -968,20 +1016,13 @@ export class Hero extends Actor {
         ? 0.55
         : 1;
 
-    // Keep articulated hero body 100% solid & crisp, plus sub-frame 60-240Hz optical pose blending during walk/idle/jump!
+    // Keep articulated hero body 100% solid & crisp, plus sub-frame 60-240Hz optical pose blending during idle!
     this.sprite.setAlpha(baseAlpha);
-    const activeSkin = getSkinDef();
-    const hasSkinTint = this.flashTime <= 0 && !this.isStunned() && !this.isSlowed() && activeSkin.tintTop !== undefined && activeSkin.tintBottom !== undefined;
     if (this.flashTime <= 0 && !this.isStunned() && !this.isSlowed()) {
-      if (hasSkinTint) {
-        this.sprite.setTint(activeSkin.tintTop!, activeSkin.tintTop!, activeSkin.tintBottom!, activeSkin.tintBottom!);
-      } else {
-        this.sprite.clearTint();
-      }
+      this.sprite.clearTint();
     }
 
-    const nextKey = heroKey(this.def.id, nextPose);
-    // Keep walk_1..24 100% razor-sharp without ghost-blending fast-moving boots; only sub-blend slow idle breathing!
+    const nextKey = this.poseKey(nextPose);
     const canSubBlend =
       !this.dead &&
       this.flashTime <= 0 &&
@@ -1000,17 +1041,13 @@ export class Hero extends Actor {
         .setScale(sx, sy)
         .setRotation(a.lean)
         .setAlpha(baseAlpha * frac * 0.38);
-      if (hasSkinTint) {
-        this.subFrameSprite.setTint(activeSkin.tintTop!, activeSkin.tintTop!, activeSkin.tintBottom!, activeSkin.tintBottom!);
-      } else {
-        this.subFrameSprite.clearTint();
-      }
+      this.subFrameSprite.clearTint();
     } else if (this.subFrameSprite.visible) {
       this.subFrameSprite.setVisible(false);
     }
-    if (activeSkin.sheen && !this.dead) {
+    if (this.skinId === "legendary" && !this.dead && this.flashTime <= 0) {
       if (hasTex(this.scene, key)) setTex(this.blendSprite, key);
-      const pulseSheen = 0.16 + 0.08 * Math.sin(this.scene.time.now / 180);
+      const pulseSheen = 0.08 + 0.05 * Math.sin(this.scene.time.now / 180);
       this.blendSprite
         .setVisible(true)
         .setFlipX(flip)
@@ -1018,7 +1055,7 @@ export class Hero extends Actor {
         .setPosition(this.x, this.y + yOff)
         .setScale(sx, sy)
         .setRotation(a.lean)
-        .setTint(activeSkin.sheen)
+        .setTint(this.pal.light)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setAlpha(pulseSheen * baseAlpha);
     } else if (this.blendSprite.visible) {
@@ -1066,14 +1103,11 @@ export class Hero extends Actor {
     if (this.dead || this.x < camLeft - 140 || this.x > camLeft + 1420) return;
 
     const dir = this.facing;
-    const skinId = getSelectedSkin();
-    const skinDef = getSkinDef(skinId);
-    const nebulaShift = Math.sin(t * 3) > 0 ? 0xc084fc : 0x38bdf8;
-    const main = skinId === "nebula" ? nebulaShift : (skinDef.accent ?? this.pal.main);
-    const light = skinDef.light ?? this.pal.light;
+    const main = this.pal.main;
+    const light = this.pal.light;
 
-    // 0. Hero & Armor Skin Back Signatures (Ice Wings, Void Tendrils, Seraph Blades, Chakra Ring)
-    this.drawHeroAndSkinWings(t, yOff, dir, main, light, skinId);
+    // 0. Subtle Floating Legendary Skin Aura Orbs (since real painted skin armor/wings/capes live inside sprites!)
+    this.drawHeroAndSkinWings(t, yOff, dir, main, light, this.skinId);
 
     // 1. Subtle Ambient Ground Rim-Light under boots (softened so wet deck reflection leads cleanly)
     const hRatio = Math.max(0.2, 1 - Math.max(0, GROUND_Y - this.y) / 380);
@@ -1121,97 +1155,22 @@ export class Hero extends Actor {
   private drawHeroAndSkinWings(
     t: number,
     yOff: number,
-    dir: number,
+    _dir: number,
     main: number,
     light: number,
-    skinId: ReturnType<typeof getSelectedSkin>,
+    skinId: ArmorSkinId,
   ) {
+    if (skinId !== "legendary") return;
     const back = this.energyScarf;
-    const front = this.armorOverlayGfx;
-    const sx = this.x - dir * 18;
-    const sy = this.y - 118 + yOff;
-
-    // Equip-able Procedural Armor Skins (painted sprites already carry each hero's native wings/cloaks/shields!)
-    if (skinId === "gold") {
-      // Golden Seraph Halo Crown cleanly above helmet crest + Twin Golden Cyber Wing Blades
-      const hy = this.y - 178 + yOff + Math.sin(t * 4) * 2;
-      front.lineStyle(2.4, 0xfbbf24, 0.85);
-      front.strokeEllipse(this.x, hy, 38, 10);
-      front.lineStyle(1.2, 0xfff8d6, 0.9);
-      front.strokeEllipse(this.x, hy, 30, 7);
-      for (const side of [-1, 1]) {
-        const spread = 32 + Math.sin(t * 4.5 + side) * 5;
-        back.fillStyle(0xfbbf24, 0.42);
-        back.fillTriangle(sx, sy, sx + side * spread, sy - 38, sx + side * (spread * 0.55), sy - 10);
-        back.lineStyle(1.4, 0xfff8d6, 0.8);
-        back.strokeTriangle(sx, sy, sx + side * spread, sy - 38, sx + side * (spread * 0.55), sy - 10);
-      }
-    } else if (skinId === "blood_moon") {
-      // Spinning 6-node Crimson Chakra Ring behind Hero
-      const cr = 54;
-      const cy = this.y - 110 + yOff;
-      back.lineStyle(2.2, 0xff2255, 0.48);
-      back.strokeCircle(this.x, cy, cr);
-      for (let i = 0; i < 6; i += 1) {
-        const a = t * 1.9 + (i * Math.PI) / 3;
-        const nx = this.x + Math.cos(a) * cr;
-        const ny = cy + Math.sin(a) * cr;
-        back.fillStyle(0xff2255, 0.7);
-        back.fillCircle(nx, ny, 5.5);
-        back.fillStyle(0xffc2d1, 0.9);
-        back.fillCircle(nx, ny, 2.5);
-      }
-    } else if (skinId === "nebula") {
-      // Prismatic Holographic Hex Wings pulsing across cyan & amethyst
-      for (let i = 0; i < 2; i += 1) {
-        const col = i === 0 ? main : 0x38bdf8;
-        const wx = sx - dir * (22 + i * 14);
-        const wy = sy - 16 + i * 16 + Math.sin(t * 4 + i) * 4;
-        const r = 18 - i * 4;
-        back.lineStyle(2, col, 0.65);
-        back.beginPath();
-        for (let k = 0; k <= 6; k += 1) {
-          const a = t * 1.4 + (k * Math.PI) / 3;
-          const px = wx + Math.cos(a) * r;
-          const py = wy + Math.sin(a) * r;
-          if (k === 0) back.moveTo(px, py);
-          else back.lineTo(px, py);
-        }
-        back.strokePath();
-        back.fillStyle(light, 0.2);
-        back.fillCircle(wx, wy, r * 0.6);
-      }
-    } else if (skinId === "cyber_jade") {
-      // Floating Emerald Matrix Cyber-Fins + Digital Diamond Crest
-      for (let i = 0; i < 3; i += 1) {
-        const wy = sy - 22 + i * 16 + Math.sin(t * 5.2 + i) * 4;
-        const wx = sx - dir * (18 + i * 10);
-        back.fillStyle(0x10b981, 0.44 - i * 0.08);
-        back.fillPoints(
-          [
-            { x: wx, y: wy - 5 },
-            { x: wx - dir * 28, y: wy - 12 },
-            { x: wx - dir * 36, y: wy },
-            { x: wx - dir * 24, y: wy + 6 },
-          ],
-          true,
-        );
-        back.lineStyle(1.4, 0x6ee7b7, 0.85);
-        back.lineBetween(wx, wy - 3, wx - dir * 34, wy - 2);
-      }
-    } else if (skinId === "arctic_zero") {
-      // Floating Zero-Kelvin Diamond Snowflake Halo behind shoulders
-      const cx = sx - dir * 10;
-      const cy = sy - 8;
-      for (let i = 0; i < 6; i += 1) {
-        const a = t * 1.1 + (i * Math.PI) / 3;
-        const tx = cx + Math.cos(a) * 34;
-        const ty = cy + Math.sin(a) * 34;
-        back.lineStyle(2.0, 0x7dd3fc, 0.68);
-        back.lineBetween(cx + Math.cos(a) * 12, cy + Math.sin(a) * 12, tx, ty);
-        back.fillStyle(0xffffff, 0.82);
-        back.fillCircle(tx, ty, 3.0);
-      }
+    const cy = this.y - 96 + yOff;
+    for (let i = 0; i < 4; i += 1) {
+      const a = t * 2.3 + (i * Math.PI) / 2;
+      const ox = this.x + Math.cos(a) * 44;
+      const oy = cy + Math.sin(a * 1.4) * 24;
+      back.fillStyle(main, 0.36);
+      back.fillCircle(ox, oy, 5.2);
+      back.fillStyle(light, 0.85);
+      back.fillCircle(ox, oy, 2.2);
     }
   }
 

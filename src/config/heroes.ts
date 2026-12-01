@@ -1,28 +1,28 @@
-import type { HeroElement } from "../systems/Fx";
+import { PALETTE, type HeroElement, type Palette } from "../systems/Fx";
+import { heroArtKey } from "../systems/assets";
 import type { SkillSlot } from "./constants";
 
-export type ArmorSkinId = "default" | "gold" | "blood_moon" | "nebula" | "cyber_jade" | "arctic_zero";
+export type ArmorSkinId = "default" | "legendary";
 
 export type ArmorSkinDef = {
   id: ArmorSkinId;
   name: string;
-  accent: number | null;
-  light: number | null;
-  tintTop?: number;
-  tintBottom?: number;
-  sheen?: number;
+};
+
+export type HeroSkinDef = {
+  name: string;
+  title: string;
+  color: number;
+  light: number;
+  dark: number;
 };
 
 export const ARMOR_SKINS: ArmorSkinDef[] = [
-  { id: "default", name: "Nguyên Bản", accent: null, light: null },
-  { id: "gold", name: "Hoàng Kim Thánh Giáp", accent: 0xfbbf24, light: 0xfff8d6, sheen: 0xfde68a },
-  { id: "blood_moon", name: "Huyết Nhật Ám Sát", accent: 0xff2255, light: 0xffc2d1, sheen: 0xff3366 },
-  { id: "nebula", name: "Tinh Vân Vũ Trụ", accent: 0xc084fc, light: 0xe0f2fe, sheen: 0xd946ef },
-  { id: "cyber_jade", name: "Lục Bảo Ma Trận", accent: 0x10b981, light: 0xd1fae5, sheen: 0x34d399 },
-  { id: "arctic_zero", name: "Bạch Ngân Cực Hàn", accent: 0x38bdf8, light: 0xffffff, sheen: 0x7dd3fc },
+  { id: "default", name: "Nguyên Bản" },
+  { id: "legendary", name: "Huyền Thoại" },
 ];
 
-const SKIN_STORAGE_KEY = "element-armor.skin.v2";
+const SKIN_STORAGE_KEY = "element-armor.skin.v3";
 let cachedSkin: ArmorSkinId | null = null;
 
 export const getSelectedSkin = (): ArmorSkinId => {
@@ -50,6 +50,47 @@ export const cycleSelectedSkin = (): ArmorSkinDef => {
     localStorage.setItem(SKIN_STORAGE_KEY, next.id);
   } catch {}
   return next;
+};
+
+export type HeroSkinDisplay = {
+  isSkin: boolean;
+  skinId: ArmorSkinId;
+  name: string;
+  title: string;
+  color: number;
+  light: number;
+  dark: number;
+  artKey: string;
+  palette: Palette;
+};
+
+export const getHeroSkinDisplay = (hero: HeroDef, skinId: ArmorSkinId = getSelectedSkin()): HeroSkinDisplay => {
+  const basePal = PALETTE[hero.element];
+  if (skinId === "legendary") {
+    const ls = hero.legendarySkin;
+    return {
+      isSkin: true,
+      skinId,
+      name: ls.name,
+      title: ls.title,
+      color: ls.color,
+      light: ls.light,
+      dark: ls.dark,
+      artKey: heroArtKey(hero.id, skinId),
+      palette: { main: ls.color, light: ls.light, dark: ls.dark },
+    };
+  }
+  return {
+    isSkin: false,
+    skinId: "default",
+    name: "Nguyên Bản",
+    title: hero.role,
+    color: hero.color,
+    light: basePal.light,
+    dark: basePal.dark,
+    artKey: heroArtKey(hero.id, "default"),
+    palette: basePal,
+  };
 };
 
 export type StatusKind = "burn" | "poison" | "slow" | "stun";
@@ -170,6 +211,7 @@ export type HeroDef = {
   stats: { atk: number; def: number; spd: number; skill: number };
   basic: BasicDef;
   skills: Record<Exclude<SkillSlot, "basic">, SkillDef>;
+  legendarySkin: HeroSkinDef;
 };
 
 export const HEROES: HeroDef[] = [
@@ -184,6 +226,7 @@ export const HEROES: HeroDef[] = [
     power: 1,
     jumps: 2,
     stats: { atk: 3, def: 3, spd: 4, skill: 4 },
+    legendarySkin: { name: "Thần Kiếm Hoàng Kim", title: "Seraph Sovereign · Ánh Sáng", color: 0xfbbf24, light: 0xfffbeb, dark: 0xb45309 },
     basic: {
       name: "Vô Ảnh Kiếm Đạo",
       desc: "Đòn 2 lướt xuyên ảnh, đòn 3 để lại vết chém Plasma phát nổ sau 0.15s.",
@@ -245,6 +288,7 @@ export const HEROES: HeroDef[] = [
     power: 1.15,
     jumps: 2,
     stats: { atk: 5, def: 4, spd: 2, skill: 3 },
+    legendarySkin: { name: "Ma Vương Hắc Diễm", title: "Abyssal Demon King · Ma Hỏa", color: 0xa855f7, light: 0x67e8f9, dark: 0x3b0764 },
     basic: {
       name: "Thiết Quyền Dung Nham",
       desc: "Đấm thẳng phá giáp, đấm móc hất tung, đòn 3 nện đất nổ vòng lửa diện rộng.",
@@ -313,6 +357,7 @@ export const HEROES: HeroDef[] = [
     power: 0.96,
     jumps: 2,
     stats: { atk: 3, def: 2, spd: 5, skill: 4 },
+    legendarySkin: { name: "Bạch Hổ Lôi Đế", title: "Cyber Mecha Shogun · Cực Quang", color: 0x00f5ff, light: 0xe0ffff, dark: 0x0369a1 },
     basic: {
       name: "Liên Hoàn Lôi Trảm",
       desc: "Combo 4 đòn siêu tốc; đòn 2-3 giật sét lan, đòn 4 nổ choáng và lộn ngược né đòn.",
@@ -376,6 +421,7 @@ export const HEROES: HeroDef[] = [
     power: 1,
     jumps: 3,
     stats: { atk: 3, def: 2, spd: 5, skill: 5 },
+    legendarySkin: { name: "Huyết Nguyệt Nhẫn Giả", title: "Blood Moon Ronin · Huyết Ảnh", color: 0xff2255, light: 0xffd0dc, dark: 0x881337 },
     basic: {
       name: "Song Đao Ám Tiễn",
       desc: "Chém đôi, đá xoáy áp sát, đòn 3 ném quạt 3 phi tiêu gió xuyên giáp gây độc. Nhảy 3 lần.",
@@ -441,6 +487,7 @@ export const HEROES: HeroDef[] = [
     power: 1.18,
     jumps: 2,
     stats: { atk: 4, def: 5, spd: 2, skill: 4 },
+    legendarySkin: { name: "Chiến Thần Thái Cổ", title: "Astral Cosmic Titan · Tinh Tú", color: 0x60a5fa, light: 0xfde68a, dark: 0x1e3a8a },
     basic: {
       name: "Búa Thần & Thuẫn Chấn",
       desc: "Búa phá giáp mạnh, đòn 2 húc khiên phản đạn & choáng, đòn 3 siêu giáp đập sóng địa chấn.",
@@ -506,6 +553,7 @@ export const HEROES: HeroDef[] = [
     power: 1.05,
     jumps: 2,
     stats: { atk: 3, def: 4, spd: 4, skill: 5 },
+    legendarySkin: { name: "Nữ Hoàng Phượng Hoàng", title: "Solar Valkyrie · Thái Dương", color: 0xff6a1a, light: 0xffe45c, dark: 0x991b1b },
     basic: {
       name: "Băng Kích Trảm",
       desc: "Đâm kích tầm xa, quét băng làm chậm, đòn 3 gọi gai băng trồi ngay dưới chân mục tiêu.",
@@ -574,6 +622,7 @@ export const HEROES: HeroDef[] = [
     power: 1.18,
     jumps: 3,
     stats: { atk: 5, def: 2, spd: 5, skill: 4 },
+    legendarySkin: { name: "Thiên Sứ Hư Vô", title: "Fallen Ivory Seraph · Thánh Quang", color: 0x2dd4bf, light: 0xf0fdfa, dark: 0x115e59 },
     basic: {
       name: "Lưỡi Hái Hút Hồn",
       desc: "Quét lưỡi hái rộng kéo ngược kẻ địch vào trong; đòn 3 gặt chữ thập hồi +4 HP mỗi mục tiêu.",

@@ -1265,6 +1265,348 @@
     "h": 194,
     "w": 180
   },
+  "crimson_flare_skin_art": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_art.png",
+    "h": 424,
+    "w": 321
+  },
+  "crimson_flare_skin_attack_blast": {
+    "ax": 0.4413,
+    "file": "crimson_flare_skin_attack_blast_2.png",
+    "h": 192,
+    "w": 198
+  },
+  "crimson_flare_skin_attack_blast_1": {
+    "ax": 0.4413,
+    "file": "crimson_flare_skin_attack_blast_1.png",
+    "h": 192,
+    "w": 198
+  },
+  "crimson_flare_skin_attack_blast_2": {
+    "ax": 0.4413,
+    "file": "crimson_flare_skin_attack_blast_2.png",
+    "h": 192,
+    "w": 198
+  },
+  "crimson_flare_skin_attack_blast_3": {
+    "ax": 0.4413,
+    "file": "crimson_flare_skin_attack_blast_3.png",
+    "h": 192,
+    "w": 198
+  },
+  "crimson_flare_skin_attack_blast_4": {
+    "ax": 0.4413,
+    "file": "crimson_flare_skin_attack_blast_4.png",
+    "h": 192,
+    "w": 198
+  },
+  "crimson_flare_skin_attack_c1_1": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c1_1.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c1_2": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c1_2.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c1_3": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c1_3.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c1_4": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c1_4.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c2_1": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c2_1.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c2_2": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c2_2.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c2_3": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c2_3.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c2_4": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c2_4.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c3_1": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c3_1.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c3_2": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c3_2.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c3_3": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c3_3.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_c3_4": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c3_4.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_attack_slash": {
+    "ax": 0.379,
+    "file": "crimson_flare_skin_attack_c1_2.png",
+    "h": 187,
+    "w": 219
+  },
+  "crimson_flare_skin_cast_ult_1": {
+    "ax": 0.4391,
+    "file": "crimson_flare_skin_cast_ult_1.png",
+    "h": 207,
+    "w": 199
+  },
+  "crimson_flare_skin_cast_ult_2": {
+    "ax": 0.4391,
+    "file": "crimson_flare_skin_cast_ult_2.png",
+    "h": 207,
+    "w": 199
+  },
+  "crimson_flare_skin_cast_ult_3": {
+    "ax": 0.4391,
+    "file": "crimson_flare_skin_cast_ult_3.png",
+    "h": 207,
+    "w": 199
+  },
+  "crimson_flare_skin_cast_ult_4": {
+    "ax": 0.4391,
+    "file": "crimson_flare_skin_cast_ult_4.png",
+    "h": 207,
+    "w": 199
+  },
+  "crimson_flare_skin_dash": {
+    "ax": 0.4871,
+    "file": "crimson_flare_skin_dash_2.png",
+    "h": 184,
+    "w": 182
+  },
+  "crimson_flare_skin_dash_1": {
+    "ax": 0.4871,
+    "file": "crimson_flare_skin_dash_1.png",
+    "h": 184,
+    "w": 182
+  },
+  "crimson_flare_skin_dash_2": {
+    "ax": 0.4871,
+    "file": "crimson_flare_skin_dash_2.png",
+    "h": 184,
+    "w": 182
+  },
+  "crimson_flare_skin_dash_3": {
+    "ax": 0.4871,
+    "file": "crimson_flare_skin_dash_3.png",
+    "h": 184,
+    "w": 182
+  },
+  "crimson_flare_skin_dash_4": {
+    "ax": 0.4871,
+    "file": "crimson_flare_skin_dash_4.png",
+    "h": 184,
+    "w": 182
+  },
+  "crimson_flare_skin_hit_reaction": {
+    "ax": 0.4867,
+    "file": "crimson_flare_skin_hit_reaction_1.png",
+    "h": 183,
+    "w": 142
+  },
+  "crimson_flare_skin_hit_reaction_1": {
+    "ax": 0.4867,
+    "file": "crimson_flare_skin_hit_reaction_1.png",
+    "h": 183,
+    "w": 142
+  },
+  "crimson_flare_skin_hit_reaction_2": {
+    "ax": 0.4867,
+    "file": "crimson_flare_skin_hit_reaction_2.png",
+    "h": 183,
+    "w": 142
+  },
+  "crimson_flare_skin_idle": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_1.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_1": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_1.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_2": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_2.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_3": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_3.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_4": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_4.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_5": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_5.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_6": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_6.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_7": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_7.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_idle_8": {
+    "ax": 0.4701,
+    "file": "crimson_flare_skin_idle_8.png",
+    "h": 187,
+    "w": 147
+  },
+  "crimson_flare_skin_jump": {
+    "ax": 0.4759,
+    "file": "crimson_flare_skin_jump_3.png",
+    "h": 199,
+    "w": 145
+  },
+  "crimson_flare_skin_jump_1": {
+    "ax": 0.4759,
+    "file": "crimson_flare_skin_jump_1.png",
+    "h": 199,
+    "w": 145
+  },
+  "crimson_flare_skin_jump_2": {
+    "ax": 0.4759,
+    "file": "crimson_flare_skin_jump_2.png",
+    "h": 199,
+    "w": 145
+  },
+  "crimson_flare_skin_jump_3": {
+    "ax": 0.4759,
+    "file": "crimson_flare_skin_jump_3.png",
+    "h": 199,
+    "w": 145
+  },
+  "crimson_flare_skin_jump_4": {
+    "ax": 0.4759,
+    "file": "crimson_flare_skin_jump_4.png",
+    "h": 199,
+    "w": 145
+  },
+  "crimson_flare_skin_walk_1": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_1.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_10": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_10.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_11": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_11.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_12": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_12.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_2": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_2.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_3": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_3.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_4": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_4.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_5": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_5.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_6": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_6.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_7": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_7.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_8": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_8.png",
+    "h": 199,
+    "w": 172
+  },
+  "crimson_flare_skin_walk_9": {
+    "ax": 0.5,
+    "file": "crimson_flare_skin_walk_9.png",
+    "h": 199,
+    "w": 172
+  },
   "crimson_flare_walk_1": {
     "ax": 0.478,
     "file": "crimson_flare_walk_1.png",
@@ -1990,6 +2332,348 @@
     "file": "cryo_archon_jump_2.png",
     "h": 198,
     "w": 197
+  },
+  "cryo_archon_skin_art": {
+    "ax": 0.5,
+    "file": "cryo_archon_skin_art.png",
+    "h": 424,
+    "w": 298
+  },
+  "cryo_archon_skin_attack_blast": {
+    "ax": 0.4018,
+    "file": "cryo_archon_skin_attack_blast_2.png",
+    "h": 204,
+    "w": 221
+  },
+  "cryo_archon_skin_attack_blast_1": {
+    "ax": 0.4018,
+    "file": "cryo_archon_skin_attack_blast_1.png",
+    "h": 204,
+    "w": 221
+  },
+  "cryo_archon_skin_attack_blast_2": {
+    "ax": 0.4018,
+    "file": "cryo_archon_skin_attack_blast_2.png",
+    "h": 204,
+    "w": 221
+  },
+  "cryo_archon_skin_attack_blast_3": {
+    "ax": 0.4018,
+    "file": "cryo_archon_skin_attack_blast_3.png",
+    "h": 204,
+    "w": 221
+  },
+  "cryo_archon_skin_attack_blast_4": {
+    "ax": 0.4018,
+    "file": "cryo_archon_skin_attack_blast_4.png",
+    "h": 204,
+    "w": 221
+  },
+  "cryo_archon_skin_attack_c1_1": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c1_1.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c1_2": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c1_2.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c1_3": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c1_3.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c1_4": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c1_4.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c2_1": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c2_1.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c2_2": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c2_2.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c2_3": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c2_3.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c2_4": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c2_4.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c3_1": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c3_1.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c3_2": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c3_2.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c3_3": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c3_3.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_c3_4": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c3_4.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_attack_slash": {
+    "ax": 0.3778,
+    "file": "cryo_archon_skin_attack_c1_2.png",
+    "h": 196,
+    "w": 225
+  },
+  "cryo_archon_skin_cast_ult_1": {
+    "ax": 0.4035,
+    "file": "cryo_archon_skin_cast_ult_1.png",
+    "h": 210,
+    "w": 225
+  },
+  "cryo_archon_skin_cast_ult_2": {
+    "ax": 0.4035,
+    "file": "cryo_archon_skin_cast_ult_2.png",
+    "h": 210,
+    "w": 225
+  },
+  "cryo_archon_skin_cast_ult_3": {
+    "ax": 0.4035,
+    "file": "cryo_archon_skin_cast_ult_3.png",
+    "h": 210,
+    "w": 225
+  },
+  "cryo_archon_skin_cast_ult_4": {
+    "ax": 0.4035,
+    "file": "cryo_archon_skin_cast_ult_4.png",
+    "h": 210,
+    "w": 225
+  },
+  "cryo_archon_skin_dash": {
+    "ax": 0.3602,
+    "file": "cryo_archon_skin_dash_2.png",
+    "h": 185,
+    "w": 208
+  },
+  "cryo_archon_skin_dash_1": {
+    "ax": 0.3602,
+    "file": "cryo_archon_skin_dash_1.png",
+    "h": 185,
+    "w": 208
+  },
+  "cryo_archon_skin_dash_2": {
+    "ax": 0.3602,
+    "file": "cryo_archon_skin_dash_2.png",
+    "h": 185,
+    "w": 208
+  },
+  "cryo_archon_skin_dash_3": {
+    "ax": 0.3602,
+    "file": "cryo_archon_skin_dash_3.png",
+    "h": 185,
+    "w": 208
+  },
+  "cryo_archon_skin_dash_4": {
+    "ax": 0.3602,
+    "file": "cryo_archon_skin_dash_4.png",
+    "h": 185,
+    "w": 208
+  },
+  "cryo_archon_skin_hit_reaction": {
+    "ax": 0.5528,
+    "file": "cryo_archon_skin_hit_reaction_1.png",
+    "h": 198,
+    "w": 146
+  },
+  "cryo_archon_skin_hit_reaction_1": {
+    "ax": 0.5528,
+    "file": "cryo_archon_skin_hit_reaction_1.png",
+    "h": 198,
+    "w": 146
+  },
+  "cryo_archon_skin_hit_reaction_2": {
+    "ax": 0.5528,
+    "file": "cryo_archon_skin_hit_reaction_2.png",
+    "h": 198,
+    "w": 146
+  },
+  "cryo_archon_skin_idle": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_1.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_1": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_1.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_2": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_2.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_3": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_3.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_4": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_4.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_5": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_5.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_6": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_6.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_7": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_7.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_idle_8": {
+    "ax": 0.4829,
+    "file": "cryo_archon_skin_idle_8.png",
+    "h": 193,
+    "w": 134
+  },
+  "cryo_archon_skin_jump": {
+    "ax": 0.5106,
+    "file": "cryo_archon_skin_jump_3.png",
+    "h": 196,
+    "w": 141
+  },
+  "cryo_archon_skin_jump_1": {
+    "ax": 0.5106,
+    "file": "cryo_archon_skin_jump_1.png",
+    "h": 196,
+    "w": 141
+  },
+  "cryo_archon_skin_jump_2": {
+    "ax": 0.5106,
+    "file": "cryo_archon_skin_jump_2.png",
+    "h": 196,
+    "w": 141
+  },
+  "cryo_archon_skin_jump_3": {
+    "ax": 0.5106,
+    "file": "cryo_archon_skin_jump_3.png",
+    "h": 196,
+    "w": 141
+  },
+  "cryo_archon_skin_jump_4": {
+    "ax": 0.5106,
+    "file": "cryo_archon_skin_jump_4.png",
+    "h": 196,
+    "w": 141
+  },
+  "cryo_archon_skin_walk_1": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_1.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_10": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_10.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_11": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_11.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_12": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_12.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_2": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_2.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_3": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_3.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_4": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_4.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_5": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_5.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_6": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_6.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_7": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_7.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_8": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_8.png",
+    "h": 188,
+    "w": 191
+  },
+  "cryo_archon_skin_walk_9": {
+    "ax": 0.3613,
+    "file": "cryo_archon_skin_walk_9.png",
+    "h": 188,
+    "w": 191
   },
   "cryo_archon_walk_1": {
     "ax": 0.4545,
@@ -2722,6 +3406,348 @@
     "file": "emerald_phantom_jump_2.png",
     "h": 189,
     "w": 183
+  },
+  "emerald_phantom_skin_art": {
+    "ax": 0.5,
+    "file": "emerald_phantom_skin_art.png",
+    "h": 424,
+    "w": 338
+  },
+  "emerald_phantom_skin_attack_blast": {
+    "ax": 0.4819,
+    "file": "emerald_phantom_skin_attack_blast_2.png",
+    "h": 181,
+    "w": 173
+  },
+  "emerald_phantom_skin_attack_blast_1": {
+    "ax": 0.4819,
+    "file": "emerald_phantom_skin_attack_blast_1.png",
+    "h": 181,
+    "w": 173
+  },
+  "emerald_phantom_skin_attack_blast_2": {
+    "ax": 0.4819,
+    "file": "emerald_phantom_skin_attack_blast_2.png",
+    "h": 181,
+    "w": 173
+  },
+  "emerald_phantom_skin_attack_blast_3": {
+    "ax": 0.4819,
+    "file": "emerald_phantom_skin_attack_blast_3.png",
+    "h": 181,
+    "w": 173
+  },
+  "emerald_phantom_skin_attack_blast_4": {
+    "ax": 0.4819,
+    "file": "emerald_phantom_skin_attack_blast_4.png",
+    "h": 181,
+    "w": 173
+  },
+  "emerald_phantom_skin_attack_c1_1": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c1_1.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c1_2": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c1_2.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c1_3": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c1_3.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c1_4": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c1_4.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c2_1": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c2_1.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c2_2": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c2_2.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c2_3": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c2_3.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c2_4": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c2_4.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c3_1": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c3_1.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c3_2": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c3_2.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c3_3": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c3_3.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_c3_4": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c3_4.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_attack_slash": {
+    "ax": 0.4199,
+    "file": "emerald_phantom_skin_attack_c1_2.png",
+    "h": 187,
+    "w": 231
+  },
+  "emerald_phantom_skin_cast_ult_1": {
+    "ax": 0.4851,
+    "file": "emerald_phantom_skin_cast_ult_1.png",
+    "h": 198,
+    "w": 176
+  },
+  "emerald_phantom_skin_cast_ult_2": {
+    "ax": 0.4851,
+    "file": "emerald_phantom_skin_cast_ult_2.png",
+    "h": 198,
+    "w": 176
+  },
+  "emerald_phantom_skin_cast_ult_3": {
+    "ax": 0.4851,
+    "file": "emerald_phantom_skin_cast_ult_3.png",
+    "h": 198,
+    "w": 176
+  },
+  "emerald_phantom_skin_cast_ult_4": {
+    "ax": 0.4851,
+    "file": "emerald_phantom_skin_cast_ult_4.png",
+    "h": 198,
+    "w": 176
+  },
+  "emerald_phantom_skin_dash": {
+    "ax": 0.4976,
+    "file": "emerald_phantom_skin_dash_2.png",
+    "h": 172,
+    "w": 149
+  },
+  "emerald_phantom_skin_dash_1": {
+    "ax": 0.4976,
+    "file": "emerald_phantom_skin_dash_1.png",
+    "h": 172,
+    "w": 149
+  },
+  "emerald_phantom_skin_dash_2": {
+    "ax": 0.4976,
+    "file": "emerald_phantom_skin_dash_2.png",
+    "h": 172,
+    "w": 149
+  },
+  "emerald_phantom_skin_dash_3": {
+    "ax": 0.4976,
+    "file": "emerald_phantom_skin_dash_3.png",
+    "h": 172,
+    "w": 149
+  },
+  "emerald_phantom_skin_dash_4": {
+    "ax": 0.4976,
+    "file": "emerald_phantom_skin_dash_4.png",
+    "h": 172,
+    "w": 149
+  },
+  "emerald_phantom_skin_hit_reaction": {
+    "ax": 0.6262,
+    "file": "emerald_phantom_skin_hit_reaction_1.png",
+    "h": 180,
+    "w": 160
+  },
+  "emerald_phantom_skin_hit_reaction_1": {
+    "ax": 0.6262,
+    "file": "emerald_phantom_skin_hit_reaction_1.png",
+    "h": 180,
+    "w": 160
+  },
+  "emerald_phantom_skin_hit_reaction_2": {
+    "ax": 0.6262,
+    "file": "emerald_phantom_skin_hit_reaction_2.png",
+    "h": 180,
+    "w": 160
+  },
+  "emerald_phantom_skin_idle": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_1.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_1": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_1.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_2": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_2.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_3": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_3.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_4": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_4.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_5": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_5.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_6": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_6.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_7": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_7.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_idle_8": {
+    "ax": 0.5813,
+    "file": "emerald_phantom_skin_idle_8.png",
+    "h": 181,
+    "w": 150
+  },
+  "emerald_phantom_skin_jump": {
+    "ax": 0.6014,
+    "file": "emerald_phantom_skin_jump_3.png",
+    "h": 189,
+    "w": 148
+  },
+  "emerald_phantom_skin_jump_1": {
+    "ax": 0.6014,
+    "file": "emerald_phantom_skin_jump_1.png",
+    "h": 189,
+    "w": 148
+  },
+  "emerald_phantom_skin_jump_2": {
+    "ax": 0.6014,
+    "file": "emerald_phantom_skin_jump_2.png",
+    "h": 189,
+    "w": 148
+  },
+  "emerald_phantom_skin_jump_3": {
+    "ax": 0.6014,
+    "file": "emerald_phantom_skin_jump_3.png",
+    "h": 189,
+    "w": 148
+  },
+  "emerald_phantom_skin_jump_4": {
+    "ax": 0.6014,
+    "file": "emerald_phantom_skin_jump_4.png",
+    "h": 189,
+    "w": 148
+  },
+  "emerald_phantom_skin_walk_1": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_1.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_10": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_10.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_11": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_11.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_12": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_12.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_2": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_2.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_3": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_3.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_4": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_4.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_5": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_5.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_6": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_6.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_7": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_7.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_8": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_8.png",
+    "h": 188,
+    "w": 156
+  },
+  "emerald_phantom_skin_walk_9": {
+    "ax": 0.5385,
+    "file": "emerald_phantom_skin_walk_9.png",
+    "h": 188,
+    "w": 156
   },
   "emerald_phantom_walk_1": {
     "ax": 0.4855,
@@ -4573,6 +5599,348 @@
     "h": 203,
     "w": 183
   },
+  "nova_blade_skin_art": {
+    "ax": 0.5,
+    "file": "nova_blade_skin_art.png",
+    "h": 424,
+    "w": 409
+  },
+  "nova_blade_skin_attack_blast": {
+    "ax": 0.5109,
+    "file": "nova_blade_skin_attack_blast_2.png",
+    "h": 201,
+    "w": 200
+  },
+  "nova_blade_skin_attack_blast_1": {
+    "ax": 0.5109,
+    "file": "nova_blade_skin_attack_blast_1.png",
+    "h": 201,
+    "w": 200
+  },
+  "nova_blade_skin_attack_blast_2": {
+    "ax": 0.5109,
+    "file": "nova_blade_skin_attack_blast_2.png",
+    "h": 201,
+    "w": 200
+  },
+  "nova_blade_skin_attack_blast_3": {
+    "ax": 0.5109,
+    "file": "nova_blade_skin_attack_blast_3.png",
+    "h": 201,
+    "w": 200
+  },
+  "nova_blade_skin_attack_blast_4": {
+    "ax": 0.5109,
+    "file": "nova_blade_skin_attack_blast_4.png",
+    "h": 201,
+    "w": 200
+  },
+  "nova_blade_skin_attack_c1_1": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c1_1.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c1_2": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c1_2.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c1_3": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c1_3.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c1_4": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c1_4.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c2_1": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c2_1.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c2_2": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c2_2.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c2_3": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c2_3.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c2_4": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c2_4.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c3_1": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c3_1.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c3_2": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c3_2.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c3_3": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c3_3.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_c3_4": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c3_4.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_attack_slash": {
+    "ax": 0.4262,
+    "file": "nova_blade_skin_attack_c1_2.png",
+    "h": 192,
+    "w": 237
+  },
+  "nova_blade_skin_cast_ult_1": {
+    "ax": 0.5156,
+    "file": "nova_blade_skin_cast_ult_1.png",
+    "h": 207,
+    "w": 204
+  },
+  "nova_blade_skin_cast_ult_2": {
+    "ax": 0.5156,
+    "file": "nova_blade_skin_cast_ult_2.png",
+    "h": 207,
+    "w": 204
+  },
+  "nova_blade_skin_cast_ult_3": {
+    "ax": 0.5156,
+    "file": "nova_blade_skin_cast_ult_3.png",
+    "h": 207,
+    "w": 204
+  },
+  "nova_blade_skin_cast_ult_4": {
+    "ax": 0.5156,
+    "file": "nova_blade_skin_cast_ult_4.png",
+    "h": 207,
+    "w": 204
+  },
+  "nova_blade_skin_dash": {
+    "ax": 0.5525,
+    "file": "nova_blade_skin_dash_2.png",
+    "h": 185,
+    "w": 153
+  },
+  "nova_blade_skin_dash_1": {
+    "ax": 0.5525,
+    "file": "nova_blade_skin_dash_1.png",
+    "h": 185,
+    "w": 153
+  },
+  "nova_blade_skin_dash_2": {
+    "ax": 0.5525,
+    "file": "nova_blade_skin_dash_2.png",
+    "h": 185,
+    "w": 153
+  },
+  "nova_blade_skin_dash_3": {
+    "ax": 0.5525,
+    "file": "nova_blade_skin_dash_3.png",
+    "h": 185,
+    "w": 153
+  },
+  "nova_blade_skin_dash_4": {
+    "ax": 0.5525,
+    "file": "nova_blade_skin_dash_4.png",
+    "h": 185,
+    "w": 153
+  },
+  "nova_blade_skin_hit_reaction": {
+    "ax": 0.4776,
+    "file": "nova_blade_skin_hit_reaction_1.png",
+    "h": 181,
+    "w": 191
+  },
+  "nova_blade_skin_hit_reaction_1": {
+    "ax": 0.4776,
+    "file": "nova_blade_skin_hit_reaction_1.png",
+    "h": 181,
+    "w": 191
+  },
+  "nova_blade_skin_hit_reaction_2": {
+    "ax": 0.4776,
+    "file": "nova_blade_skin_hit_reaction_2.png",
+    "h": 181,
+    "w": 191
+  },
+  "nova_blade_skin_idle": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_1.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_1": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_1.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_2": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_2.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_3": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_3.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_4": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_4.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_5": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_5.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_6": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_6.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_7": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_7.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_idle_8": {
+    "ax": 0.4202,
+    "file": "nova_blade_skin_idle_8.png",
+    "h": 185,
+    "w": 179
+  },
+  "nova_blade_skin_jump": {
+    "ax": 0.4409,
+    "file": "nova_blade_skin_jump_3.png",
+    "h": 194,
+    "w": 186
+  },
+  "nova_blade_skin_jump_1": {
+    "ax": 0.4409,
+    "file": "nova_blade_skin_jump_1.png",
+    "h": 194,
+    "w": 186
+  },
+  "nova_blade_skin_jump_2": {
+    "ax": 0.4409,
+    "file": "nova_blade_skin_jump_2.png",
+    "h": 194,
+    "w": 186
+  },
+  "nova_blade_skin_jump_3": {
+    "ax": 0.4409,
+    "file": "nova_blade_skin_jump_3.png",
+    "h": 194,
+    "w": 186
+  },
+  "nova_blade_skin_jump_4": {
+    "ax": 0.4409,
+    "file": "nova_blade_skin_jump_4.png",
+    "h": 194,
+    "w": 186
+  },
+  "nova_blade_skin_walk_1": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_1.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_10": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_10.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_11": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_11.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_12": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_12.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_2": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_2.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_3": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_3.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_4": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_4.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_5": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_5.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_6": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_6.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_7": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_7.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_8": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_8.png",
+    "h": 193,
+    "w": 198
+  },
+  "nova_blade_skin_walk_9": {
+    "ax": 0.404,
+    "file": "nova_blade_skin_walk_9.png",
+    "h": 193,
+    "w": 198
+  },
   "nova_blade_walk_1": {
     "ax": 0.659,
     "file": "nova_blade_walk_1.png",
@@ -5298,6 +6666,348 @@
     "file": "obsidian_warden_jump_2.png",
     "h": 210,
     "w": 208
+  },
+  "obsidian_warden_skin_art": {
+    "ax": 0.5,
+    "file": "obsidian_warden_skin_art.png",
+    "h": 424,
+    "w": 317
+  },
+  "obsidian_warden_skin_attack_blast": {
+    "ax": 0.538,
+    "file": "obsidian_warden_skin_attack_blast_2.png",
+    "h": 209,
+    "w": 185
+  },
+  "obsidian_warden_skin_attack_blast_1": {
+    "ax": 0.538,
+    "file": "obsidian_warden_skin_attack_blast_1.png",
+    "h": 209,
+    "w": 185
+  },
+  "obsidian_warden_skin_attack_blast_2": {
+    "ax": 0.538,
+    "file": "obsidian_warden_skin_attack_blast_2.png",
+    "h": 209,
+    "w": 185
+  },
+  "obsidian_warden_skin_attack_blast_3": {
+    "ax": 0.538,
+    "file": "obsidian_warden_skin_attack_blast_3.png",
+    "h": 209,
+    "w": 185
+  },
+  "obsidian_warden_skin_attack_blast_4": {
+    "ax": 0.538,
+    "file": "obsidian_warden_skin_attack_blast_4.png",
+    "h": 209,
+    "w": 185
+  },
+  "obsidian_warden_skin_attack_c1_1": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c1_1.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c1_2": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c1_2.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c1_3": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c1_3.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c1_4": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c1_4.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c2_1": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c2_1.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c2_2": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c2_2.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c2_3": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c2_3.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c2_4": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c2_4.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c3_1": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c3_1.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c3_2": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c3_2.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c3_3": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c3_3.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_c3_4": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c3_4.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_attack_slash": {
+    "ax": 0.4269,
+    "file": "obsidian_warden_skin_attack_c1_2.png",
+    "h": 211,
+    "w": 253
+  },
+  "obsidian_warden_skin_cast_ult_1": {
+    "ax": 0.561,
+    "file": "obsidian_warden_skin_cast_ult_1.png",
+    "h": 229,
+    "w": 197
+  },
+  "obsidian_warden_skin_cast_ult_2": {
+    "ax": 0.561,
+    "file": "obsidian_warden_skin_cast_ult_2.png",
+    "h": 229,
+    "w": 197
+  },
+  "obsidian_warden_skin_cast_ult_3": {
+    "ax": 0.561,
+    "file": "obsidian_warden_skin_cast_ult_3.png",
+    "h": 229,
+    "w": 197
+  },
+  "obsidian_warden_skin_cast_ult_4": {
+    "ax": 0.561,
+    "file": "obsidian_warden_skin_cast_ult_4.png",
+    "h": 229,
+    "w": 197
+  },
+  "obsidian_warden_skin_dash": {
+    "ax": 0.4814,
+    "file": "obsidian_warden_skin_dash_2.png",
+    "h": 196,
+    "w": 182
+  },
+  "obsidian_warden_skin_dash_1": {
+    "ax": 0.4814,
+    "file": "obsidian_warden_skin_dash_1.png",
+    "h": 196,
+    "w": 182
+  },
+  "obsidian_warden_skin_dash_2": {
+    "ax": 0.4814,
+    "file": "obsidian_warden_skin_dash_2.png",
+    "h": 196,
+    "w": 182
+  },
+  "obsidian_warden_skin_dash_3": {
+    "ax": 0.4814,
+    "file": "obsidian_warden_skin_dash_3.png",
+    "h": 196,
+    "w": 182
+  },
+  "obsidian_warden_skin_dash_4": {
+    "ax": 0.4814,
+    "file": "obsidian_warden_skin_dash_4.png",
+    "h": 196,
+    "w": 182
+  },
+  "obsidian_warden_skin_hit_reaction": {
+    "ax": 0.5864,
+    "file": "obsidian_warden_skin_hit_reaction_1.png",
+    "h": 198,
+    "w": 194
+  },
+  "obsidian_warden_skin_hit_reaction_1": {
+    "ax": 0.5864,
+    "file": "obsidian_warden_skin_hit_reaction_1.png",
+    "h": 198,
+    "w": 194
+  },
+  "obsidian_warden_skin_hit_reaction_2": {
+    "ax": 0.5864,
+    "file": "obsidian_warden_skin_hit_reaction_2.png",
+    "h": 198,
+    "w": 194
+  },
+  "obsidian_warden_skin_idle": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_1.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_1": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_1.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_2": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_2.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_3": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_3.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_4": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_4.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_5": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_5.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_6": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_6.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_7": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_7.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_idle_8": {
+    "ax": 0.5509,
+    "file": "obsidian_warden_skin_idle_8.png",
+    "h": 203,
+    "w": 192
+  },
+  "obsidian_warden_skin_jump": {
+    "ax": 0.5538,
+    "file": "obsidian_warden_skin_jump_3.png",
+    "h": 207,
+    "w": 186
+  },
+  "obsidian_warden_skin_jump_1": {
+    "ax": 0.5538,
+    "file": "obsidian_warden_skin_jump_1.png",
+    "h": 207,
+    "w": 186
+  },
+  "obsidian_warden_skin_jump_2": {
+    "ax": 0.5538,
+    "file": "obsidian_warden_skin_jump_2.png",
+    "h": 207,
+    "w": 186
+  },
+  "obsidian_warden_skin_jump_3": {
+    "ax": 0.5538,
+    "file": "obsidian_warden_skin_jump_3.png",
+    "h": 207,
+    "w": 186
+  },
+  "obsidian_warden_skin_jump_4": {
+    "ax": 0.5538,
+    "file": "obsidian_warden_skin_jump_4.png",
+    "h": 207,
+    "w": 186
+  },
+  "obsidian_warden_skin_walk_1": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_1.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_10": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_10.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_11": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_11.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_12": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_12.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_2": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_2.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_3": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_3.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_4": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_4.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_5": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_5.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_6": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_6.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_7": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_7.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_8": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_8.png",
+    "h": 215,
+    "w": 197
+  },
+  "obsidian_warden_skin_walk_9": {
+    "ax": 0.5279,
+    "file": "obsidian_warden_skin_walk_9.png",
+    "h": 215,
+    "w": 197
   },
   "obsidian_warden_walk_1": {
     "ax": 0.5616,
@@ -6055,6 +7765,348 @@
     "h": 209,
     "w": 159
   },
+  "void_reaper_skin_art": {
+    "ax": 0.5,
+    "file": "void_reaper_skin_art.png",
+    "h": 424,
+    "w": 323
+  },
+  "void_reaper_skin_attack_blast": {
+    "ax": 0.4467,
+    "file": "void_reaper_skin_attack_blast_2.png",
+    "h": 203,
+    "w": 186
+  },
+  "void_reaper_skin_attack_blast_1": {
+    "ax": 0.4467,
+    "file": "void_reaper_skin_attack_blast_1.png",
+    "h": 203,
+    "w": 186
+  },
+  "void_reaper_skin_attack_blast_2": {
+    "ax": 0.4467,
+    "file": "void_reaper_skin_attack_blast_2.png",
+    "h": 203,
+    "w": 186
+  },
+  "void_reaper_skin_attack_blast_3": {
+    "ax": 0.4467,
+    "file": "void_reaper_skin_attack_blast_3.png",
+    "h": 203,
+    "w": 186
+  },
+  "void_reaper_skin_attack_blast_4": {
+    "ax": 0.4467,
+    "file": "void_reaper_skin_attack_blast_4.png",
+    "h": 203,
+    "w": 186
+  },
+  "void_reaper_skin_attack_c1_1": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c1_1.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c1_2": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c1_2.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c1_3": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c1_3.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c1_4": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c1_4.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c2_1": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c2_1.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c2_2": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c2_2.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c2_3": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c2_3.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c2_4": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c2_4.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c3_1": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c3_1.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c3_2": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c3_2.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c3_3": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c3_3.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_c3_4": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c3_4.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_attack_slash": {
+    "ax": 0.3484,
+    "file": "void_reaper_skin_attack_c1_2.png",
+    "h": 198,
+    "w": 221
+  },
+  "void_reaper_skin_cast_ult_1": {
+    "ax": 0.4472,
+    "file": "void_reaper_skin_cast_ult_1.png",
+    "h": 216,
+    "w": 188
+  },
+  "void_reaper_skin_cast_ult_2": {
+    "ax": 0.4472,
+    "file": "void_reaper_skin_cast_ult_2.png",
+    "h": 216,
+    "w": 188
+  },
+  "void_reaper_skin_cast_ult_3": {
+    "ax": 0.4472,
+    "file": "void_reaper_skin_cast_ult_3.png",
+    "h": 216,
+    "w": 188
+  },
+  "void_reaper_skin_cast_ult_4": {
+    "ax": 0.4472,
+    "file": "void_reaper_skin_cast_ult_4.png",
+    "h": 216,
+    "w": 188
+  },
+  "void_reaper_skin_dash": {
+    "ax": 0.3816,
+    "file": "void_reaper_skin_dash_2.png",
+    "h": 194,
+    "w": 168
+  },
+  "void_reaper_skin_dash_1": {
+    "ax": 0.3816,
+    "file": "void_reaper_skin_dash_1.png",
+    "h": 194,
+    "w": 168
+  },
+  "void_reaper_skin_dash_2": {
+    "ax": 0.3816,
+    "file": "void_reaper_skin_dash_2.png",
+    "h": 194,
+    "w": 168
+  },
+  "void_reaper_skin_dash_3": {
+    "ax": 0.3816,
+    "file": "void_reaper_skin_dash_3.png",
+    "h": 194,
+    "w": 168
+  },
+  "void_reaper_skin_dash_4": {
+    "ax": 0.3816,
+    "file": "void_reaper_skin_dash_4.png",
+    "h": 194,
+    "w": 168
+  },
+  "void_reaper_skin_hit_reaction": {
+    "ax": 0.4996,
+    "file": "void_reaper_skin_hit_reaction_1.png",
+    "h": 197,
+    "w": 165
+  },
+  "void_reaper_skin_hit_reaction_1": {
+    "ax": 0.4996,
+    "file": "void_reaper_skin_hit_reaction_1.png",
+    "h": 197,
+    "w": 165
+  },
+  "void_reaper_skin_hit_reaction_2": {
+    "ax": 0.4996,
+    "file": "void_reaper_skin_hit_reaction_2.png",
+    "h": 197,
+    "w": 165
+  },
+  "void_reaper_skin_idle": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_1.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_1": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_1.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_2": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_2.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_3": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_3.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_4": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_4.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_5": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_5.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_6": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_6.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_7": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_7.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_idle_8": {
+    "ax": 0.443,
+    "file": "void_reaper_skin_idle_8.png",
+    "h": 199,
+    "w": 159
+  },
+  "void_reaper_skin_jump": {
+    "ax": 0.4416,
+    "file": "void_reaper_skin_jump_3.png",
+    "h": 208,
+    "w": 154
+  },
+  "void_reaper_skin_jump_1": {
+    "ax": 0.4416,
+    "file": "void_reaper_skin_jump_1.png",
+    "h": 208,
+    "w": 154
+  },
+  "void_reaper_skin_jump_2": {
+    "ax": 0.4416,
+    "file": "void_reaper_skin_jump_2.png",
+    "h": 208,
+    "w": 154
+  },
+  "void_reaper_skin_jump_3": {
+    "ax": 0.4416,
+    "file": "void_reaper_skin_jump_3.png",
+    "h": 208,
+    "w": 154
+  },
+  "void_reaper_skin_jump_4": {
+    "ax": 0.4416,
+    "file": "void_reaper_skin_jump_4.png",
+    "h": 208,
+    "w": 154
+  },
+  "void_reaper_skin_walk_1": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_1.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_10": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_10.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_11": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_11.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_12": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_12.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_2": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_2.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_3": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_3.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_4": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_4.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_5": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_5.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_6": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_6.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_7": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_7.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_8": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_8.png",
+    "h": 204,
+    "w": 183
+  },
+  "void_reaper_skin_walk_9": {
+    "ax": 0.4536,
+    "file": "void_reaper_skin_walk_9.png",
+    "h": 204,
+    "w": 183
+  },
   "void_reaper_walk_1": {
     "ax": 0.4934,
     "file": "void_reaper_walk_1.png",
@@ -6780,6 +8832,348 @@
     "file": "volt_sentinel_jump_2.png",
     "h": 180,
     "w": 133
+  },
+  "volt_sentinel_skin_art": {
+    "ax": 0.5,
+    "file": "volt_sentinel_skin_art.png",
+    "h": 424,
+    "w": 373
+  },
+  "volt_sentinel_skin_attack_blast": {
+    "ax": 0.4563,
+    "file": "volt_sentinel_skin_attack_blast_2.png",
+    "h": 186,
+    "w": 204
+  },
+  "volt_sentinel_skin_attack_blast_1": {
+    "ax": 0.4563,
+    "file": "volt_sentinel_skin_attack_blast_1.png",
+    "h": 186,
+    "w": 204
+  },
+  "volt_sentinel_skin_attack_blast_2": {
+    "ax": 0.4563,
+    "file": "volt_sentinel_skin_attack_blast_2.png",
+    "h": 186,
+    "w": 204
+  },
+  "volt_sentinel_skin_attack_blast_3": {
+    "ax": 0.4563,
+    "file": "volt_sentinel_skin_attack_blast_3.png",
+    "h": 186,
+    "w": 204
+  },
+  "volt_sentinel_skin_attack_blast_4": {
+    "ax": 0.4563,
+    "file": "volt_sentinel_skin_attack_blast_4.png",
+    "h": 186,
+    "w": 204
+  },
+  "volt_sentinel_skin_attack_c1_1": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c1_1.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c1_2": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c1_2.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c1_3": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c1_3.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c1_4": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c1_4.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c2_1": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c2_1.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c2_2": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c2_2.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c2_3": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c2_3.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c2_4": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c2_4.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c3_1": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c3_1.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c3_2": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c3_2.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c3_3": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c3_3.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_c3_4": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c3_4.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_attack_slash": {
+    "ax": 0.4018,
+    "file": "volt_sentinel_skin_attack_c1_2.png",
+    "h": 178,
+    "w": 219
+  },
+  "volt_sentinel_skin_cast_ult_1": {
+    "ax": 0.4572,
+    "file": "volt_sentinel_skin_cast_ult_1.png",
+    "h": 196,
+    "w": 208
+  },
+  "volt_sentinel_skin_cast_ult_2": {
+    "ax": 0.4572,
+    "file": "volt_sentinel_skin_cast_ult_2.png",
+    "h": 196,
+    "w": 208
+  },
+  "volt_sentinel_skin_cast_ult_3": {
+    "ax": 0.4572,
+    "file": "volt_sentinel_skin_cast_ult_3.png",
+    "h": 196,
+    "w": 208
+  },
+  "volt_sentinel_skin_cast_ult_4": {
+    "ax": 0.4572,
+    "file": "volt_sentinel_skin_cast_ult_4.png",
+    "h": 196,
+    "w": 208
+  },
+  "volt_sentinel_skin_dash": {
+    "ax": 0.5964,
+    "file": "volt_sentinel_skin_dash_2.png",
+    "h": 174,
+    "w": 161
+  },
+  "volt_sentinel_skin_dash_1": {
+    "ax": 0.5964,
+    "file": "volt_sentinel_skin_dash_1.png",
+    "h": 174,
+    "w": 161
+  },
+  "volt_sentinel_skin_dash_2": {
+    "ax": 0.5964,
+    "file": "volt_sentinel_skin_dash_2.png",
+    "h": 174,
+    "w": 161
+  },
+  "volt_sentinel_skin_dash_3": {
+    "ax": 0.5964,
+    "file": "volt_sentinel_skin_dash_3.png",
+    "h": 174,
+    "w": 161
+  },
+  "volt_sentinel_skin_dash_4": {
+    "ax": 0.5964,
+    "file": "volt_sentinel_skin_dash_4.png",
+    "h": 174,
+    "w": 161
+  },
+  "volt_sentinel_skin_hit_reaction": {
+    "ax": 0.3748,
+    "file": "volt_sentinel_skin_hit_reaction_1.png",
+    "h": 175,
+    "w": 174
+  },
+  "volt_sentinel_skin_hit_reaction_1": {
+    "ax": 0.3748,
+    "file": "volt_sentinel_skin_hit_reaction_1.png",
+    "h": 175,
+    "w": 174
+  },
+  "volt_sentinel_skin_hit_reaction_2": {
+    "ax": 0.3748,
+    "file": "volt_sentinel_skin_hit_reaction_2.png",
+    "h": 175,
+    "w": 174
+  },
+  "volt_sentinel_skin_idle": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_1.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_1": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_1.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_2": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_2.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_3": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_3.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_4": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_4.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_5": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_5.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_6": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_6.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_7": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_7.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_idle_8": {
+    "ax": 0.3142,
+    "file": "volt_sentinel_skin_idle_8.png",
+    "h": 177,
+    "w": 163
+  },
+  "volt_sentinel_skin_jump": {
+    "ax": 0.505,
+    "file": "volt_sentinel_skin_jump_3.png",
+    "h": 187,
+    "w": 101
+  },
+  "volt_sentinel_skin_jump_1": {
+    "ax": 0.505,
+    "file": "volt_sentinel_skin_jump_1.png",
+    "h": 187,
+    "w": 101
+  },
+  "volt_sentinel_skin_jump_2": {
+    "ax": 0.505,
+    "file": "volt_sentinel_skin_jump_2.png",
+    "h": 187,
+    "w": 101
+  },
+  "volt_sentinel_skin_jump_3": {
+    "ax": 0.505,
+    "file": "volt_sentinel_skin_jump_3.png",
+    "h": 187,
+    "w": 101
+  },
+  "volt_sentinel_skin_jump_4": {
+    "ax": 0.505,
+    "file": "volt_sentinel_skin_jump_4.png",
+    "h": 187,
+    "w": 101
+  },
+  "volt_sentinel_skin_walk_1": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_1.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_10": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_10.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_11": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_11.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_12": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_12.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_2": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_2.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_3": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_3.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_4": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_4.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_5": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_5.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_6": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_6.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_7": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_7.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_8": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_8.png",
+    "h": 190,
+    "w": 175
+  },
+  "volt_sentinel_skin_walk_9": {
+    "ax": 0.5771,
+    "file": "volt_sentinel_skin_walk_9.png",
+    "h": 190,
+    "w": 175
   },
   "volt_sentinel_walk_1": {
     "ax": 0.5506,

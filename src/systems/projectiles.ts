@@ -86,7 +86,7 @@ export class ProjectileSystem {
           if (p.rehitTick <= 0) {
             p.rehitTick = 0.12;
             p.hitSet.clear();
-            this.scene.fx.ring(p.x, p.y, PALETTE.wind.main, 82, 180);
+            this.scene.fx.ring(p.x, p.y, this.scene.paletteFor(p.owner).main, 82, 180);
           }
           for (const t of this.scene.targetsFor(p.owner)) {
             if (!t.dead && Math.hypot(t.cx - p.x, t.cy - p.y) < 165) {
@@ -134,7 +134,7 @@ export class ProjectileSystem {
         if (p.rehitTick <= 0) {
           p.rehitTick = 0.25;
           p.hitSet.clear();
-          this.scene.fx.ring(p.x, p.y, PALETTE.void.main, 90 * grow, 220);
+          this.scene.fx.ring(p.x, p.y, this.scene.paletteFor(p.owner).main, 90 * grow, 220);
         }
       } else {
         p.x += p.vx * dt;
@@ -278,7 +278,8 @@ export class ProjectileSystem {
   }
 
   spawnProjectile(spec: ProjectileSpec) {
-    const pal = spec.owner instanceof Hero ? PALETTE[spec.owner.def.element] : PALETTE.enemy;
+    const isSkin = spec.owner instanceof Hero && spec.owner.skinId === "legendary";
+    const pal = spec.owner instanceof Hero ? spec.owner.activePal : PALETTE.enemy;
     const add = (tex: string, tint: number | undefined, sx: number, sy: number, depth = DEPTH.projectile, bm = Phaser.BlendModes.ADD, alpha = 1) => {
       const img = addImg(this.scene, spec.x, spec.y, tex).setBlendMode(bm).setAlpha(alpha).setScale(sx, sy).setDepth(depth);
       if (tint !== undefined) img.setTint(tint);
@@ -339,8 +340,8 @@ export class ProjectileSystem {
         });
         break;
       case "wind":
-        // Emerald Phantom: Painted Razor Wind Crescent + emerald RibbonTrail + crisp swirling leaves!
-        pushPart(add(hasTex(this.scene, "fx_proj_wind") ? "fx_proj_wind" : pickTex(fxSeq("fx_slash_anim", 8)), undefined, 0.74 * s, 0.74 * s, DEPTH.projectile + 2));
+        // Emerald Phantom: Painted Razor Wind Crescent + emerald/crimson RibbonTrail + swirling leaves!
+        pushPart(add(hasTex(this.scene, "fx_proj_wind") ? "fx_proj_wind" : pickTex(fxSeq("fx_slash_anim", 8)), isSkin ? pal.main : undefined, 0.74 * s, 0.74 * s, DEPTH.projectile + 2));
         pushPart(add("glow", pal.main, 1.15 * s, 1.05 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.2));
         trail = this.scene.fx.trail(p, "leaf", {
           speedX: { min: -spec.vx * 0.2, max: -spec.vx * 0.05 }, speedY: { min: -115, max: 115 },
@@ -350,8 +351,8 @@ export class ProjectileSystem {
         });
         break;
       case "earth":
-        // Obsidian Warden: Blazing molten-gold tectonic meteor boulder + upright erupting ground spires below + amber RibbonTrail!
-        pushPart(add(pickTex(fxSeq("fx_meteor", 8)), 0xffcf60, 0.56 * s, 0.56 * s, DEPTH.projectile + 2));
+        // Obsidian Warden: Blazing tectonic meteor boulder + upright erupting ground spires below + RibbonTrail!
+        pushPart(add(pickTex(fxSeq("fx_meteor", 8)), isSkin ? pal.main : 0xffcf60, 0.56 * s, 0.56 * s, DEPTH.projectile + 2));
         pushPart(add("glow", pal.main, 1.3 * s, 1.15 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.24));
         animFps = 26;
         trail = this.scene.fx.trail(p, "fx_crystal_shard", {
@@ -360,8 +361,8 @@ export class ProjectileSystem {
         });
         break;
       case "cryo":
-        // Cryo Archon: Painted Faceted Glacial Crystal Lance + glacial RibbonTrail + fine ice-blue micro shards!
-        pushPart(add(hasTex(this.scene, "fx_proj_cryo") ? "fx_proj_cryo" : pickTex(fxSeq("fx_ice_monolith", 8)), undefined, 0.8 * s, 0.8 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
+        // Cryo Archon: Painted Faceted Glacial / Solar Phoenix Crystal Lance + RibbonTrail + fine shards!
+        pushPart(add(hasTex(this.scene, "fx_proj_cryo") ? "fx_proj_cryo" : pickTex(fxSeq("fx_ice_monolith", 8)), isSkin ? pal.main : undefined, 0.8 * s, 0.8 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
         pushPart(add("glow", pal.main, 1.2 * s, 0.85 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.2));
         trail = this.scene.fx.trail(p, "fx_crystal_shard", {
           speed: { min: 35, max: 120 }, lifespan: { min: 180, max: 320 }, frequency: 30,

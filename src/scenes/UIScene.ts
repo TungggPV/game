@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { FONT, GAME_HEIGHT, GAME_WIDTH, hex, loadBest, saveBest, type SkillSlot } from "../config/constants";
 import type { Upgrade } from "../config/content";
 import { STAGES } from "../config/content";
-import type { SkillDef } from "../config/heroes";
+import { getHeroSkinDisplay, type SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
 import { addImg, hasTex } from "../systems/assets";
@@ -191,6 +191,7 @@ export class UIScene extends Phaser.Scene {
       ["pause", () => this.openPause()],
       ["upgrade", (c: Upgrade[]) => this.openUpgrade(c)],
       ["coreUpgrade", (c: ArmorCore[]) => this.openCoreUpgrade(c)],
+      ["skinChanged", () => this.rebuildPanels()],
       ["result", (r: ResultData) => this.openResult(r)],
     ];
     handlers.forEach(([name, fn]) => ev.on(name, fn, this));
@@ -212,11 +213,17 @@ export class UIScene extends Phaser.Scene {
 
   // ---------- HUD ----------
 
+  private rebuildPanels() {
+    for (const p of this.panels) p.root.destroy();
+    this.panels = this.game_.heroes.map((h, i) => this.buildPanel(h, i));
+  }
+
   private buildPanel(hero: Hero, index: number): Panel {
     const right = index === 1;
     const x = right ? GAME_WIDTH - 76 : 24;
     const dir = right ? -1 : 1;
-    const color = hero.def.color;
+    const skin = getHeroSkinDisplay(hero.def, hero.skinId);
+    const color = skin.color;
     const root = this.add.container(0, 0);
 
     const plate = this.add.graphics();
@@ -245,8 +252,8 @@ export class UIScene extends Phaser.Scene {
       ? addImg(this, px, 60, runeKey).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKey === "fx_arcane_rune" ? 0.31 : 0.22).setAlpha(0.45)
       : undefined;
     const ring = this.add.circle(px, 60, 38, 0x0a1a2c).setStrokeStyle(3, color);
-    // Use the HD painted splash illustration cropped cleanly to a centered bust box so wide weapons/shields never spill over HP bars!
-    const artKey = `${hero.def.id}_art`;
+    // Use the HD painted splash illustration (or Legendary Skin art!) cropped cleanly to a centered bust box
+    const artKey = hasTex(this, skin.artKey) ? skin.artKey : `${hero.def.id}_art`;
     const portrait = addImg(this, px, 60, artKey);
     const src = portrait.frame;
     const cropH = Math.max(40, Math.round(src.height * 0.46));
@@ -263,7 +270,8 @@ export class UIScene extends Phaser.Scene {
     root.add(tag);
 
     const bx = right ? x - 112 - BAR_W : x + 112;
-    root.add(text(this, right ? bx + BAR_W : bx, 17, hero.def.name.toUpperCase(), 16, "#ffffff", "900").setOrigin(right ? 1 : 0, 0));
+    const titleStr = skin.isSkin ? `★ ${skin.name.toUpperCase()}` : hero.def.name.toUpperCase();
+    root.add(text(this, right ? bx + BAR_W : bx, 17, titleStr, 15, skin.isSkin ? hex(skin.light) : "#ffffff", "900").setOrigin(right ? 1 : 0, 0));
     root.add(this.add.rectangle(bx, 41, BAR_W, 17, 0x160910).setOrigin(0, 0).setStrokeStyle(1.2, 0xffffff, 0.28));
     const hpTrail = this.add.rectangle(bx, 41, BAR_W, 17, 0xff4d6d).setOrigin(0, 0);
     const hp = this.add.rectangle(bx, 41, BAR_W, 17, 0x52f08a).setOrigin(0, 0);
@@ -522,8 +530,9 @@ export class UIScene extends Phaser.Scene {
     p.hp.width = BAR_W * p.hpShown;
     const lowHp = !h.dead && ratio < 0.3;
     const pulseWave = 0.5 + 0.5 * Math.sin(this.time.now * 0.0085);
+    const skinCol = getHeroSkinDisplay(h.def, h.skinId).color;
     p.hp.setFillStyle(lowHp ? (pulseWave > 0.55 ? 0xff3858 : 0xff6b7a) : ratio < 0.6 ? 0xf59e0b : 0x34d399);
-    p.portraitRing.setStrokeStyle(lowHp ? 3.5 : 3, lowHp && pulseWave > 0.5 ? 0xff3858 : h.def.color);
+    p.portraitRing.setStrokeStyle(lowHp ? 3.5 : 3, lowHp && pulseWave > 0.5 ? 0xff3858 : skinCol);
     if (p.portraitSigil) {
       p.portraitSigil.rotation += dt * (h.overdriveTimer > 0 ? 2.8 : 0.75);
       p.portraitSigil.setAlpha(h.overdriveTimer > 0 ? 0.78 : 0.44);
@@ -600,7 +609,7 @@ export class UIScene extends Phaser.Scene {
         this.setTextFast(s.cd, "");
         s.hadCd = false;
         if (this.textures.exists("shock_wave")) {
-          const readyRing = this.add.image(s.sx, s.sy, "shock_wave").setTint(h.def.color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.14);
+          const readyRing = this.add.image(s.sx, s.sy, "shock_wave").setTint(skinCol).setBlendMode(Phaser.BlendModes.ADD).setScale(0.14);
           this.tweens.add({ targets: readyRing, scale: 0.42, alpha: 0, duration: 220, ease: "Cubic.easeOut", onComplete: () => readyRing.destroy() });
         }
       }
@@ -614,7 +623,7 @@ export class UIScene extends Phaser.Scene {
         }
       }
       if (s.lastReady !== ready) {
-        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffffff : s.slot === "ultimate" ? 0x9ff8ff : h.def.color, ready ? 0.98 : 0.72);
+        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffffff : s.slot === "ultimate" ? 0x9ff8ff : skinCol, ready ? 0.98 : 0.72);
         s.lastReady = ready;
       }
     }
@@ -693,6 +702,8 @@ export class UIScene extends Phaser.Scene {
   private showSkillCallout(hero: Hero, slot: SkillSlot, skill: SkillDef) {
     const idx = hero.index;
     this.skillCallouts[idx]?.destroy();
+    const skin = getHeroSkinDisplay(hero.def, hero.skinId);
+    const col = skin.color;
     const fromLeft = idx === 0;
     const dir = fromLeft ? 1 : -1;
     const baseX = fromLeft ? 24 : GAME_WIDTH - 24;
@@ -715,15 +726,15 @@ export class UIScene extends Phaser.Scene {
       { x: x0, y: cut },
     ];
     plate.fillStyle(0x030a16, 0.9).fillPoints(pts, true);
-    plate.fillStyle(hero.def.color, 0.18).fillRect(x0 + 4, 3, w - 8, 18);
-    plate.lineStyle(2, hero.def.color, 0.92).strokePoints(pts, true);
+    plate.fillStyle(col, 0.18).fillRect(x0 + 4, 3, w - 8, 18);
+    plate.lineStyle(2, col, 0.92).strokePoints(pts, true);
     plate.lineStyle(2.5, 0xffffff, 0.85).lineBetween(x0 + cut, 0, x0 + cut + 76, 0);
     root.add(plate);
 
     const iconX = fromLeft ? 32 : -32;
     const iconGlow = this.add
       .image(iconX, h / 2, "glow")
-      .setTint(hero.def.color)
+      .setTint(col)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(0.55)
       .setAlpha(0.75);
@@ -734,7 +745,7 @@ export class UIScene extends Phaser.Scene {
     if (this.textures.exists("shock_wave")) {
       const pulse = this.add
         .image(iconX, h / 2, "shock_wave")
-        .setTint(hero.def.color)
+        .setTint(col)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setScale(0.14);
       root.add(pulse);
@@ -778,6 +789,9 @@ export class UIScene extends Phaser.Scene {
     const root = this.add.container(0, GAME_HEIGHT / 2).setDepth(65);
     this.activeCutin = root;
     const dir = fromLeft ? 1 : -1;
+    const skin = getHeroSkinDisplay(hero.def, hero.skinId);
+    const col = skin.color;
+    const artKey = hasTex(this, skin.artKey) ? skin.artKey : `${hero.def.id}_art`;
 
     // Cinematic letterbox bars framing top and bottom of screen
     const topBar = this.add.rectangle(GAME_WIDTH / 2, -GAME_HEIGHT / 2 - 28, GAME_WIDTH, 56, 0x02070d, 0.9).setDepth(64);
@@ -799,7 +813,7 @@ export class UIScene extends Phaser.Scene {
       ],
       true,
     );
-    ribbon.fillStyle(hero.def.color, 0.24);
+    ribbon.fillStyle(col, 0.24);
     ribbon.fillPoints(
       [
         { x: -40, y: -96 - skew * 0.25 },
@@ -809,7 +823,7 @@ export class UIScene extends Phaser.Scene {
       ],
       true,
     );
-    ribbon.lineStyle(4, hero.def.color, 0.98);
+    ribbon.lineStyle(4, col, 0.98);
     ribbon.lineBetween(-40, -118 - skew * 0.25, GAME_WIDTH + 40, -118 + skew * 0.25);
     ribbon.lineBetween(-40, 118 - skew * 0.25, GAME_WIDTH + 40, 118 + skew * 0.25);
     ribbon.lineStyle(2, 0xffffff, 0.9);
@@ -823,7 +837,7 @@ export class UIScene extends Phaser.Scene {
       const sx = fromLeft ? -180 - i * 55 : GAME_WIDTH + 180 + i * 55;
       const streak = this.add
         .image(sx, sy, "streak")
-        .setTint(i % 3 === 0 ? 0xffffff : hero.def.color)
+        .setTint(i % 3 === 0 ? 0xffffff : col)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setScale(2.6 + (i % 3) * 0.7, 0.35 + (i % 2) * 0.24);
       root.add(streak);
@@ -836,31 +850,31 @@ export class UIScene extends Phaser.Scene {
       });
     }
 
-    // Elemental crest sigil + unclipped HD hero splash + chromatic echo
+    // Elemental crest sigil + unclipped HD hero splash (or Legendary Skin splash!) + chromatic echo
     const artX = fromLeft ? 235 : GAME_WIDTH - 235;
     const halo = this.add
       .image(artX, 0, "glow")
-      .setTint(hero.def.color)
+      .setTint(col)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(4.4, 3.0)
       .setAlpha(0.8);
     const runeKeyCutin = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     const sigil = hasTex(this, runeKeyCutin)
       ? addImg(this, artX, 0, runeKeyCutin)
-          .setTint(hero.def.color)
+          .setTint(col)
           .setBlendMode(Phaser.BlendModes.ADD)
           .setScale(runeKeyCutin === "fx_arcane_rune" ? 0.98 : 0.72)
           .setAlpha(0.62)
       : undefined;
     if (sigil) this.tweens.add({ targets: sigil, rotation: dir * 1.8, duration: 900 });
 
-    const ghost = addImg(this, artX - 26 * dir, 14, `${hero.def.id}_art`)
+    const ghost = addImg(this, artX - 26 * dir, 14, artKey)
       .setScale(0.68)
       .setFlipX(!fromLeft)
-      .setTintFill(hero.def.color)
+      .setTintFill(col)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.45);
-    const art = addImg(this, artX, 14, `${hero.def.id}_art`)
+    const art = addImg(this, artX, 14, artKey)
       .setScale(0.64)
       .setFlipX(!fromLeft);
     const visH = Math.min(art.height, Math.round(art.height * 0.84));
@@ -870,15 +884,18 @@ export class UIScene extends Phaser.Scene {
     // HD Painted Ultimate Medallion Emblem + Slammed Anime Typography
     const badgeX = fromLeft ? 452 : GAME_WIDTH - 452;
     const ultSigil = hasTex(this, runeKeyCutin)
-      ? addImg(this, badgeX, 4, runeKeyCutin).setTint(0x9ff8ff).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKeyCutin === "fx_arcane_rune" ? 0.44 : 0.32).setAlpha(0.85)
+      ? addImg(this, badgeX, 4, runeKeyCutin).setTint(skin.light).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKeyCutin === "fx_arcane_rune" ? 0.44 : 0.32).setAlpha(0.85)
       : undefined;
     if (ultSigil) this.tweens.add({ targets: ultSigil, rotation: -dir * 2.4, duration: 900 });
-    const ultBezel = this.add.rectangle(badgeX, 4, 84, 84, 0x030a16, 0.96).setStrokeStyle(3, hero.def.color, 0.98);
+    const ultBezel = this.add.rectangle(badgeX, 4, 84, 84, 0x030a16, 0.96).setStrokeStyle(3, col, 0.98);
     const ultIcon = addImg(this, badgeX, 4, `${hero.def.id}_icon_ultimate`).setDisplaySize(78, 78);
 
     const textX = fromLeft ? 514 : GAME_WIDTH - 514;
     const alignOrigin = fromLeft ? 0 : 1;
-    const sub = text(this, textX + 2 * dir, -54, `⚡ TUYỆT KỸ · ${hero.def.name.toUpperCase()}`, 20, "#9ff8ff", "900").setOrigin(alignOrigin, 0.5);
+    const subLabel = skin.isSkin
+      ? `★ ${skin.name.toUpperCase()} · ${hero.def.name.toUpperCase()}`
+      : `⚡ TUYỆT KỸ · ${hero.def.name.toUpperCase()}`;
+    const sub = text(this, textX + 2 * dir, -54, subLabel, 20, hex(skin.light), "900").setOrigin(alignOrigin, 0.5);
     const name = this.add
       .text(textX, 6, skill.name.toUpperCase(), {
         fontFamily: FONT,
@@ -891,7 +908,7 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(alignOrigin, 0.5)
       .setScale(1.42)
       .setAlpha(0.1);
-    name.setShadow(0, 0, hex(hero.def.color), 16, true, true);
+    name.setShadow(0, 0, hex(col), 16, true, true);
     const roleTag = text(this, textX + 4 * dir, 60, skill.desc, 16, "#d6eefc", "700").setOrigin(alignOrigin, 0.5);
 
     root.add([halo, ...(sigil ? [sigil] : []), ghost, art, ...(ultSigil ? [ultSigil] : []), ultBezel, ultIcon, sub, name, roleTag]);

@@ -147,7 +147,11 @@ export type HeroPose =
   | "hit_reaction_3"
   | "hit_reaction_4";
 
-export const heroKey = (heroId: string, pose: HeroPose) => `${heroId}_${pose}`;
+export const heroKey = (heroId: string, pose: HeroPose, skinId?: string) =>
+  skinId === "legendary" ? `${heroId}_skin_${pose}` : `${heroId}_${pose}`;
+
+export const heroArtKey = (heroId: string, skinId?: string) =>
+  skinId === "legendary" ? `${heroId}_skin_art` : `${heroId}_art`;
 
 /** Horizontal foot anchor (0..1) so poses of different widths stand on the same spot. */
 export const anchorX = (key: string) => MANIFEST[key]?.ax ?? 0.5;
