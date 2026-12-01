@@ -184,6 +184,7 @@ export class Hero extends Actor {
     if (this.dead) return;
 
     if (this.isStunned() || this.locked) {
+      this.pendingCast = undefined;
       if (this.state !== "hurt") this.setState("free", 0);
       this.vx *= 0.8;
     } else {
@@ -390,19 +391,28 @@ export class Hero extends Actor {
         .setTint(this.pal.main)
         .setFlipX(this.facing < 0)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(0.42, 0.36)
-        .setAlpha(0.75)
+        .setScale(0.36, 0.3)
+        .setAlpha(0.72)
         .setDepth(DEPTH.fx + 2);
       this.scene.tweens.add({
         targets: wake,
-        x: this.x + this.facing * 135,
-        scaleX: 0.72,
+        x: this.x + this.facing * 128,
+        scaleX: 0.62,
         alpha: 0,
-        duration: 180,
+        duration: 175,
         ease: "Cubic.easeOut",
         onComplete: () => wake.destroy(),
       });
     }
+    this.scene.fx.playAnim(this.x + this.facing * 14, this.cy, ["fx_blast_anim_1", "fx_blast_anim_2", "fx_blast_anim_3", "fx_blast_anim_4", "fx_blast_anim_5"], {
+      flipX: this.facing < 0,
+      tint: this.pal.light,
+      scale: 0.42,
+      endScale: 0.56,
+      alpha: 0.62,
+      duration: 165,
+      depth: DEPTH.fx + 1,
+    });
     for (const ms of [25, 65, 110]) {
       this.scene.time.delayedCall(ms, () => {
         if (!this.dead && this.state === "dash") {
@@ -447,25 +457,25 @@ export class Hero extends Actor {
     this.smearArc.trigger(this.x + this.facing * 20, fxY, this.facing, smearR, sAng, eAng, this.pal);
 
     this.scene.fx.slash(fxX, fxY, this.facing, this.pal, {
-      scale: finisher ? 1.72 : step === 2 ? 1.34 : 1.2,
+      scale: finisher ? 1.38 : step === 2 ? 1.08 : 0.94,
       tilt,
       sweep: finisher ? 0.92 : 0.74,
-      duration: finisher ? 280 : 210,
+      duration: finisher ? 260 : 195,
       thin: step === 1,
       cross: finisher,
     });
 
-    // Per-hero bespoke weapon trail accent on every swing (not only finisher!)
+    // Per-hero bespoke crisp melee edge accent (no oversized spell casts on normal J!)
     const tipMidX = this.x + this.facing * range * 0.68;
     switch (this.def.element) {
       case "plasma":
         this.scene.fx.sparks(tipMidX, fxY, this.pal.light, this.facing, finisher ? 14 : 7, 560, 42);
         break;
       case "fire":
-        this.scene.fx.embers(tipMidX, fxY, this.pal, finisher ? 18 : 8, 36);
+        this.scene.fx.embers(tipMidX, fxY, this.pal, finisher ? 16 : 7, 34);
         break;
       case "volt":
-        this.scene.fx.lightning(this.x + this.facing * 18, fxY - 12, tipMidX, fxY + (step === 2 ? -18 : 16), this.pal.light, finisher ? 1.2 : 0.75, 1, 140);
+        this.scene.fx.lightning(this.x + this.facing * 18, fxY - 12, tipMidX, fxY + (step === 2 ? -18 : 16), this.pal.light, finisher ? 1.15 : 0.72, 1, 130);
         break;
       case "wind":
         if (this.scene.textures.exists("blade_wave")) {
@@ -474,19 +484,19 @@ export class Hero extends Actor {
             .setTint(this.pal.light)
             .setFlipX(this.facing < 0)
             .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(0.42, 0.36)
+            .setScale(0.38, 0.32)
             .setRotation(tilt * this.facing)
             .setDepth(DEPTH.fx + 3);
-          this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 55, scaleX: 0.68, alpha: 0, duration: 170, onComplete: () => wArc.destroy() });
+          this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 48, scaleX: 0.6, alpha: 0, duration: 160, onComplete: () => wArc.destroy() });
         }
         break;
       case "earth":
         if (this.scene.textures.exists("shock_wave")) {
-          this.scene.fx.ring(tipMidX, GROUND_Y - 4, this.pal.main, finisher ? 130 : 76, 200, 0.35, "shock_wave");
+          this.scene.fx.ring(tipMidX, GROUND_Y - 4, this.pal.main, finisher ? 115 : 70, 190, 0.34, "shock_wave");
         }
         break;
       case "cryo":
-        this.scene.fx.shards(tipMidX, fxY, this.pal, finisher ? 12 : 5, 420);
+        this.scene.fx.shards(tipMidX, fxY, this.pal, finisher ? 11 : 5, 420);
         break;
       case "void":
         if (this.scene.textures.exists("blade_crescent")) {
@@ -495,52 +505,21 @@ export class Hero extends Actor {
             .setTint(0xd946ef)
             .setFlipX(this.facing < 0)
             .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(finisher ? 0.62 : 0.46)
+            .setScale(finisher ? 0.56 : 0.42)
             .setRotation(tilt * this.facing)
             .setAlpha(0.75)
             .setDepth(DEPTH.fx + 3);
-          this.scene.tweens.add({ targets: vSlash, scale: vSlash.scaleX * 1.25, alpha: 0, duration: 200, onComplete: () => vSlash.destroy() });
+          this.scene.tweens.add({ targets: vSlash, scale: vSlash.scaleX * 1.2, alpha: 0, duration: 190, onComplete: () => vSlash.destroy() });
         }
         break;
     }
 
     if (finisher) {
-      this.scene.fx.dust(this.x, this.facing, 1.3);
-      this.scene.fx.castSigil(this.x, this.cy, this.pal, 0.88, 360, false);
+      this.scene.fx.dust(this.x, this.facing, 1.25);
       const tipX = this.x + this.facing * range * 0.82;
-      switch (this.def.element) {
-        case "plasma":
-          this.scene.fx.impactBurst(tipX, fxY, this.pal, 0.82);
-          break;
-        case "fire":
-          this.scene.fx.playAnim(tipX, GROUND_Y + 6, ["fx_fire_vortex_1", "fx_fire_vortex_2", "fx_fire_vortex_3", "fx_fire_vortex_4", "fx_fire_vortex_5", "fx_fire_vortex_6", "fx_fire_vortex_7", "fx_fire_vortex_8"], {
-            originY: 1, flipX: this.facing < 0, scale: 1.05, endScale: 1.35, duration: 300,
-          });
-          this.scene.fx.groundScorch(tipX, this.pal.main, 0.9, 750);
-          break;
-        case "volt":
-          this.scene.fx.lightning(this.cx, fxY, tipX + this.facing * 45, fxY, this.pal.light, 1.15, 2, 190);
-          break;
-        case "wind":
-          this.scene.fx.playAnim(tipX, GROUND_Y + 6, ["fx_wind_tornado_1", "fx_wind_tornado_2", "fx_wind_tornado_3", "fx_wind_tornado_4", "fx_wind_tornado_5", "fx_wind_tornado_6", "fx_wind_tornado_7", "fx_wind_tornado_8"], {
-            originY: 1, scale: 0.95, endScale: 1.22, duration: 290,
-          });
-          break;
-        case "earth":
-          this.scene.fx.playAnim(tipX, GROUND_Y + 6, ["fx_earth_spire_1", "fx_earth_spire_2", "fx_earth_spire_3", "fx_earth_spire_4", "fx_earth_spire_5", "fx_earth_spire_6", "fx_earth_spire_7", "fx_earth_spire_8"], {
-            originY: 1, blendMode: Phaser.BlendModes.NORMAL, scale: 0.96, endScale: 1.15, duration: 420,
-          });
-          this.scene.fx.groundScorch(tipX, this.pal.main, 1.05, 850);
-          break;
-        case "cryo":
-          this.scene.fx.screenShatter(tipX, fxY, this.pal, 9, 130);
-          break;
-        case "void":
-          this.scene.fx.playAnim(tipX, fxY, ["fx_void_rift_1", "fx_void_rift_2", "fx_void_rift_3", "fx_void_rift_4", "fx_void_rift_5", "fx_void_rift_6", "fx_void_rift_7", "fx_void_rift_8"], {
-            scale: 0.95, endScale: 1.25, duration: 280,
-          });
-          this.scene.fx.screenShatter(tipX, fxY, this.pal, 8, 125);
-          break;
+      this.scene.fx.impactBurst(tipX, fxY, this.pal, 0.78);
+      if (this.def.element === "fire" || this.def.element === "earth") {
+        this.scene.fx.groundScorch(tipX, this.pal.main, 0.72, 650);
       }
       if (!this.onGround) this.vy = Math.max(this.vy, 900);
     }

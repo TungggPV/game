@@ -126,10 +126,14 @@ export class FieldSystem {
     const sprite = mk(DEPTH.fx);
     const blendSprite = mk(DEPTH.fx + 1);
     if (isBliz) {
-      sprite?.setScale((spec.radius * 2.1) / 196, ((spec.radius * 2.1) / 196) * 0.42);
-      blendSprite?.setScale((spec.radius * 2.1) / 196, ((spec.radius * 2.1) / 196) * 0.42);
+      sprite?.setScale((spec.radius * 1.65) / 280, ((spec.radius * 1.65) / 280) * 0.42);
+      blendSprite?.setScale((spec.radius * 1.65) / 280, ((spec.radius * 1.65) / 280) * 0.42);
+    } else if (spec.style === "cage") {
+      const sc = Math.max(0.72, (spec.radius * 1.45) / 260);
+      sprite?.setScale(sc);
+      blendSprite?.setScale(sc);
     } else {
-      const sc = Math.max(0.85, (spec.radius * 1.4) / 180);
+      const sc = Math.max(0.75, (spec.radius * 1.35) / 260);
       sprite?.setScale(sc);
       blendSprite?.setScale(sc);
     }
@@ -210,7 +214,10 @@ export class FieldSystem {
         f.blendSprite?.setPosition(f.x, GROUND_Y + 6);
       }
       const pulse = 1 + Math.sin(f.age * 10) * 0.04;
-      const baseSc = f.style === "blizzard" ? (f.radius * 2.1) / 196 : Math.max(0.85, (f.radius * 1.4) / 180);
+      const baseSc =
+        f.style === "blizzard"
+          ? (f.radius * 1.65) / 280
+          : Math.max(0.74, (f.radius * 1.4) / 260);
       f.sprite
         .setScale(baseSc * pulse, (f.style === "blizzard" ? baseSc * 0.42 : baseSc) * pulse)
         .setAlpha(0.92 * fade * (1 - frac));

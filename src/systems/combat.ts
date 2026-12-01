@@ -123,6 +123,7 @@ export class CombatSystem {
       voice.playAnnouncer("break");
       this.scene.fx.shockRing(target.cx, target.cy, 260, 0xffbb00);
       this.scene.fx.dualImpactFlash(0xffe45c, 0xff5511, 240);
+      this.scene.fx.impactFrame(0xffe45c, 60);
       this.scene.fx.label(target.cx, target.y - target.bodyH - 40, "PHÁ GIÁP!", "#ffe45c");
       if (unlockEntry("achievements", "break_master")) {
         this.scene.events.emit("toast", "Thành tựu: Phá Giáp Thần Tốc!");
@@ -269,6 +270,9 @@ export class CombatSystem {
     if (heavy) {
       this.scene.fx.shake(0.0085, 130);
       this.scene.fx.zoomPunch(0.03, 175);
+      if (crit && attacker instanceof Hero) {
+        this.scene.fx.impactFrame(this.paletteFor(attacker).light, 50);
+      }
     } else if (attacker instanceof Hero && target instanceof Enemy) {
       this.scene.fx.shake(0.0032, 65);
     }

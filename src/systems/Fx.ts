@@ -37,6 +37,7 @@ export const fxSeq = (prefix: string, count = 8) => Array.from({ length: count }
 export class Fx {
   private dim?: Phaser.GameObjects.Image;
   private textPool: Phaser.GameObjects.Text[] = [];
+  private lastImpactFrameAt = -1000;
 
   constructor(private scene: Phaser.Scene) {
     for (let i = 0; i < 40; i += 1) {
@@ -82,16 +83,16 @@ export class Fx {
     this.scene.time.delayedCall(linger, () => em.destroy());
   }
 
-  glow(x: number, y: number, color: number, scale = 2, duration = 260, depth: number = DEPTH.fx) {
-    const g = this.scene.add.image(x, y, "glow").setTint(color).setBlendMode(ADD).setScale(scale * 0.4).setDepth(depth);
+  glow(x: number, y: number, color: number, scale = 2, duration = 260, depth: number = DEPTH.fx, alpha = 0.55) {
+    const g = this.scene.add.image(x, y, "glow").setTint(color).setBlendMode(ADD).setAlpha(alpha).setScale(scale * 0.4).setDepth(depth);
     this.scene.tweens.add({ targets: g, scale, alpha: 0, duration, ease: "Quad.easeOut", onComplete: () => g.destroy() });
     return g;
   }
 
   /** Expanding ring; `squash` < 1 lays it flat on the ground. */
-  ring(x: number, y: number, color: number, radius: number, duration = 420, squash = 1, texture = "ring") {
+  ring(x: number, y: number, color: number, radius: number, duration = 420, squash = 1, texture = "ring", alpha = 0.78) {
     const s = radius / 110;
-    const r = this.scene.add.image(x, y, texture).setTint(color).setBlendMode(ADD).setScale(s * 0.15, s * 0.15 * squash).setDepth(DEPTH.fx);
+    const r = this.scene.add.image(x, y, texture).setTint(color).setBlendMode(ADD).setAlpha(alpha).setScale(s * 0.15, s * 0.15 * squash).setDepth(DEPTH.fx);
     this.scene.tweens.add({ targets: r, scaleX: s, scaleY: s * squash, alpha: 0, duration, ease: "Cubic.easeOut", onComplete: () => r.destroy() });
     return r;
   }
@@ -204,7 +205,7 @@ export class Fx {
         segs(start[2], start[3], start[2] + Math.cos(ang) * bl, start[3] + Math.sin(ang) * bl, bl * 0.4, 3, out);
         all.push({ lines: out, w: 0.5 });
       }
-      for (const [lw, c, a] of [[16, color, 0.25], [7, color, 0.8], [2.5, 0xffffff, 1]] as const) {
+      for (const [lw, c, a] of [[20, color, 0.22], [9, color, 0.84], [3.2, 0xffffff, 1]] as const) {
         for (const part of all) {
           g.lineStyle(lw * width * part.w, c, a);
           g.beginPath();
@@ -215,7 +216,8 @@ export class Fx {
       }
     };
     draw();
-    const flicker = this.scene.time.addEvent({ delay: 50, repeat: 2, callback: draw });
+    this.flashCore(x2, y2, 0.78 * width, Math.min(140, duration * 0.65));
+    const flicker = this.scene.time.addEvent({ delay: 48, repeat: 2, callback: draw });
     this.scene.tweens.add({
       targets: g, alpha: 0, delay: duration * 0.4, duration: duration * 0.6,
       onComplete: () => { flicker.remove(); g.destroy(); },
@@ -354,13 +356,13 @@ export class Fx {
       .setOrigin(0.5, 0.5)
       .setTint(tint)
       .setBlendMode(ADD)
-      .setScale(scale * 0.78, scale * 0.38)
+      .setScale(scale * 0.56, scale * 0.34)
       .setAlpha(0.92)
       .setDepth(DEPTH.shadow + 1);
     this.scene.tweens.add({
       targets: crack,
-      scaleX: scale * 1.05,
-      scaleY: scale * 0.48,
+      scaleX: scale * 0.72,
+      scaleY: scale * 0.42,
       alpha: 0,
       duration,
       ease: "Cubic.easeOut",
@@ -454,9 +456,30 @@ export class Fx {
     const startRot = (tilt - sweep * 0.42) * dir;
     const endRot = (tilt + sweep * 0.42) * dir;
     const syRatio = opts.thin ? 0.68 : 0.94;
-    const cx = x + dir * 26 * scale;
+    const cx = x + dir * 24 * scale;
 
+    // 0. Dark ink contrast crescent underneath (NORMAL blend) so every anime slash cuts sharply against bright stages!
     if (this.scene.textures.exists("blade_crescent")) {
+      const ink = this.scene.add
+        .image(cx, y, "blade_crescent")
+        .setTint(0x060a14)
+        .setFlipX(flip)
+        .setBlendMode(Phaser.BlendModes.NORMAL)
+        .setRotation(startRot)
+        .setScale(scale * 0.56, scale * 0.56 * syRatio)
+        .setAlpha(0.42)
+        .setDepth(DEPTH.fx + 1);
+      this.scene.tweens.add({
+        targets: ink,
+        rotation: endRot,
+        scaleX: scale * 0.72,
+        scaleY: scale * 0.72 * syRatio,
+        alpha: 0,
+        duration: duration + 20,
+        ease: "Cubic.easeOut",
+        onComplete: () => ink.destroy(),
+      });
+
       const mkArc = (tint: number, sc: number, dur: number, alpha: number, depthOff: number) => {
         const arc = this.scene.add
           .image(cx, y, "blade_crescent")
@@ -464,47 +487,46 @@ export class Fx {
           .setFlipX(flip)
           .setBlendMode(ADD)
           .setRotation(startRot)
-          .setScale(sc * 0.56, sc * 0.56 * syRatio)
+          .setScale(sc * 0.52, sc * 0.52 * syRatio)
           .setAlpha(alpha)
           .setDepth(DEPTH.fx + depthOff);
         this.scene.tweens.add({
           targets: arc,
           rotation: endRot,
-          scaleX: sc * 0.74,
-          scaleY: sc * 0.74 * syRatio,
+          scaleX: sc * 0.7,
+          scaleY: sc * 0.7 * syRatio,
           alpha: 0,
           duration: dur,
           ease: "Cubic.easeOut",
           onComplete: () => arc.destroy(),
         });
       };
-      mkArc(palette.dark, scale * 1.12, duration + 40, 0.75, 1);
-      mkArc(palette.main, scale * 1.0, duration, 0.96, 2);
-      mkArc(0xffffff, scale * 0.86, Math.round(duration * 0.74), 0.92, 3);
+      mkArc(palette.main, scale * 1.0, duration, 0.48, 2);
+      mkArc(0xffffff, scale * 0.84, Math.round(duration * 0.72), 0.56, 3);
     }
 
-    // Subtle painted flame/plasma turbulence trail
+    // HD 280px Painted Anime Slash Sweep Wave (crisp saturated color + needle edge without white blowout)
     const slashFrames = fxSeq("fx_slash_anim", 8);
-    this.playAnim(cx - dir * 6 * scale, y, slashFrames, {
-      scale: scale * 0.82,
-      endScale: scale * 1.08,
+    this.playAnim(cx + dir * 4 * scale, y, slashFrames, {
+      scale: scale * 0.58,
+      endScale: scale * 0.76,
       scaleY: syRatio,
-      rotation: startRot,
-      endRotation: endRot,
+      rotation: startRot * 0.65,
+      endRotation: endRot * 0.65,
       tint: palette.main,
       flipX: flip,
       duration,
-      depth: DEPTH.fx + 2,
-      alpha: 0.52,
+      depth: DEPTH.fx + 3,
+      alpha: 0.85,
     });
 
     // Apex anime impact cross glint on medium/heavy swings
-    if (scale >= 1.2 && this.scene.textures.exists("impact_cross")) {
+    if (scale >= 1.15 && this.scene.textures.exists("impact_cross")) {
       const glint = this.scene.add
         .image(cx + dir * 56 * scale, y + tilt * 30, "impact_cross")
         .setTint(palette.light)
         .setBlendMode(ADD)
-        .setScale(scale * 0.38)
+        .setScale(scale * 0.36)
         .setRotation(Math.random() * 0.6)
         .setDepth(DEPTH.fx + 4);
       this.scene.tweens.add({
@@ -512,23 +534,23 @@ export class Fx {
         scale: scale * 0.08,
         alpha: 0,
         rotation: glint.rotation + 0.8 * dir,
-        duration: 170,
+        duration: 165,
         ease: "Quad.easeOut",
         onComplete: () => glint.destroy(),
       });
     }
 
     const tipA = (flip ? Math.PI : 0) + endRot;
-    const tipR = 76 * scale;
+    const tipR = 72 * scale;
     this.particles(
       x + dir * 22 * scale + Math.cos(tipA) * tipR,
       y + Math.sin(tipA) * tipR,
       "streak",
       {
-        speed: { min: 190, max: 540 },
-        angle: { min: tipA * toDeg - 38, max: tipA * toDeg + 38 },
-        lifespan: { min: 150, max: 300 },
-        scale: { start: 0.5, end: 0 },
+        speed: { min: 220, max: 580 },
+        angle: { min: tipA * toDeg - 36, max: tipA * toDeg + 36 },
+        lifespan: { min: 140, max: 280 },
+        scale: { start: 0.52, end: 0 },
         color: [0xffffff, palette.light, palette.main],
         blendMode: ADD,
         rotate: alignToVelocity,
@@ -544,17 +566,39 @@ export class Fx {
   }
 
   hit(x: number, y: number, dir: number, palette: Palette, heavy = false) {
+    // 0. Dark ink backing flash on heavy impacts so white/neon star burst pops with anime contrast
+    if (heavy) {
+      const inkBacking = this.scene.add
+        .image(x, y, "glow")
+        .setTint(0x04070f)
+        .setBlendMode(Phaser.BlendModes.NORMAL)
+        .setScale(1.15)
+        .setAlpha(0.55)
+        .setDepth(DEPTH.fx + 2);
+      this.scene.tweens.add({ targets: inkBacking, scale: 1.55, alpha: 0, duration: 180, onComplete: () => inkBacking.destroy() });
+    }
+    // 1. Directional diagonal kinetic cut-streak along hit angle
+    const cutAng = (Math.random() - 0.5) * 0.9 + (dir < 0 ? Math.PI : 0);
+    const cutStreak = this.scene.add
+      .image(x, y, "streak")
+      .setTint(0xffffff)
+      .setBlendMode(ADD)
+      .setRotation(cutAng)
+      .setScale(heavy ? 2.6 : 1.5, heavy ? 0.85 : 0.48)
+      .setDepth(DEPTH.fx + 5);
+    this.scene.tweens.add({ targets: cutStreak, scaleX: cutStreak.scaleX * 1.4, scaleY: 0.05, alpha: 0, duration: 150, ease: "Cubic.easeOut", onComplete: () => cutStreak.destroy() });
+
     if (this.scene.textures.exists("impact_cross")) {
       const cross = this.scene.add
         .image(x, y, "impact_cross")
         .setTint(heavy ? 0xffffff : palette.light)
         .setBlendMode(ADD)
-        .setScale(heavy ? 0.95 : 0.56)
+        .setScale(heavy ? 0.88 : 0.52)
         .setRotation((Math.random() - 0.5) * 0.9)
         .setDepth(DEPTH.fx + 4);
       this.scene.tweens.add({
         targets: cross,
-        scale: heavy ? 1.35 : 0.82,
+        scale: heavy ? 1.28 : 0.78,
         alpha: 0,
         duration: heavy ? 200 : 135,
         ease: "Cubic.easeOut",
@@ -562,41 +606,62 @@ export class Fx {
       });
     }
     this.playAnim(x, y, fxSeq("fx_hit", 8), {
-      scale: heavy ? 1.05 : 0.68,
-      endScale: heavy ? 1.38 : 0.92,
-      rotation: (Math.random() - 0.5) * 0.6,
+      scale: heavy ? 0.76 : 0.5,
+      endScale: heavy ? 1.02 : 0.68,
+      rotation: (Math.random() - 0.5) * 0.8,
       tint: palette.main,
       flipX: dir < 0,
       duration: heavy ? 210 : 145,
       depth: DEPTH.fx + 3,
-      alpha: 0.85,
+      alpha: 0.94,
     });
-    this.glow(x, y, palette.main, heavy ? 2.0 : 1.15, 170);
-    this.sparks(x, y, palette.light, dir, heavy ? 15 : 8, heavy ? 920 : 650, 58);
+    this.glow(x, y, palette.main, heavy ? 1.9 : 1.1, 165);
+    this.sparks(x, y, palette.light, dir, heavy ? 16 : 8, heavy ? 960 : 660, 56);
     if (heavy) {
-      this.ring(x, y, palette.light, 95, 240, 1, this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring");
+      this.ring(x, y, palette.light, 105, 240, 1, this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring");
     }
   }
 
   explosion(x: number, y: number, palette: Palette, radius = 120, smoky = true) {
     const warm = palette === PALETTE.fire || palette === PALETTE.earth || palette === PALETTE.enemy;
     const boomKeys = warm ? fxSeq("fx_boom_fire", 8) : fxSeq("fx_boom_energy", 8);
-    this.playAnim(x, y - 12, boomKeys, {
-      scale: (radius / 110) * 1.1,
-      endScale: (radius / 110) * 1.42,
-      tint: warm ? undefined : palette.main,
+    // Layer 0 (NORMAL blend): High-contrast dark billowing anime smoke cushion behind detonation fire!
+    if (smoky) {
+      this.particles(
+        x,
+        y - 6,
+        "smoke",
+        {
+          emitZone: { type: "random", source: new Phaser.Geom.Circle(0, 0, radius * 0.38) as unknown as Phaser.Types.GameObjects.Particles.RandomZoneSource },
+          speedY: { min: -120, max: -25 },
+          speedX: { min: -110, max: 110 },
+          lifespan: { min: 450, max: 820 },
+          scale: { start: 0.65, end: 1.55 },
+          alpha: { start: 0.62, end: 0 },
+          rotate: { min: 0, max: 360 },
+          tint: 0x151a28,
+        },
+        7,
+        DEPTH.fx + 1,
+      );
+    }
+    this.playAnim(x, y - 10, boomKeys, {
+      scale: (radius / 145) * 0.95,
+      endScale: (radius / 145) * 1.24,
+      tint: warm ? undefined : palette.light,
+      alpha: 0.9,
       blendMode: ADD,
       duration: 420,
       depth: DEPTH.fx + 2,
     });
-    this.glow(x, y, palette.light, radius / 30, 260);
-    this.glow(x, y, palette.main, radius / 18, 520);
-    this.ring(x, y, palette.light, radius * 1.1, 360);
-    this.ring(x, GROUND_Y - 4, palette.main, radius * 1.4, 520, 0.22);
-    if (Math.abs(y - GROUND_Y) < 110) this.groundCrack(x, radius / 110, palette.main);
-    this.sparks(x, y, palette.light, 1, 8, 900, 180);
-    this.embers(x, y, palette, 10, radius * 0.5);
-    if (smoky) this.smoke(x, y - 10, 5, radius * 0.5);
+    this.glow(x, y, palette.light, radius / 34, 240, DEPTH.fx + 2, 0.28);
+    this.glow(x, y, palette.main, radius / 22, 460, DEPTH.fx + 1, 0.25);
+    const waveTex = this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring";
+    this.ring(x, y, palette.light, radius * 1.15, 340, 1, waveTex, 0.52);
+    this.ring(x, GROUND_Y - 4, palette.main, radius * 1.45, 500, 0.24, waveTex, 0.45);
+    if (Math.abs(y - GROUND_Y) < 110) this.groundCrack(x, radius / 140, palette.main);
+    this.sparks(x, y, palette.light, 1, 10, 920, 180);
+    this.embers(x, y, palette, 12, radius * 0.52);
   }
 
   afterimage(source: Phaser.GameObjects.Image, color: number, alpha = 0.5, duration = 240) {
@@ -633,6 +698,30 @@ export class Fx {
       ease: "Quad.easeOut",
       onComplete: () => overlay.destroy(),
     });
+  }
+
+  /** Anime impact contrast flash on critical heavy hits, guard breaks & ultimate finishers (cooldown-gated). */
+  impactFrame(accentColor = 0xffffff, duration = 55) {
+    if (!loadSettings().shake) return;
+    const now = this.scene.time.now;
+    if (now - this.lastImpactFrameAt < 450) return;
+    this.lastImpactFrameAt = now;
+
+    const shade = this.scene.add
+      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 1.1, GAME_HEIGHT * 1.1, 0x02040a, 0.32)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.fx + 8);
+    const cut = this.scene.add
+      .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "streak")
+      .setScrollFactor(0)
+      .setTint(accentColor)
+      .setBlendMode(ADD)
+      .setRotation(-0.24 + (Math.random() - 0.5) * 0.4)
+      .setScale(16, 1.35)
+      .setAlpha(0.72)
+      .setDepth(DEPTH.fx + 9);
+    this.scene.tweens.add({ targets: shade, alpha: 0, duration: duration + 25, onComplete: () => shade.destroy() });
+    this.scene.tweens.add({ targets: cut, scaleY: 0.08, alpha: 0, duration: duration + 35, onComplete: () => cut.destroy() });
   }
 
   zoomPunch(amount = 0.04, duration = 160) {
@@ -797,52 +886,53 @@ export class Fx {
     this.charge(x, y, palette, duration, 150, 18);
   }
 
-  /** Crisp anime star flare + crossed light beams + refractive shockwaves (zero milky blow-out). */
-  impactBurst(x: number, y: number, palette: Palette, scale = 1.4) {
+  /** Crisp anime star flare + sharp crossed flares + shockwave (no milky ADD blowout). */
+  impactBurst(x: number, y: number, palette: Palette, scale = 1.25) {
     if (this.scene.textures.exists("impact_cross")) {
       const flare = this.scene.add
         .image(x, y, "impact_cross")
-        .setTint(0xffffff)
+        .setTint(palette.light)
         .setBlendMode(ADD)
-        .setScale(scale * 0.85)
+        .setAlpha(0.88)
+        .setScale(scale * 0.72)
         .setRotation(Math.random() * 0.5)
         .setDepth(DEPTH.fx + 5);
       this.scene.tweens.add({
         targets: flare,
-        scale: scale * 1.45,
-        rotation: flare.rotation + 0.45,
+        scale: scale * 1.18,
+        rotation: flare.rotation + 0.4,
         alpha: 0,
-        duration: 240,
+        duration: 210,
         ease: "Cubic.easeOut",
         onComplete: () => flare.destroy(),
       });
     } else {
-      this.flashCore(x, y, scale * 1.15, 200);
+      this.flashCore(x, y, scale * 0.95, 180);
     }
-    this.glow(x, y, palette.main, scale * 1.75, 290, DEPTH.fx + 2);
-    for (const rot of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+    this.glow(x, y, palette.main, scale * 1.15, 240, DEPTH.fx + 2, 0.36);
+    for (const rot of [0, Math.PI / 2]) {
       const beam = this.scene.add
         .image(x, y, "streak")
-        .setTint(rot === 0 || rot === Math.PI / 2 ? 0xffffff : palette.light)
+        .setTint(palette.light)
         .setBlendMode(ADD)
+        .setAlpha(0.75)
         .setRotation(rot)
-        .setScale(scale * (rot % (Math.PI / 2) === 0 ? 2.7 : 1.85), scale * 0.48)
+        .setScale(scale * 2.1, scale * 0.34)
         .setDepth(DEPTH.fx + 4);
       this.scene.tweens.add({
         targets: beam,
-        scaleX: beam.scaleX * 1.55,
-        scaleY: 0.04,
+        scaleX: beam.scaleX * 1.45,
+        scaleY: 0.03,
         alpha: 0,
-        duration: 230,
+        duration: 200,
         ease: "Cubic.easeOut",
         onComplete: () => beam.destroy(),
       });
     }
     const waveTex = this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring";
-    this.ring(x, y, palette.light, Math.round(135 * scale), 240, 1, waveTex);
-    this.ring(x, y, palette.main, Math.round(215 * scale), 360, 1, waveTex);
-    this.sparks(x, y, palette.light, 1, Math.round(11 * scale), 980, 180);
-    this.sparks(x, y, palette.main, -1, Math.round(11 * scale), 980, 180);
+    this.ring(x, y, palette.main, Math.round(145 * scale), 250, 1, waveTex, 0.58);
+    this.sparks(x, y, palette.light, 1, Math.round(9 * scale), 920, 180);
+    this.sparks(x, y, palette.main, -1, Math.round(9 * scale), 920, 180);
   }
 
   /** Glowing fissure + ground crack decal + lingering floor embers. */

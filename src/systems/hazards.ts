@@ -199,7 +199,7 @@ export class HazardSystem {
       .setDepth(DEPTH.projectile);
     const core = addImg(this.scene, startX, startY, hasTex(this.scene, meteorKeys[0]) ? meteorKeys[0] : "core")
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(hasTex(this.scene, meteorKeys[0]) ? 1.15 : 1.45)
+      .setScale(hasTex(this.scene, meteorKeys[0]) ? 0.78 : 1.3)
       .setDepth(DEPTH.projectile + 1);
     const angle = Math.atan2(GROUND_Y - 40 - startY, x - startX) * (180 / Math.PI);
     core.setRotation(Phaser.Math.DegToRad(angle - 45));
@@ -208,7 +208,7 @@ export class HazardSystem {
       lifespan: { min: 280, max: 520 },
       frequency: 7,
       quantity: 3,
-      scale: { start: 1.45, end: 0.1 },
+      scale: { start: 1.25, end: 0.1 },
       alpha: { start: 1, end: 0 },
       rotate: angle + 90,
       color: [0xffffff, pal.light, pal.main, pal.dark],
@@ -239,13 +239,13 @@ export class HazardSystem {
         this.scene.fx.stopTrail(smoke, 700);
         this.scene.fx.playAnim(x, GROUND_Y + 8, fxSeq("fx_fire_vortex", 8), {
           originY: 1,
-          scale: Math.max(1.15, radius / 95),
-          endScale: Math.max(1.45, radius / 76),
-          duration: 420,
+          scale: Math.max(0.8, radius / 140),
+          endScale: Math.max(1.02, radius / 112),
+          alpha: 0.9,
+          duration: 460,
         });
-        this.scene.fx.groundScorch(x, pal.main, radius / 95, 1100);
-        this.scene.fx.impactBurst(x, GROUND_Y - 38, pal, Math.max(1.05, radius / 110));
-        this.scene.fx.pillar(x, pal.main, 1.5, 0.95, 520);
+        this.scene.fx.groundCrack(x, radius / 110, pal.main, 1100);
+        this.scene.fx.embers(x, GROUND_Y - 24, pal, 14, radius * 0.5);
         sfx.elementImpact(owner.def.element, true);
         this.scene.explode(owner, x, GROUND_Y - 60, radius, hit);
       },

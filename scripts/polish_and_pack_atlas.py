@@ -188,7 +188,7 @@ HERO_PREFIXES = (
 def polish_sprite(path: Path, key: str, is_actor: bool) -> Image.Image:
     im = Image.open(path).convert("RGBA")
     if key.startswith("fx_"):
-        return polish_fx_sprite(im, key)
+        return im
     if key.startswith(HERO_PREFIXES):
         return im
     if is_actor:

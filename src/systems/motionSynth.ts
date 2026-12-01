@@ -165,16 +165,50 @@ export class AfterimageRingBuffer {
   }
 }
 
-/** Procedural Smear Arc Generator for Melee Attacks (Zero-GC) */
+/** Procedural Tapered Anime Crescent Smear Generator with Dark Ink Contrast Rim (Zero-GC) */
 export class ProceduralSmearArc {
+  private inkGraphics: Phaser.GameObjects.Graphics;
   private graphics: Phaser.GameObjects.Graphics;
   private life = 0;
-  private maxLife = 0.12;
+  private maxLife = 0.14;
   private pal: Palette = { main: 0x18e6ff, light: 0xb5f6ff, dark: 0x054a6b, glow: 0x00f0ff };
 
   constructor(scene: Phaser.Scene) {
+    this.inkGraphics = scene.add.graphics().setDepth(DEPTH.fx + 1);
+    this.inkGraphics.setBlendMode(Phaser.BlendModes.NORMAL);
     this.graphics = scene.add.graphics().setDepth(DEPTH.fx + 2);
     this.graphics.setBlendMode(Phaser.BlendModes.ADD);
+  }
+
+  private drawCrescentPoly(
+    gfx: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    radius: number,
+    startAngle: number,
+    endAngle: number,
+    peakThick: number,
+    color: number,
+    alpha: number,
+  ) {
+    const steps = 20;
+    const outer: { x: number; y: number }[] = [];
+    const inner: { x: number; y: number }[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const ang = startAngle + (endAngle - startAngle) * t;
+      // Skew thickness toward blade-tip end (t ~ 0.68) with needle-sharp tips!
+      const skewT = Math.pow(t, 0.75);
+      const profile = Math.pow(Math.sin(skewT * Math.PI), 0.72);
+      const halfW = peakThick * 0.5 * profile;
+      const rMid = radius + profile * 4;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      outer.push({ x: cx + cos * (rMid + halfW), y: cy + sin * (rMid + halfW) });
+      inner.push({ x: cx + cos * (rMid - halfW), y: cy + sin * (rMid - halfW) });
+    }
+    gfx.fillStyle(color, alpha);
+    gfx.fillPoints([...outer, ...inner.reverse()], true);
   }
 
   trigger(
@@ -188,40 +222,52 @@ export class ProceduralSmearArc {
   ) {
     this.pal = pal;
     this.life = this.maxLife;
-
-    this.graphics.clear();
     const f = facing > 0 ? 1 : -1;
 
-    // 1. Outer elemental arc (pal.main, alpha 0.45, thick)
-    this.graphics.lineStyle(22, this.pal.main, 0.45);
-    this.graphics.beginPath();
-    this.graphics.arc(cx, cy, radius, startAngle, endAngle, f < 0);
-    this.graphics.strokePath();
+    this.inkGraphics.clear();
+    this.graphics.clear();
 
-    // 2. Mid glow arc (pal.glow, alpha 0.75)
-    this.graphics.lineStyle(12, this.pal.glow ?? this.pal.light, 0.75);
-    this.graphics.beginPath();
-    this.graphics.arc(cx, cy, radius + 2, startAngle, endAngle, f < 0);
-    this.graphics.strokePath();
+    // 0. Dark ink contrast rim (NORMAL blend) so the anime slash pops cleanly over bright Neon backgrounds
+    this.drawCrescentPoly(this.inkGraphics, cx, cy, radius, startAngle, endAngle, 30, 0x060913, 0.56);
 
-    // 3. Sharp white core (#ffffff, alpha 0.95, thin edge)
-    this.graphics.lineStyle(4, 0xffffff, 0.95);
-    this.graphics.beginPath();
-    this.graphics.arc(cx, cy, radius + 4, startAngle, endAngle, f < 0);
-    this.graphics.strokePath();
+    // 1. Saturated outer elemental crescent
+    this.drawCrescentPoly(this.graphics, cx, cy, radius, startAngle, endAngle, 26, this.pal.main, 0.62);
+
+    // 2. Luminous mid-glow crescent
+    this.drawCrescentPoly(this.graphics, cx, cy, radius + 3, startAngle, endAngle, 15, this.pal.glow ?? this.pal.light, 0.85);
+
+    // 3. Razor-sharp white-hot leading spine
+    this.drawCrescentPoly(this.graphics, cx, cy, radius + 6, startAngle, endAngle, 6, 0xffffff, 0.96);
+
+    // 4. Two kinetic wind-whip wisps streaming off the trailing edge
+    for (let k = 0; k < 2; k += 1) {
+      const wt = 0.35 + k * 0.3;
+      const ang = startAngle + (endAngle - startAngle) * wt;
+      const rx = cx + Math.cos(ang) * (radius + 6);
+      const ry = cy + Math.sin(ang) * (radius + 6);
+      this.graphics.lineStyle(2.2, this.pal.light, 0.72);
+      this.graphics.beginPath();
+      this.graphics.moveTo(rx, ry);
+      this.graphics.lineTo(rx - f * (18 + k * 10), ry + (k === 0 ? -7 : 7));
+      this.graphics.strokePath();
+    }
   }
 
   update(dt: number) {
     if (this.life <= 0) {
+      this.inkGraphics.clear();
       this.graphics.clear();
       return;
     }
     this.life -= dt;
-    const alpha = Math.max(0, this.life / this.maxLife);
+    const p = Math.max(0, this.life / this.maxLife);
+    const alpha = Math.pow(p, 0.72);
+    this.inkGraphics.setAlpha(alpha * 0.9);
     this.graphics.setAlpha(alpha);
   }
 
   destroy() {
+    this.inkGraphics.destroy();
     this.graphics.destroy();
   }
 }

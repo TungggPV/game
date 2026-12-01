@@ -43,22 +43,32 @@ const TEXTURES: Record<string, [number, number, Draw]> = {
     c.fillStyle = radial(c, w / 2, w / 2, w / 2, [[0, 0], [0.35, 0.05], [0.8, 0.6], [1, 0]]);
     c.fillRect(0, 0, w, w);
   }],
-  smoke: [96, 96, (c, w) => {
-    for (let i = 0; i < 9; i += 1) {
-      const a = (i / 9) * Math.PI * 2;
-      const r = w * (0.16 + (i % 3) * 0.05);
-      const x = w / 2 + Math.cos(a) * w * 0.16;
-      const y = w / 2 + Math.sin(a) * w * 0.16;
-      c.fillStyle = radial(c, x, y, r, [[0, 0.45], [1, 0]]);
-      c.fillRect(0, 0, w, w);
+  smoke: [128, 128, (c, w) => {
+    const cx = w / 2;
+    const cy = w / 2;
+    c.fillStyle = radial(c, cx, cy, w * 0.44, [[0, 0.72], [0.45, 0.45], [1, 0]]);
+    c.fillRect(0, 0, w, w);
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = w * (0.22 + (i % 2) * 0.06);
+      const x = cx + Math.cos(a) * w * 0.16;
+      const y = cy + Math.sin(a) * w * 0.16;
+      c.fillStyle = radial(c, x, y, r, [[0, 0.6], [0.55, 0.25], [1, 0]]);
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
     }
   }],
-  flame: [64, 96, (c, w, h) => {
-    c.fillStyle = radial(c, w / 2, h * 0.65, w * 0.5, [[0, 1], [0.4, 0.7], [1, 0]]);
+  flame: [96, 128, (c, w, h) => {
+    c.fillStyle = radial(c, w / 2, h * 0.68, w * 0.52, [[0, 1], [0.38, 0.75], [0.75, 0.2], [1, 0]]);
     c.beginPath();
-    c.moveTo(w / 2, 0);
-    c.bezierCurveTo(w * 0.95, h * 0.45, w, h * 0.95, w / 2, h);
-    c.bezierCurveTo(0, h * 0.95, w * 0.05, h * 0.45, w / 2, 0);
+    c.moveTo(w / 2, h * 0.04);
+    c.bezierCurveTo(w * 0.92, h * 0.36, w * 0.98, h * 0.9, w / 2, h);
+    c.bezierCurveTo(w * 0.02, h * 0.9, w * 0.08, h * 0.36, w / 2, h * 0.04);
+    c.fill();
+    c.fillStyle = radial(c, w / 2, h * 0.72, w * 0.26, [[0, 1], [0.55, 0.8], [1, 0]]);
+    c.beginPath();
+    c.ellipse(w / 2, h * 0.68, w * 0.2, h * 0.26, 0, 0, Math.PI * 2);
     c.fill();
   }],
   star: [64, 64, (c, w) => {
@@ -161,31 +171,58 @@ const TEXTURES: Record<string, [number, number, Draw]> = {
     c.fillStyle = radial(c, 0, 0, r * 0.4, [[0, 0.6], [1, 0]]);
     c.fillRect(-r, -r, w, w);
   }],
-  pillar: [64, 256, (c, w, h) => {
+  pillar: [128, 320, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, w, 0);
     g.addColorStop(0, "rgba(255,255,255,0)");
-    g.addColorStop(0.35, "rgba(255,255,255,0.6)");
+    g.addColorStop(0.28, "rgba(255,255,255,0.45)");
+    g.addColorStop(0.42, "rgba(255,255,255,0.92)");
     g.addColorStop(0.5, "rgba(255,255,255,1)");
-    g.addColorStop(0.65, "rgba(255,255,255,0.6)");
+    g.addColorStop(0.58, "rgba(255,255,255,0.92)");
+    g.addColorStop(0.72, "rgba(255,255,255,0.45)");
     g.addColorStop(1, "rgba(255,255,255,0)");
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
+    // Vertical energy striations & helical plasma ribs
+    c.strokeStyle = "rgba(255,255,255,0.75)";
+    c.lineWidth = 2.2;
+    for (const off of [-22, -10, 10, 22]) {
+      c.beginPath();
+      for (let y = 0; y <= h; y += 16) {
+        const px = w / 2 + off + Math.sin(y * 0.055 + off) * 5;
+        if (y === 0) c.moveTo(px, y);
+        else c.lineTo(px, y);
+      }
+      c.stroke();
+    }
     const fade = c.createLinearGradient(0, 0, 0, h);
     fade.addColorStop(0, "rgba(0,0,0,1)");
-    fade.addColorStop(0.35, "rgba(0,0,0,0)");
+    fade.addColorStop(0.24, "rgba(0,0,0,0)");
     c.globalCompositeOperation = "destination-out";
     c.fillStyle = fade;
     c.fillRect(0, 0, w, h);
   }],
-  beam: [32, 64, (c, w, h) => {
+  beam: [128, 96, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, "rgba(255,255,255,0)");
-    g.addColorStop(0.3, "rgba(255,255,255,0.55)");
+    g.addColorStop(0.22, "rgba(255,255,255,0.42)");
+    g.addColorStop(0.42, "rgba(255,255,255,0.92)");
     g.addColorStop(0.5, "rgba(255,255,255,1)");
-    g.addColorStop(0.7, "rgba(255,255,255,0.55)");
+    g.addColorStop(0.58, "rgba(255,255,255,0.92)");
+    g.addColorStop(0.78, "rgba(255,255,255,0.42)");
     g.addColorStop(1, "rgba(255,255,255,0)");
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
+    c.strokeStyle = "rgba(255,255,255,0.85)";
+    c.lineWidth = 2;
+    for (const yOff of [-14, -5, 5, 14]) {
+      c.beginPath();
+      for (let x = 0; x <= w; x += 12) {
+        const py = h / 2 + yOff + Math.sin(x * 0.14 + yOff) * 3.5;
+        if (x === 0) c.moveTo(x, py);
+        else c.lineTo(x, py);
+      }
+      c.stroke();
+    }
   }],
   vignette: [256, 144, (c, w, h) => {
     const g = c.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, w * 0.62);
@@ -614,26 +651,28 @@ const TEXTURES: Record<string, [number, number, Draw]> = {
     spike(Math.PI / 4 + 0.14, w * 0.31, 4.5, 0.8);
     spike(-Math.PI / 4 + 0.14, w * 0.31, 4.5, 0.8);
   }],
-  shock_wave: [256, 256, (c, w) => {
+  shock_wave: [320, 320, (c, w) => {
     const r = w / 2;
     c.fillStyle = radial(c, r, r, r, [
       [0, 0],
-      [0.64, 0],
-      [0.72, 0.42],
-      [0.77, 0.06],
-      [0.89, 0.98],
-      [0.95, 0.42],
+      [0.6, 0],
+      [0.7, 0.35],
+      [0.76, 0.08],
+      [0.88, 0.98],
+      [0.95, 0.45],
       [1, 0],
     ]);
     c.fillRect(0, 0, w, w);
     c.translate(r, r);
-    c.strokeStyle = "rgba(255,255,255,0.75)";
-    c.lineWidth = 2;
-    for (let i = 0; i < 16; i += 1) {
-      const a = (i / 16) * Math.PI * 2;
+    c.lineCap = "round";
+    for (let i = 0; i < 24; i += 1) {
+      const a = (i / 24) * Math.PI * 2;
+      const major = i % 2 === 0;
+      c.strokeStyle = `rgba(255,255,255,${major ? 0.92 : 0.48})`;
+      c.lineWidth = major ? 3 : 1.5;
       c.beginPath();
-      c.moveTo(Math.cos(a) * (r * 0.76), Math.sin(a) * (r * 0.76));
-      c.lineTo(Math.cos(a) * (r * 0.94), Math.sin(a) * (r * 0.94));
+      c.moveTo(Math.cos(a) * (r * (major ? 0.66 : 0.76)), Math.sin(a) * (r * (major ? 0.66 : 0.76)));
+      c.lineTo(Math.cos(a) * (r * (major ? 0.96 : 0.91)), Math.sin(a) * (r * (major ? 0.96 : 0.91)));
       c.stroke();
     }
   }],

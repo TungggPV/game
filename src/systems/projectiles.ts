@@ -171,9 +171,12 @@ export class ProjectileSystem {
 
   spawnProjectile(spec: ProjectileSpec) {
     const pal = spec.owner instanceof Hero ? PALETTE[spec.owner.def.element] : PALETTE.enemy;
-    const add = (tex: string, tint: number, sx: number, sy: number, depth = DEPTH.projectile) =>
-      addImg(this.scene, spec.x, spec.y, tex).setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setScale(sx, sy).setDepth(depth);
-    const s = (spec.size / 20) * 1.42;
+    const add = (tex: string, tint: number | undefined, sx: number, sy: number, depth = DEPTH.projectile, bm = Phaser.BlendModes.ADD, alpha = 1) => {
+      const img = addImg(this.scene, spec.x, spec.y, tex).setBlendMode(bm).setAlpha(alpha).setScale(sx, sy).setDepth(depth);
+      if (tint !== undefined) img.setTint(tint);
+      return img;
+    };
+    const s = (spec.size / 20) * 1.15;
     const parts: Phaser.GameObjects.Image[] = [];
     const spinRates: number[] = [];
     let animKeys: string[] | undefined;
@@ -198,7 +201,7 @@ export class ProjectileSystem {
     switch (spec.style) {
       case "plasma":
         // Nova Blade: Twin sweeping Odachi plasma crescents + supersonic rail wave!
-        pushPart(add(pickTex(fxSeq("fx_blast_anim", 8)), pal.main, 0.58 * s, 0.48 * s, DEPTH.projectile + 1));
+        pushPart(add(pickTex(fxSeq("fx_blast_anim", 8)), pal.main, 0.56 * s, 0.48 * s, DEPTH.projectile + 1));
         if (this.scene.textures.exists("blade_crescent")) {
           pushPart(add("blade_crescent", pal.main, 0.36 * s, 0.42 * s, DEPTH.projectile + 2));
           pushPart(add("blade_crescent", 0xffffff, 0.24 * s, 0.3 * s, DEPTH.projectile + 3), dir * 16);
@@ -206,7 +209,7 @@ export class ProjectileSystem {
         if (this.scene.textures.exists("blade_wave")) {
           pushPart(add("blade_wave", 0xffffff, 0.42 * s, 0.38 * s, DEPTH.projectile + 2));
         }
-        pushPart(add("glow", pal.main, 1.55 * s, 1.05 * s));
+        pushPart(add("glow", pal.main, 1.45 * s, 0.95 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.34));
         animFps = 28;
         trail = this.scene.fx.trail(p, "streak", {
           speed: 0, lifespan: 270, frequency: 10, scale: { start: 1.05 * s, end: 0 }, alpha: { start: 0.88, end: 0 },
@@ -214,29 +217,28 @@ export class ProjectileSystem {
         });
         break;
       case "fire":
-        // Crimson Flare: Blazing dragon-meteor core + counter-whirling magma fire crescents!
-        pushPart(add(pickTex(fxSeq("fx_meteor", 8)), 0xffffff, 0.64 * s, 0.64 * s, DEPTH.projectile + 2));
+        // Crimson Flare: Blazing dragon-meteor core + subtle ember wisps (let painted comet tail shine without white blowout!)
+        pushPart(add(pickTex(fxSeq("fx_meteor", 8)), undefined, 0.58 * s, 0.58 * s, DEPTH.projectile + 2));
         if (this.scene.textures.exists("blade_crescent")) {
-          pushPart(add("blade_crescent", pal.main, 0.38 * s, 0.38 * s, DEPTH.projectile + 2), dir * 15);
-          pushPart(add("blade_crescent", pal.light, 0.28 * s, 0.28 * s, DEPTH.projectile + 3), -dir * 19);
+          pushPart(add("blade_crescent", pal.main, 0.34 * s, 0.34 * s, DEPTH.projectile + 2, Phaser.BlendModes.ADD, 0.45), dir * 15);
         }
-        pushPart(add("glow", pal.main, 1.85 * s, 1.75 * s));
+        pushPart(add("glow", pal.main, 1.35 * s, 1.25 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.22));
         animFps = 28;
-        trail = this.scene.fx.trail(p, "flame", {
-          speedX: { min: -spec.vx * 0.18, max: -spec.vx * 0.05 }, speedY: { min: -105, max: 35 },
-          lifespan: { min: 250, max: 460 }, frequency: 11, quantity: 2,
-          scale: { start: 0.92 * s, end: 0.12 }, alpha: { start: 0.95, end: 0 }, rotate: { min: -30, max: 30 },
-          color: [0xffffff, pal.light, pal.main, pal.dark], blendMode: Phaser.BlendModes.ADD,
+        trail = this.scene.fx.trail(p, "dot", {
+          speedX: { min: -spec.vx * 0.22, max: -spec.vx * 0.06 }, speedY: { min: -90, max: 45 },
+          lifespan: { min: 220, max: 420 }, frequency: 22, quantity: 1,
+          scale: { start: 0.42 * s, end: 0.05 }, alpha: { start: 0.65, end: 0 },
+          color: [pal.light, pal.main, pal.dark], blendMode: Phaser.BlendModes.ADD,
         });
         break;
       case "volt":
         // Volt Sentinel: Supersonic Raijin thunder-lance + crackling plasma spearhead!
-        pushPart(add(pickTex(fxSeq("fx_volt_bolt", 8)), pal.light, 0.52 * s, 0.62 * s, DEPTH.projectile + 2));
+        pushPart(add(pickTex(fxSeq("fx_volt_bolt", 8)), undefined, 0.44 * s, 0.52 * s, DEPTH.projectile + 2));
         if (this.scene.textures.exists("blade_wave")) {
           pushPart(add("blade_wave", 0xffffff, 0.46 * s, 0.28 * s, DEPTH.projectile + 3));
           pushPart(add("blade_wave", pal.main, 0.56 * s, 0.36 * s, DEPTH.projectile + 1));
         }
-        pushPart(add("glow", pal.main, 1.45 * s, 0.95 * s));
+        pushPart(add("glow", pal.main, 1.35 * s, 0.9 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.34));
         animFps = 32;
         trail = this.scene.fx.trail(p, "streak", {
           speed: { min: 60, max: 210 }, lifespan: { min: 140, max: 260 }, frequency: 8,
@@ -245,12 +247,12 @@ export class ProjectileSystem {
         break;
       case "wind":
         // Emerald Phantom: Twin counter-spinning Jade Chakram-Kama blades!
-        pushPart(add(pickTex(fxSeq("fx_slash_anim", 8)), pal.main, 0.56 * s, 0.68 * s, DEPTH.projectile + 1));
+        pushPart(add(pickTex(fxSeq("fx_slash_anim", 8)), pal.main, 0.48 * s, 0.54 * s, DEPTH.projectile + 1));
         if (this.scene.textures.exists("blade_crescent")) {
           pushPart(add("blade_crescent", pal.main, 0.4 * s, 0.4 * s, DEPTH.projectile + 2), dir * 20);
           pushPart(add("blade_crescent", 0xffffff, 0.3 * s, 0.3 * s, DEPTH.projectile + 3), -dir * 24);
         }
-        pushPart(add("glow", pal.main, 1.4 * s, 1.6 * s));
+        pushPart(add("glow", pal.main, 1.35 * s, 1.5 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.32));
         animFps = 28;
         trail = this.scene.fx.trail(p, "leaf", {
           speedX: { min: -spec.vx * 0.22, max: -spec.vx * 0.05 }, speedY: { min: -145, max: 145 },
@@ -260,12 +262,12 @@ export class ProjectileSystem {
         });
         break;
       case "earth":
-        // Obsidian Warden: Tectonic magma boulder + rotating golden rune crest!
-        pushPart(add(pickTex(fxSeq("fx_earth_spire", 8)), 0xffffff, 0.58 * s, 0.58 * s, DEPTH.projectile + 2).setBlendMode(Phaser.BlendModes.NORMAL));
+        // Obsidian Warden: Tectonic magma boulder + rotating golden rune crest (NORMAL blend solid rock!)
+        pushPart(add(pickTex(fxSeq("fx_earth_spire", 8)), undefined, 0.48 * s, 0.48 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
         if (this.scene.textures.exists("magic_sigil")) {
-          pushPart(add("magic_sigil", pal.light, 0.26 * s, 0.26 * s, DEPTH.projectile + 3), dir * 8);
+          pushPart(add("magic_sigil", pal.light, 0.28 * s, 0.28 * s, DEPTH.projectile + 3), dir * 8);
         }
-        pushPart(add("glow", pal.main, 1.5 * s, 1.35 * s));
+        pushPart(add("glow", pal.main, 1.4 * s, 1.25 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.32));
         animFps = 26;
         trail = this.scene.fx.trail(p, "shard", {
           speed: { min: 50, max: 165 }, lifespan: { min: 190, max: 360 }, frequency: 10,
@@ -273,15 +275,15 @@ export class ProjectileSystem {
         });
         break;
       case "cryo":
-        // Cryo Archon: Crystalline Valkyrie frost-halberd lance + diamond sigil wake!
-        pushPart(add(pickTex(fxSeq("fx_ice_monolith", 8)), 0xffffff, 0.56 * s, 0.62 * s, DEPTH.projectile + 2).setBlendMode(Phaser.BlendModes.NORMAL));
+        // Cryo Archon: Crystalline Valkyrie frost-halberd lance + diamond sigil wake (NORMAL blend solid ice!)
+        pushPart(add(pickTex(fxSeq("fx_ice_monolith", 8)), undefined, 0.48 * s, 0.52 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
         if (this.scene.textures.exists("blade_wave")) {
           pushPart(add("blade_wave", 0xe0faff, 0.48 * s, 0.34 * s, DEPTH.projectile + 3));
         }
         if (this.scene.textures.exists("magic_sigil")) {
-          pushPart(add("magic_sigil", 0x7dd3fc, 0.22 * s, 0.22 * s, DEPTH.projectile + 1), dir * 6);
+          pushPart(add("magic_sigil", 0x7dd3fc, 0.24 * s, 0.24 * s, DEPTH.projectile + 1), dir * 6);
         }
-        pushPart(add("glow", pal.main, 1.6 * s, 1.2 * s));
+        pushPart(add("glow", pal.main, 1.45 * s, 1.15 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.34));
         animFps = 26;
         trail = this.scene.fx.trail(p, "shard", {
           speed: { min: 40, max: 165 }, lifespan: { min: 210, max: 400 }, frequency: 9,
@@ -289,15 +291,15 @@ export class ProjectileSystem {
         });
         break;
       case "void":
-        // Void Reaper: Gravitational Black Hole + rotating magenta scythe accretion disk!
-        pushPart(add(pickTex(fxSeq("fx_void_orb", 8)), 0xffffff, 0.66 * s, 0.66 * s, DEPTH.projectile + 2));
+        // Void Reaper: Gravitational Black Hole (NORMAL blend keeps jet-black center event horizon solid!)
+        pushPart(add(pickTex(fxSeq("fx_void_orb", 8)), undefined, 0.62 * s, 0.62 * s, DEPTH.projectile + 2, Phaser.BlendModes.NORMAL));
         if (this.scene.textures.exists("magic_sigil")) {
-          pushPart(add("magic_sigil", 0xd946ef, 0.3 * s, 0.3 * s, DEPTH.projectile + 1), dir * 5.5);
+          pushPart(add("magic_sigil", 0xd946ef, 0.34 * s, 0.34 * s, DEPTH.projectile + 1), dir * 5.5);
         }
         if (this.scene.textures.exists("blade_crescent")) {
-          pushPart(add("blade_crescent", 0xf0abfc, 0.36 * s, 0.36 * s, DEPTH.projectile + 3), dir * 13);
+          pushPart(add("blade_crescent", 0xf0abfc, 0.38 * s, 0.38 * s, DEPTH.projectile + 3, Phaser.BlendModes.ADD, 0.62), dir * 13);
         }
-        pushPart(add("glow", pal.main, 1.85 * s, 1.85 * s));
+        pushPart(add("glow", pal.main, 1.7 * s, 1.7 * s, DEPTH.projectile, Phaser.BlendModes.ADD, 0.32));
         animFps = 28;
         trail = this.scene.fx.trail(p, "dot", {
           speed: { min: 30, max: 155 }, lifespan: { min: 220, max: 420 }, frequency: 9,
