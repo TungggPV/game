@@ -7,6 +7,7 @@ import type { GameScene } from "../scenes/GameScene";
 import { addImg, hasTex, setTex } from "./assets";
 import { fxSeq, PALETTE } from "./Fx";
 import { sfx } from "./sfx";
+import { spawnPlasmaBeamImage } from "./shaders";
 
 export type Hazard = {
   owner: Enemy;
@@ -43,9 +44,9 @@ export class HazardSystem {
       } else {
         const t = 1 - h.life / h.maxLife;
         const thick = t < 0.15 ? t / 0.15 : t > 0.75 ? (1 - t) / 0.25 : 1;
-        const sizes = [2.2, 1.2, 0.45];
+        const sizes = [2.2, 1.15, 0.52];
         h.parts.forEach((o, i) =>
-          o.setDisplaySize(h.rect.width, h.rect.height * sizes[i] * thick * (0.85 + Math.random() * 0.3)),
+          o.setDisplaySize(h.rect.width, h.rect.height * (sizes[i] ?? 1.0) * thick * (0.88 + Math.random() * 0.24)),
         );
       }
       for (const hero of this.scene.heroes) {
@@ -130,17 +131,19 @@ export class HazardSystem {
     const pal = PALETTE.boss;
     const w = x1 - x0;
     const cx = (x0 + x1) / 2;
-    const mk = (tint: number, sy: number, d: number) =>
-      this.scene.add
-        .image(cx, y, "beam")
+    const beamTex = hasTex(this.scene, "fx_plasma_beam_core") ? "fx_plasma_beam_core" : "beam";
+    const mk = (tint: number, sy: number, d: number, alpha = 0.85) =>
+      addImg(this.scene, cx, y, beamTex)
         .setTint(tint)
         .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(alpha)
         .setDisplaySize(w, height * sy)
         .setDepth(d);
-    const parts = [mk(pal.dark, 2.2, DEPTH.fx - 1), mk(pal.main, 1.2, DEPTH.fx), mk(0xffffff, 0.45, DEPTH.fx + 1)];
+    const glslBeam = spawnPlasmaBeamImage(this.scene, cx, y, w, Math.max(96, height * 2.2), pal.main, DEPTH.fx + 2);
+    const parts = [glslBeam, mk(pal.main, 1.15, DEPTH.fx, 0.72), mk(0xffffff, 0.52, DEPTH.fx + 1, 0.85)];
     const muzzleX = owner.facing > 0 ? x0 : x1;
     this.scene.fx.flashCore(muzzleX, y, 2);
-    this.scene.fx.glow(muzzleX, y, pal.main, 4, 500);
+    this.scene.fx.glow(muzzleX, y, pal.main, 3.2, 500, DEPTH.fx, 0.35);
     const anchor = { x: owner.facing > 0 ? x1 : x0, y };
     const trail = this.scene.fx.trail(
       anchor,
@@ -179,14 +182,14 @@ export class HazardSystem {
   spawnMeteor(owner: Hero, x: number, radius: number, hit: Hit) {
     const pal = PALETTE[owner.def.element];
     sfx.meteorWhoosh();
-    const mark = this.scene.add
-      .image(x, GROUND_Y - 4, "glyph")
+    const runeKey = hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "glyph";
+    const mark = addImg(this.scene, x, GROUND_Y - 4, runeKey)
       .setTint(pal.main)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(radius / 100, (radius / 100) * 0.26)
+      .setScale(radius / 115, (radius / 115) * 0.25)
       .setAlpha(0)
       .setDepth(DEPTH.shadow + 1);
-    this.scene.tweens.add({ targets: mark, alpha: 0.95, rotation: 2.8, duration: 420 });
+    this.scene.tweens.add({ targets: mark, alpha: 0.92, rotation: 2.8, duration: 420 });
     const startX = x - 340;
     const startY = this.scene.cameras.main.worldView.y - 120;
     const rock = { x: startX, y: startY };
@@ -195,7 +198,8 @@ export class HazardSystem {
       .image(startX, startY, "glow")
       .setTint(pal.main)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(2.5)
+      .setAlpha(0.32)
+      .setScale(2.1)
       .setDepth(DEPTH.projectile);
     const core = addImg(this.scene, startX, startY, hasTex(this.scene, meteorKeys[0]) ? meteorKeys[0] : "core")
       .setBlendMode(Phaser.BlendModes.ADD)
@@ -203,21 +207,20 @@ export class HazardSystem {
       .setDepth(DEPTH.projectile + 1);
     const angle = Math.atan2(GROUND_Y - 40 - startY, x - startX) * (180 / Math.PI);
     core.setRotation(Phaser.Math.DegToRad(angle - 45));
-    const tail = this.scene.fx.trail(rock, "flame", {
+    const tail = this.scene.fx.trail(rock, "dot", {
       speed: { min: 30, max: 110 },
-      lifespan: { min: 280, max: 520 },
-      frequency: 7,
-      quantity: 3,
-      scale: { start: 1.25, end: 0.1 },
-      alpha: { start: 1, end: 0 },
-      rotate: angle + 90,
+      lifespan: { min: 260, max: 460 },
+      frequency: 12,
+      quantity: 2,
+      scale: { start: 0.62, end: 0.06 },
+      alpha: { start: 0.85, end: 0 },
       color: [0xffffff, pal.light, pal.main, pal.dark],
       blendMode: Phaser.BlendModes.ADD,
     });
     const smoke = this.scene.fx.trail(
       rock,
-      "smoke",
-      { speed: 25, lifespan: 620, frequency: 34, scale: { start: 0.45, end: 1.3 }, alpha: { start: 0.45, end: 0 }, tint: 0x30262a },
+      "fx_smoke_plume",
+      { speed: 25, lifespan: 620, frequency: 34, scale: { start: 0.36, end: 1.05 }, alpha: { start: 0.45, end: 0 }, tint: 0x30262a },
       DEPTH.projectile - 2,
     );
     this.scene.tweens.add({

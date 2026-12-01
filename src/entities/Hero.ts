@@ -6,7 +6,7 @@ import { getSelectedSkin, getSkinDef } from "../config/heroes";
 import { addImg, anchorX, artFacesLeft, hasTex, heroKey, setTex, textureHeight, type HeroPose } from "../systems/assets";
 import { ACTIONS, type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
-import { PALETTE, type Palette } from "../systems/Fx";
+import { fxSeq, PALETTE, type Palette } from "../systems/Fx";
 import { AfterimageRingBuffer, expDecay, ProceduralSmearArc } from "../systems/motionSynth";
 import type { ArmorCore } from "../systems/armorCores";
 import { sfx } from "../systems/sfx";
@@ -478,16 +478,14 @@ export class Hero extends Actor {
         this.scene.fx.lightning(this.x + this.facing * 18, fxY - 12, tipMidX, fxY + (step === 2 ? -18 : 16), this.pal.light, finisher ? 1.15 : 0.72, 1, 130);
         break;
       case "wind":
-        if (this.scene.textures.exists("blade_wave")) {
-          const wArc = this.scene.add
-            .image(fxX, fxY, "blade_wave")
-            .setTint(this.pal.light)
+        if (hasTex(this.scene, "fx_proj_wind")) {
+          const wArc = addImg(this.scene, fxX, fxY, "fx_proj_wind")
             .setFlipX(this.facing < 0)
             .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(0.38, 0.32)
+            .setScale(0.46, 0.42)
             .setRotation(tilt * this.facing)
             .setDepth(DEPTH.fx + 3);
-          this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 48, scaleX: 0.6, alpha: 0, duration: 160, onComplete: () => wArc.destroy() });
+          this.scene.tweens.add({ targets: wArc, x: fxX + this.facing * 52, scaleX: 0.64, alpha: 0, duration: 165, onComplete: () => wArc.destroy() });
         }
         break;
       case "earth":
@@ -499,18 +497,14 @@ export class Hero extends Actor {
         this.scene.fx.shards(tipMidX, fxY, this.pal, finisher ? 11 : 5, 420);
         break;
       case "void":
-        if (this.scene.textures.exists("blade_crescent")) {
-          const vSlash = this.scene.add
-            .image(fxX + this.facing * 14, fxY, "blade_crescent")
-            .setTint(0xd946ef)
-            .setFlipX(this.facing < 0)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setScale(finisher ? 0.56 : 0.42)
-            .setRotation(tilt * this.facing)
-            .setAlpha(0.75)
-            .setDepth(DEPTH.fx + 3);
-          this.scene.tweens.add({ targets: vSlash, scale: vSlash.scaleX * 1.2, alpha: 0, duration: 190, onComplete: () => vSlash.destroy() });
-        }
+        this.scene.fx.playAnim(fxX + this.facing * 12, fxY, fxSeq("fx_void_rift", 8), {
+          scale: finisher ? 0.56 : 0.4,
+          endScale: finisher ? 0.72 : 0.52,
+          rotation: tilt * this.facing,
+          duration: 185,
+          depth: DEPTH.fx + 3,
+          alpha: 0.85,
+        });
         break;
     }
 

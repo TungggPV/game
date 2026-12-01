@@ -191,17 +191,18 @@ export class ProceduralSmearArc {
     color: number,
     alpha: number,
   ) {
-    const steps = 20;
+    const steps = 22;
     const outer: { x: number; y: number }[] = [];
     const inner: { x: number; y: number }[] = [];
     for (let i = 0; i <= steps; i += 1) {
       const t = i / steps;
       const ang = startAngle + (endAngle - startAngle) * t;
-      // Skew thickness toward blade-tip end (t ~ 0.68) with needle-sharp tips!
-      const skewT = Math.pow(t, 0.75);
+      // Skew thickness toward blade-tip end (t ~ 0.68) + subtle sakuga jagged ink ridges
+      const skewT = Math.pow(t, 0.74);
       const profile = Math.pow(Math.sin(skewT * Math.PI), 0.72);
+      const jagged = peakThick >= 18 ? Math.sin(t * 27) * 2.2 * profile : 0;
       const halfW = peakThick * 0.5 * profile;
-      const rMid = radius + profile * 4;
+      const rMid = radius + profile * 4 + jagged;
       const cos = Math.cos(ang);
       const sin = Math.sin(ang);
       outer.push({ x: cx + cos * (rMid + halfW), y: cy + sin * (rMid + halfW) });
@@ -269,6 +270,94 @@ export class ProceduralSmearArc {
   destroy() {
     this.inkGraphics.destroy();
     this.graphics.destroy();
+  }
+}
+
+/** Zero-GC Tapered Energy Ribbon Trail for high-speed projectiles & dashing blades */
+export class RibbonTrail {
+  private gfx: Phaser.GameObjects.Graphics;
+  private readonly capacity: number;
+  private xs: Float32Array;
+  private ys: Float32Array;
+  private count = 0;
+  private leftPts: { x: number; y: number }[] = [];
+  private rightPts: { x: number; y: number }[] = [];
+
+  constructor(scene: Phaser.Scene, capacity = 14, depth: number = DEPTH.projectile - 1) {
+    this.capacity = capacity;
+    this.xs = new Float32Array(capacity);
+    this.ys = new Float32Array(capacity);
+    for (let i = 0; i < capacity; i += 1) {
+      this.leftPts.push({ x: 0, y: 0 });
+      this.rightPts.push({ x: 0, y: 0 });
+    }
+    this.gfx = scene.add.graphics().setDepth(depth).setBlendMode(Phaser.BlendModes.ADD);
+  }
+
+  push(x: number, y: number) {
+    if (this.count > 0 && Math.hypot(x - this.xs[0], y - this.ys[0]) < 4) return;
+    const lim = Math.min(this.count, this.capacity - 1);
+    for (let i = lim; i > 0; i -= 1) {
+      this.xs[i] = this.xs[i - 1];
+      this.ys[i] = this.ys[i - 1];
+    }
+    this.xs[0] = x;
+    this.ys[0] = y;
+    if (this.count < this.capacity) this.count += 1;
+  }
+
+  draw(colorMain: number, colorCore: number, headWidth = 16, alpha = 0.72) {
+    if (!this.gfx.scene) return;
+    this.gfx.clear();
+    if (this.count < 2) return;
+
+    const buildRibbon = (halfMax: number, poly: { x: number; y: number }[]) => {
+      for (let i = 0; i < this.count; i += 1) {
+        const nextIdx = Math.min(this.count - 1, i + 1);
+        const prevIdx = Math.max(0, i - 1);
+        let dx = this.xs[prevIdx] - this.xs[nextIdx];
+        let dy = this.ys[prevIdx] - this.ys[nextIdx];
+        const len = Math.hypot(dx, dy) || 1;
+        dx /= len;
+        dy /= len;
+        const nx = -dy;
+        const ny = dx;
+        const frac = 1 - i / Math.max(1, this.count - 1);
+        const hw = halfMax * Math.pow(frac, 1.35);
+        this.leftPts[i].x = this.xs[i] + nx * hw;
+        this.leftPts[i].y = this.ys[i] + ny * hw;
+        this.rightPts[i].x = this.xs[i] - nx * hw;
+        this.rightPts[i].y = this.ys[i] - ny * hw;
+      }
+      poly.length = 0;
+      for (let i = 0; i < this.count; i += 1) poly.push(this.leftPts[i]);
+      for (let i = this.count - 1; i >= 0; i -= 1) poly.push(this.rightPts[i]);
+    };
+
+    const poly: { x: number; y: number }[] = [];
+    buildRibbon(headWidth * 0.5, poly);
+    this.gfx.fillStyle(colorMain, alpha * 0.52);
+    this.gfx.fillPoints(poly, true);
+
+    buildRibbon(headWidth * 0.22, poly);
+    this.gfx.fillStyle(colorCore, alpha * 0.88);
+    this.gfx.fillPoints(poly, true);
+  }
+
+  fadeAndDestroy(scene: Phaser.Scene, duration = 180) {
+    if (!this.gfx.scene) return;
+    const g = this.gfx;
+    scene.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration,
+      ease: "Quad.easeOut",
+      onComplete: () => g.destroy(),
+    });
+  }
+
+  destroy() {
+    if (this.gfx.scene) this.gfx.destroy();
   }
 }
 

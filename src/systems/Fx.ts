@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/constants";
-import { addImg, hasTex, setTex } from "./assets";
+import { addImg, hasTex, setTex, texRef } from "./assets";
 import { loadSettings } from "./settings";
+import { COMBAT_POST_FX_KEY, CombatPostFXPipeline, isWebGLScene } from "./shaders";
 
 export type HeroElement = "plasma" | "fire" | "volt" | "wind" | "earth" | "cryo" | "void";
 export type Element = HeroElement | "enemy" | "boss";
@@ -57,21 +58,57 @@ export class Fx {
     }
   }
 
+  private postFx(): CombatPostFXPipeline | undefined {
+    if (!isWebGLScene(this.scene)) return undefined;
+    const p = this.scene.cameras.main.getPostPipeline(COMBAT_POST_FX_KEY);
+    return (Array.isArray(p) ? p[0] : p) as CombatPostFXPipeline | undefined;
+  }
+
+  shockwaveDistort(worldX: number, worldY: number, strength = 0.024, duration = 0.36) {
+    const cam = this.scene.cameras.main;
+    const sx = (worldX - cam.scrollX) / GAME_WIDTH;
+    const sy = 1 - (worldY - cam.scrollY) / GAME_HEIGHT;
+    this.postFx()?.triggerShockwave(sx, sy, strength, duration);
+  }
+
+  chromaticHit(strength = 0.007, duration = 0.14) {
+    this.postFx()?.triggerChroma(strength, duration);
+  }
+
+  cinemaGrade(darken = 0.36, tint = 0x0b1636, duration = 0.85) {
+    this.postFx()?.triggerCinemaGrade(darken, tint, duration);
+  }
+
+  private resolveParticleTex(texture: string): [string, string | undefined] {
+    const useKey = hasTex(this.scene, texture)
+      ? texture
+      : texture === "fx_smoke_plume"
+      ? "smoke"
+      : texture === "fx_crystal_shard"
+      ? "shard"
+      : texture;
+    return texRef(useKey);
+  }
+
   // ---------- primitives ----------
 
-  /** One-shot particle burst; the emitter cleans itself up. */
+  /** One-shot particle burst; the emitter cleans itself up (supports both standalone & packed atlas frames). */
   particles(x: number, y: number, texture: string, config: EmitterConfig, count: number, depth: number = DEPTH.fx) {
     const life = config.lifespan;
     const maxLife = typeof life === "number" ? life : typeof life === "object" && life && "max" in life ? Number(life.max) : 800;
-    const em = this.scene.add.particles(x, y, texture, { ...config, emitting: false }).setDepth(depth);
+    const [tKey, fName] = this.resolveParticleTex(texture);
+    const cfg: EmitterConfig = fName !== undefined ? { ...config, frame: fName, emitting: false } : { ...config, emitting: false };
+    const em = this.scene.add.particles(x, y, tKey, cfg).setDepth(depth);
     em.explode(count);
     this.scene.time.delayedCall(maxLife + 60, () => em.destroy());
     return em;
   }
 
-  /** Continuous emitter that follows a target. Call `stopTrail` to let it fade out. */
+  /** Continuous emitter that follows a target (supports packed atlas frames). Call `stopTrail` to let it fade out. */
   trail(target: { x: number; y: number }, texture: string, config: EmitterConfig, depth: number = DEPTH.projectile - 1) {
-    const em = this.scene.add.particles(0, 0, texture, config).setDepth(depth);
+    const [tKey, fName] = this.resolveParticleTex(texture);
+    const cfg: EmitterConfig = fName !== undefined ? { ...config, frame: fName } : config;
+    const em = this.scene.add.particles(0, 0, tKey, cfg).setDepth(depth);
     em.startFollow(target as Phaser.Types.Math.Vector2Like);
     return em;
   }
@@ -131,26 +168,26 @@ export class Fx {
   }
 
   smoke(x: number, y: number, count = 6, radius = 40, color = 0x2a2f3a, rise = 60) {
-    this.particles(x, y, "smoke", {
+    this.particles(x, y, "fx_smoke_plume", {
       emitZone: { type: "random", source: new Phaser.Geom.Circle(0, 0, radius) as unknown as Phaser.Types.GameObjects.Particles.RandomZoneSource },
       speedY: { min: -rise * 1.5, max: -rise * 0.3 },
       speedX: { min: -40, max: 40 },
       lifespan: { min: 600, max: 1100 },
-      scale: { start: 0.5, end: 1.6 },
-      alpha: { start: 0.55, end: 0 },
+      scale: { start: 0.42, end: 1.25 },
+      alpha: { start: 0.56, end: 0 },
       rotate: { min: 0, max: 360 },
       tint: color,
     }, count, DEPTH.fx - 2);
   }
 
   dust(x: number, dir: number, amount = 1) {
-    // Ground-skimming realistic dust puffs + tiny grit specks kicked backward by boots
-    this.particles(x, GROUND_Y - 5, "smoke", {
+    // Ground-skimming volumetric anime smoke puffs + tiny grit specks kicked backward by boots
+    this.particles(x, GROUND_Y - 5, "fx_smoke_plume", {
       speedX: { min: -dir * 135, max: -dir * 32 },
       speedY: { min: -52, max: -10 },
       lifespan: { min: 280, max: 520 },
-      scale: { start: 0.22 * amount, end: 0.64 * amount },
-      alpha: { start: 0.44, end: 0 },
+      scale: { start: 0.19 * amount, end: 0.52 * amount },
+      alpha: { start: 0.46, end: 0 },
       rotate: { min: -35, max: 35 },
       tint: 0xb8c4d4,
     }, Math.max(3, Math.round(4 * amount)), DEPTH.shadow + 1);
@@ -166,11 +203,11 @@ export class Fx {
   }
 
   shards(x: number, y: number, palette: Palette, count = 10, speed = 700) {
-    this.particles(x, y, "shard", {
+    this.particles(x, y, "fx_crystal_shard", {
       speed: { min: speed * 0.35, max: speed },
       angle: { min: 0, max: 360 },
       lifespan: { min: 300, max: 600 },
-      scale: { start: 0.8, end: 0.1 },
+      scale: { start: 0.42, end: 0.06 },
       rotate: { start: 0, end: 540 },
       color: [palette.light, palette.main],
       blendMode: ADD,
@@ -370,20 +407,20 @@ export class Fx {
     });
   }
 
-  /** Arcane-tech casting sigil under boots and/or upright behind the caster. */
+  /** Painted arcane-tech casting rune projected strictly flat in 2.5D floor perspective + inward focus streaks. */
   castSigil(x: number, y: number, palette: Palette, scale = 1, duration = 480, upright = false) {
-    if (!this.scene.textures.exists("magic_sigil")) return;
-    const ground = this.scene.add
-      .image(x, GROUND_Y - 2, "magic_sigil")
+    const runeKey = hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "glyph";
+    const runeBase = runeKey === "fx_arcane_rune" ? 0.86 : 0.92;
+    const ground = addImg(this.scene, x, GROUND_Y - 2, runeKey)
       .setTint(palette.main)
       .setBlendMode(ADD)
       .setScale(scale * 0.24, scale * 0.07)
-      .setAlpha(0.95)
+      .setAlpha(0.92)
       .setDepth(DEPTH.shadow + 2);
     this.scene.tweens.add({
       targets: ground,
-      scaleX: scale * 0.92,
-      scaleY: scale * 0.26,
+      scaleX: scale * runeBase,
+      scaleY: scale * runeBase * 0.25,
       rotation: 1.85,
       alpha: 0,
       duration,
@@ -392,40 +429,24 @@ export class Fx {
     });
 
     if (upright) {
-      const halo = this.scene.add
-        .image(x, y, "magic_sigil")
-        .setTint(palette.light)
-        .setBlendMode(ADD)
-        .setScale(scale * 0.18)
-        .setAlpha(0.92)
-        .setDepth(DEPTH.hero - 1);
-      this.scene.tweens.add({
-        targets: halo,
-        scale: scale * 0.72,
-        rotation: -1.6,
-        alpha: 0,
-        duration: Math.round(duration * 0.92),
-        ease: "Back.easeOut",
-        onComplete: () => halo.destroy(),
-      });
+      this.charge(x, y, palette, Math.min(260, Math.round(duration * 0.6)), 95 * scale, 10);
     }
   }
 
-  /** Crystalline glass / dimensional reality shatter burst. */
+  /** Painted crystalline reality / impact shatter burst (ZERO flat white paper diamonds). */
   screenShatter(x: number, y: number, palette: Palette, count = 16, radius = 220) {
     if (this.scene.textures.exists("shock_wave")) {
       this.ring(x, y, palette.light, radius * 1.15, 320, 1, "shock_wave");
     }
-    const tex = this.scene.textures.exists("screen_shard") ? "screen_shard" : "shard";
     this.particles(
       x,
       y,
-      tex,
+      "fx_crystal_shard",
       {
         speed: { min: 280, max: 980 },
         angle: { min: 0, max: 360 },
         lifespan: { min: 320, max: 640 },
-        scale: { start: tex === "screen_shard" ? 0.52 : 1.1, end: 0.05 },
+        scale: { start: 0.44, end: 0.04 },
         rotate: { start: 0, end: 540 },
         alpha: { start: 0.95, end: 0 },
         color: [0xffffff, palette.light, palette.main],
@@ -438,8 +459,8 @@ export class Fx {
   }
 
   /**
-   * 3-layer high-res anime chromatic blade crescent (`dark` aura + `main` body + `white` razor core)
-   * layered with dynamic turbulence wisps, apex glint, and tangential spark fountain.
+   * True 8-frame sakuga katana slash animation layered over a dark ink contrast arc,
+   * white-hot apex core highlight, impact cross glint, and tangential spark fountain.
    */
   slash(
     x: number,
@@ -453,77 +474,59 @@ export class Fx {
     const sweep = Math.min(0.95, opts.sweep ?? 0.72);
     const duration = opts.duration ?? 230;
     const flip = dir < 0;
-    const startRot = (tilt - sweep * 0.42) * dir;
-    const endRot = (tilt + sweep * 0.42) * dir;
-    const syRatio = opts.thin ? 0.68 : 0.94;
-    const cx = x + dir * 24 * scale;
-
-    // 0. Dark ink contrast crescent underneath (NORMAL blend) so every anime slash cuts sharply against bright stages!
-    if (this.scene.textures.exists("blade_crescent")) {
-      const ink = this.scene.add
-        .image(cx, y, "blade_crescent")
-        .setTint(0x060a14)
-        .setFlipX(flip)
-        .setBlendMode(Phaser.BlendModes.NORMAL)
-        .setRotation(startRot)
-        .setScale(scale * 0.56, scale * 0.56 * syRatio)
-        .setAlpha(0.42)
-        .setDepth(DEPTH.fx + 1);
-      this.scene.tweens.add({
-        targets: ink,
-        rotation: endRot,
-        scaleX: scale * 0.72,
-        scaleY: scale * 0.72 * syRatio,
-        alpha: 0,
-        duration: duration + 20,
-        ease: "Cubic.easeOut",
-        onComplete: () => ink.destroy(),
-      });
-
-      const mkArc = (tint: number, sc: number, dur: number, alpha: number, depthOff: number) => {
-        const arc = this.scene.add
-          .image(cx, y, "blade_crescent")
-          .setTint(tint)
-          .setFlipX(flip)
-          .setBlendMode(ADD)
-          .setRotation(startRot)
-          .setScale(sc * 0.52, sc * 0.52 * syRatio)
-          .setAlpha(alpha)
-          .setDepth(DEPTH.fx + depthOff);
-        this.scene.tweens.add({
-          targets: arc,
-          rotation: endRot,
-          scaleX: sc * 0.7,
-          scaleY: sc * 0.7 * syRatio,
-          alpha: 0,
-          duration: dur,
-          ease: "Cubic.easeOut",
-          onComplete: () => arc.destroy(),
-        });
-      };
-      mkArc(palette.main, scale * 1.0, duration, 0.48, 2);
-      mkArc(0xffffff, scale * 0.84, Math.round(duration * 0.72), 0.56, 3);
-    }
-
-    // HD 280px Painted Anime Slash Sweep Wave (crisp saturated color + needle edge without white blowout)
+    const startRot = (tilt - sweep * 0.25) * dir;
+    const endRot = (tilt + sweep * 0.25) * dir;
+    const syRatio = opts.thin ? 0.72 : 0.96;
+    const cx = x + dir * 20 * scale;
     const slashFrames = fxSeq("fx_slash_anim", 8);
-    this.playAnim(cx + dir * 4 * scale, y, slashFrames, {
-      scale: scale * 0.58,
-      endScale: scale * 0.76,
+
+    // 0. Dark ink contrast backing (NORMAL blend) so every anime slash cuts razor-sharp against bright Neon skies!
+    this.playAnim(cx + dir * 2 * scale, y, slashFrames, {
+      scale: scale * 0.86,
+      endScale: scale * 1.06,
       scaleY: syRatio,
-      rotation: startRot * 0.65,
-      endRotation: endRot * 0.65,
+      rotation: startRot,
+      endRotation: endRot,
+      tint: 0x050914,
+      flipX: flip,
+      blendMode: Phaser.BlendModes.NORMAL,
+      duration: duration + 18,
+      depth: DEPTH.fx + 1,
+      alpha: 0.46,
+    });
+
+    // 1. Saturated elemental sakuga slash sweep
+    this.playAnim(cx + dir * 4 * scale, y, slashFrames, {
+      scale: scale * 0.82,
+      endScale: scale * 1.02,
+      scaleY: syRatio,
+      rotation: startRot,
+      endRotation: endRot,
       tint: palette.main,
       flipX: flip,
       duration,
-      depth: DEPTH.fx + 3,
-      alpha: 0.85,
+      depth: DEPTH.fx + 2,
+      alpha: 0.92,
     });
 
-    // Apex anime impact cross glint on medium/heavy swings
-    if (scale >= 1.15 && this.scene.textures.exists("impact_cross")) {
+    // 2. Blazing white-hot leading spine core
+    this.playAnim(cx + dir * 6 * scale, y, slashFrames, {
+      scale: scale * 0.7,
+      endScale: scale * 0.86,
+      scaleY: syRatio * 0.9,
+      rotation: startRot,
+      endRotation: endRot,
+      tint: 0xffffff,
+      flipX: flip,
+      duration: Math.round(duration * 0.78),
+      depth: DEPTH.fx + 3,
+      alpha: 0.56,
+    });
+
+    // 3. Apex anime impact cross glint on medium/heavy swings
+    if (scale >= 1.1 && this.scene.textures.exists("impact_cross")) {
       const glint = this.scene.add
-        .image(cx + dir * 56 * scale, y + tilt * 30, "impact_cross")
+        .image(cx + dir * 56 * scale, y + tilt * 28, "impact_cross")
         .setTint(palette.light)
         .setBlendMode(ADD)
         .setScale(scale * 0.36)
@@ -560,7 +563,7 @@ export class Fx {
 
     if (opts.cross) {
       this.scene.time.delayedCall(45, () => {
-        this.slash(x, y, dir, palette, { ...opts, tilt: -tilt || 0.28, scale: scale * 0.94, cross: false });
+        this.slash(x, y, dir, palette, { ...opts, tilt: -tilt || 0.28, scale: scale * 0.92, cross: false });
       });
     }
   }
@@ -625,19 +628,19 @@ export class Fx {
   explosion(x: number, y: number, palette: Palette, radius = 120, smoky = true) {
     const warm = palette === PALETTE.fire || palette === PALETTE.earth || palette === PALETTE.enemy;
     const boomKeys = warm ? fxSeq("fx_boom_fire", 8) : fxSeq("fx_boom_energy", 8);
-    // Layer 0 (NORMAL blend): High-contrast dark billowing anime smoke cushion behind detonation fire!
+    // Layer 0 (NORMAL blend): Painted volumetric anime smoke cushion behind detonation fire!
     if (smoky) {
       this.particles(
         x,
         y - 6,
-        "smoke",
+        "fx_smoke_plume",
         {
-          emitZone: { type: "random", source: new Phaser.Geom.Circle(0, 0, radius * 0.38) as unknown as Phaser.Types.GameObjects.Particles.RandomZoneSource },
+          emitZone: { type: "random", source: new Phaser.Geom.Circle(0, 0, radius * 0.36) as unknown as Phaser.Types.GameObjects.Particles.RandomZoneSource },
           speedY: { min: -120, max: -25 },
           speedX: { min: -110, max: 110 },
           lifespan: { min: 450, max: 820 },
-          scale: { start: 0.65, end: 1.55 },
-          alpha: { start: 0.62, end: 0 },
+          scale: { start: 0.54, end: 1.32 },
+          alpha: { start: 0.64, end: 0 },
           rotate: { min: 0, max: 360 },
           tint: 0x151a28,
         },
@@ -646,19 +649,22 @@ export class Fx {
       );
     }
     this.playAnim(x, y - 10, boomKeys, {
-      scale: (radius / 145) * 0.95,
-      endScale: (radius / 145) * 1.24,
+      scale: (radius / 138) * 1.0,
+      endScale: (radius / 138) * 1.3,
       tint: warm ? undefined : palette.light,
-      alpha: 0.9,
+      alpha: 0.94,
       blendMode: ADD,
-      duration: 420,
+      duration: 440,
       depth: DEPTH.fx + 2,
     });
-    this.glow(x, y, palette.light, radius / 34, 240, DEPTH.fx + 2, 0.28);
-    this.glow(x, y, palette.main, radius / 22, 460, DEPTH.fx + 1, 0.25);
+    this.glow(x, y, palette.light, radius / 38, 220, DEPTH.fx + 2, 0.22);
+    this.glow(x, y, palette.main, radius / 24, 440, DEPTH.fx + 1, 0.2);
+    if (radius >= 110) {
+      this.shockwaveDistort(x, y, 0.022, 0.34);
+    }
     const waveTex = this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring";
-    this.ring(x, y, palette.light, radius * 1.15, 340, 1, waveTex, 0.52);
-    this.ring(x, GROUND_Y - 4, palette.main, radius * 1.45, 500, 0.24, waveTex, 0.45);
+    this.ring(x, y, palette.light, radius * 1.15, 340, 1, waveTex, 0.48);
+    this.ring(x, GROUND_Y - 4, palette.main, radius * 1.45, 500, 0.24, waveTex, 0.42);
     if (Math.abs(y - GROUND_Y) < 110) this.groundCrack(x, radius / 140, palette.main);
     this.sparks(x, y, palette.light, 1, 10, 920, 180);
     this.embers(x, y, palette, 12, radius * 0.52);
@@ -700,12 +706,13 @@ export class Fx {
     });
   }
 
-  /** Anime impact contrast flash on critical heavy hits, guard breaks & ultimate finishers (cooldown-gated). */
+  /** Anime impact contrast flash + radial chromatic aberration on crits, guard breaks & ultimate finishers (cooldown-gated). */
   impactFrame(accentColor = 0xffffff, duration = 55) {
     if (!loadSettings().shake) return;
     const now = this.scene.time.now;
     if (now - this.lastImpactFrameAt < 450) return;
     this.lastImpactFrameAt = now;
+    this.chromaticHit(0.008, 0.16);
 
     const shade = this.scene.add
       .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 1.1, GAME_HEIGHT * 1.1, 0x02040a, 0.32)
@@ -731,9 +738,10 @@ export class Fx {
     this.scene.tweens.add({ targets: cam, zoom: 1, duration, ease: "Cubic.easeOut" });
   }
 
-  /** Darken/tint the edges of the screen, e.g. while an ultimate plays. */
+  /** Darken/tint the edges of the screen & trigger WebGL cinema grade while an ultimate plays. */
   tintScreen(color: number, alpha = 0.6, duration = 900) {
     this.dim?.destroy();
+    this.cinemaGrade(0.36, color, duration / 1000);
     const v = this.scene.add
       .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "vignette")
       .setScrollFactor(0)

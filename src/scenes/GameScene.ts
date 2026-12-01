@@ -17,6 +17,7 @@ import { expDecay, FramePacer } from "../systems/motionSynth";
 import { PickupSystem } from "../systems/pickups";
 import { addCoins, loadProgress, saveDailyRecord, saveEndlessScore, saveProgress, unlockEntry } from "../systems/progress";
 import { ProjectileSystem, type ProjectileSpec } from "../systems/projectiles";
+import { CombatPostFXPipeline, installCombatPostFX, registerVfxShaders } from "../systems/shaders";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
@@ -103,6 +104,7 @@ export class GameScene extends Phaser.Scene {
   private pauseKeys: Phaser.Input.Keyboard.Key[] = [];
   private camLookAhead = 90;
   private stageTransitioning = false;
+  postFx?: CombatPostFXPipeline;
 
   constructor(key = "game") {
     super(key);
@@ -146,6 +148,8 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     setSceneFlag("game");
+    registerVfxShaders(this);
+    this.postFx = installCombatPostFX(this);
     this.fx = new Fx(this);
     this.combatSys = new CombatSystem(this);
     this.spawnDirector = new SpawnDirector(this);
@@ -945,6 +949,7 @@ export class GameScene extends Phaser.Scene {
       real *= this.timeScale;
       if (this.timeScaleTimer <= 0) this.timeScale = 1;
     }
+    this.postFx?.step(real);
     if (this.mode !== "training" && (this.pauseKeys.some((k) => Phaser.Input.Keyboard.JustDown(k)) || consumeTouch("pause"))) {
       if (this.phase !== "over" && this.phase !== "upgrade") this.events.emit("pause");
       return;

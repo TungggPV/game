@@ -30,6 +30,10 @@ SHEETS = {
     "fire_plasma_volt": ARTIFACT_DIR / "vfx_hd_fire_plasma_volt_1796094191305.jpg",
     "wind_void_boom": ARTIFACT_DIR / "vfx_hd_wind_void_boom_1796094155706.jpg",
     "earth_cryo_dome": ARTIFACT_DIR / "vfx_hd_earth_cryo_dome_1796094177739.jpg",
+    "sakuga_slash": ARTIFACT_DIR / "vfx_sakuga_slash_strip_1796106401214.jpg",
+    "sakuga_boom": ARTIFACT_DIR / "vfx_sakuga_explosion_strip_1796106400200.jpg",
+    "projectiles": ARTIFACT_DIR / "vfx_hd_projectiles_pack_1796106418230.jpg",
+    "particles_runes": ARTIFACT_DIR / "vfx_hd_particles_runes_pack_clean_1796106421892.jpg",
 }
 
 
@@ -51,11 +55,11 @@ def _save_png(arr: np.ndarray, key: str, ax: float = 0.5) -> dict[str, str | int
     return {"file": fname, "w": int(arr.shape[1]), "h": int(arr.shape[0]), "ax": ax}
 
 
-def _find_gutter(energy_map: np.ndarray, axis: int) -> int:
+def _find_gutter(energy_map: np.ndarray, axis: int, frac: float = 0.5, span: float = 0.10) -> int:
     proj = energy_map.sum(axis=1 if axis == 0 else 0)
     n = len(proj)
-    lo, hi = int(n * 0.40), int(n * 0.60)
-    mid = n // 2
+    lo, hi = max(1, int(n * (frac - span))), min(n - 1, int(n * (frac + span)))
+    mid = int(n * frac)
     return min(range(lo, hi), key=lambda i: (float(proj[i]), abs(i - mid)))
 
 
@@ -67,6 +71,25 @@ def split_black_sheet_4(path: Path) -> list[np.ndarray]:
     sx = _find_gutter(fg, axis=1)
     u8 = rgb.astype(np.uint8)
     return [u8[:sy, :sx], u8[:sy, sx:], u8[sy:, :sx], u8[sy:, sx:]]
+
+
+def split_grid_4x2(path: Path) -> list[np.ndarray]:
+    """Splits a 4-column x 2-row black-bg sprite strip into 8 ordered cells cleanly."""
+    rgb = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    lum = rgb.max(axis=2)
+    fg = np.clip((lum - 16.0) / 36.0, 0.0, 1.0)
+    sy = _find_gutter(fg, axis=0, frac=0.50, span=0.10)
+    x1 = _find_gutter(fg, axis=1, frac=0.25, span=0.07)
+    x2 = _find_gutter(fg, axis=1, frac=0.50, span=0.07)
+    x3 = _find_gutter(fg, axis=1, frac=0.75, span=0.07)
+    u8 = rgb.astype(np.uint8)
+    xs = [0, x1, x2, x3, u8.shape[1]]
+    ys = [(0, sy), (sy, u8.shape[0])]
+    cells: list[np.ndarray] = []
+    for y0, y1 in ys:
+        for i in range(4):
+            cells.append(u8[y0:y1, xs[i] : xs[i + 1]])
+    return cells
 
 
 def split_green_sheet_4(path: Path) -> list[np.ndarray]:
@@ -556,43 +579,105 @@ def synth_dome_8(base: np.ndarray) -> list[np.ndarray]:
     return frames
 
 
+def fit_strip_frames(raw_frames: list[np.ndarray], box_w: int, box_h: int, pad: int = 12) -> list[np.ndarray]:
+    """Fits 8 extracted animation frames using ONE uniform scale derived from their largest extent so small ignition/dissolve frames retain true anime animation proportions!"""
+    max_cw = 1
+    max_ch = 1
+    bboxes: list[tuple[int, int, int, int] | None] = []
+    for rgba in raw_frames:
+        ys, xs = np.where(rgba[:, :, 3] >= 16)
+        if not ys.size:
+            bboxes.append(None)
+            continue
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        bboxes.append((x0, y0, x1, y1))
+        max_cw = max(max_cw, x1 - x0)
+        max_ch = max(max_ch, y1 - y0)
+
+    inner_w = box_w - pad * 2
+    inner_h = box_h - pad * 2
+    sc = min(inner_w / max(1, max_cw), inner_h / max(1, max_ch))
+
+    out_frames: list[np.ndarray] = []
+    for rgba, bb in zip(raw_frames, bboxes):
+        if bb is None:
+            out_frames.append(np.zeros((box_h, box_w, 4), dtype=np.uint8))
+            continue
+        x0, y0, x1, y1 = bb
+        crop = Image.fromarray(rgba[y0:y1, x0:x1], mode="RGBA")
+        tw = max(1, int(round(crop.width * sc)))
+        th = max(1, int(round(crop.height * sc)))
+        resized = crop.resize((tw, th), Image.Resampling.LANCZOS)
+        r_arr = np.asarray(resized, dtype=np.uint8).copy()
+        sharp = np.asarray(resized.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.75, percent=50, threshold=3)), dtype=np.uint8)
+        solid = r_arr[:, :, 3] >= 165
+        r_arr[solid, :3] = sharp[solid]
+        canvas = np.zeros((box_h, box_w, 4), dtype=np.uint8)
+        ox = (box_w - tw) // 2
+        oy = (box_h - th) // 2
+        canvas[oy : oy + th, ox : ox + tw] = _apply_soft_rim_fade(r_arr, rim_frac=0.04)
+        out_frames.append(canvas)
+    return out_frames
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, dict] = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
-    # 1. Split & extract all 4 HD VFX sheets
+    # 1. Split & extract true 8-frame sakuga slash & explosion strips!
+    slash_cells = split_grid_4x2(SHEETS["sakuga_slash"])
+    sakuga_slash_raw = [extract_luminous_black_bg(c, white_tint_mask=True) for c in slash_cells]
+    sakuga_slash_frames = fit_strip_frames(sakuga_slash_raw, 240, 240, pad=10)
+
+    boom_cells = split_grid_4x2(SHEETS["sakuga_boom"])
+    sakuga_boom_raw = [extract_luminous_black_bg(c, boost_sat=1.1) for c in boom_cells]
+    sakuga_boom_fire_frames = fit_strip_frames(sakuga_boom_raw, 256, 256, pad=12)
+    sakuga_boom_energy_frames = [hue_shift_to_plasma(f) for f in sakuga_boom_fire_frames]
+
+    # 2. Extract 4 right-facing HD anime projectiles + 4 utility VFX assets
+    q_proj = split_black_sheet_4(SHEETS["projectiles"])
+    proj_plasma = trim_fit_box(extract_luminous_black_bg(q_proj[0], boost_sat=1.1), 220, 132, pad=8)
+    proj_volt = trim_fit_box(extract_luminous_black_bg(q_proj[1], boost_sat=1.12), 220, 132, pad=8)
+    proj_cryo = trim_fit_box(extract_luminous_black_bg(q_proj[2], boost_sat=1.1), 220, 132, pad=8)
+    proj_wind = trim_fit_box(extract_luminous_black_bg(q_proj[3], boost_sat=1.12), 220, 132, pad=8)
+
+    q_pr = split_black_sheet_4(SHEETS["particles_runes"])
+    smoke_plume = trim_fit_box(extract_luminous_black_bg(q_pr[0], boost_sat=1.0), 160, 160, pad=8)
+    crystal_shard = trim_fit_box(extract_luminous_black_bg(q_pr[1], boost_sat=1.0), 64, 108, pad=6)
+    arcane_rune = trim_fit_box(extract_luminous_black_bg(q_pr[2], white_tint_mask=True), 280, 280, pad=10)
+    plasma_beam_core = trim_fit_box(extract_luminous_black_bg(q_pr[3], white_tint_mask=True), 260, 140, pad=8)
+
+    # 3. Split & extract existing HD VFX sheets
     q_s = split_black_sheet_4(SHEETS["slashes"])
-    slash_base = trim_fit_box(extract_luminous_black_bg(q_s[0], white_tint_mask=True), 280, 240, pad=10)
     hit_base = trim_fit_box(extract_luminous_black_bg(q_s[1], white_tint_mask=True), 220, 220, pad=10)
-    blast_base = trim_fit_box(extract_luminous_black_bg(q_s[2], white_tint_mask=True), 280, 200, pad=20)
-    crack_base = trim_fit_box(extract_luminous_black_bg(q_s[3], white_tint_mask=True), 300, 140, pad=8)
+    blast_base = trim_fit_box(extract_luminous_black_bg(q_s[2], white_tint_mask=True), 260, 190, pad=18)
+    crack_base = trim_fit_box(extract_luminous_black_bg(q_s[3], white_tint_mask=True), 280, 130, pad=8)
 
     q_fpv = split_black_sheet_4(SHEETS["fire_plasma_volt"])
-    fire_vortex_base = trim_fit_box(extract_luminous_black_bg(q_fpv[0], boost_sat=1.1), 260, 280, pad=10, bottom_align=True)
-    meteor_base = trim_fit_box(extract_luminous_black_bg(q_fpv[1], boost_sat=1.1), 240, 240, pad=10)
-    nova_pillar_base = trim_fit_box(extract_luminous_black_bg(q_fpv[2], boost_sat=1.08), 240, 340, pad=10, bottom_align=True)
-    volt_bolt_base = trim_fit_box(extract_luminous_black_bg(q_fpv[3], boost_sat=1.1), 220, 340, pad=10, bottom_align=True)
+    fire_vortex_base = trim_fit_box(extract_luminous_black_bg(q_fpv[0], boost_sat=1.1), 240, 260, pad=10, bottom_align=True)
+    meteor_base = trim_fit_box(extract_luminous_black_bg(q_fpv[1], boost_sat=1.1), 220, 220, pad=10)
+    nova_pillar_base = trim_fit_box(extract_luminous_black_bg(q_fpv[2], boost_sat=1.08), 220, 320, pad=10, bottom_align=True)
+    volt_bolt_base = trim_fit_box(extract_luminous_black_bg(q_fpv[3], boost_sat=1.1), 200, 320, pad=10, bottom_align=True)
 
     q_wvb = split_black_sheet_4(SHEETS["wind_void_boom"])
-    wind_tornado_base = trim_fit_box(extract_luminous_black_bg(q_wvb[0], boost_sat=1.1), 250, 290, pad=10, bottom_align=True)
-    void_orb_base = trim_fit_box(extract_luminous_black_bg(q_wvb[1], preserve_dark_core=True, boost_sat=1.1), 240, 240, pad=10)
-    void_rift_base = trim_fit_box(extract_luminous_black_bg(q_wvb[2], boost_sat=1.12), 260, 260, pad=10)
-    boom_fire_base = trim_fit_box(extract_luminous_black_bg(q_wvb[3], boost_sat=1.08), 300, 300, pad=12)
+    wind_tornado_base = trim_fit_box(extract_luminous_black_bg(q_wvb[0], boost_sat=1.1), 230, 270, pad=10, bottom_align=True)
+    void_orb_base = trim_fit_box(extract_luminous_black_bg(q_wvb[1], preserve_dark_core=True, boost_sat=1.1), 220, 220, pad=10)
+    void_rift_base = trim_fit_box(extract_luminous_black_bg(q_wvb[2], boost_sat=1.12), 240, 240, pad=10)
 
     q_ecd = split_green_sheet_4(SHEETS["earth_cryo_dome"])
-    earth_spire_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[0], remove_interior_holes=False), 250, 260, pad=8, bottom_align=True)
-    ice_monolith_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[1], remove_interior_holes=False), 240, 260, pad=8, bottom_align=True)
-    cryo_blizzard_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[2], remove_interior_holes=True), 280, 280, pad=10)
-    volt_dome_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[3], remove_interior_holes=True), 300, 210, pad=10, bottom_align=True)
+    earth_spire_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[0], remove_interior_holes=False), 230, 240, pad=8, bottom_align=True)
+    ice_monolith_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[1], remove_interior_holes=False), 220, 240, pad=8, bottom_align=True)
+    cryo_blizzard_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[2], remove_interior_holes=True), 260, 260, pad=10)
+    volt_dome_base = trim_fit_box(extract_chroma_green_vfx(q_ecd[3], remove_interior_holes=True), 280, 196, pad=10, bottom_align=True)
 
-    # Hue-shifted glowing cyan-sapphire plasma variants of the HD fire vortex & explosion!
+    # Hue-shifted glowing cyan-sapphire plasma vortex
     nova_vortex_base = hue_shift_to_plasma(fire_vortex_base)
-    boom_energy_base = hue_shift_to_plasma(boom_fire_base)
 
-    # 2. Synthesize 8-frame animations for all 17 fx_* families + standalone decals
+    # 4. Synthesize & assign 8-frame animations for all 17 fx_* families + new projectiles & decals
     sequences: dict[str, list[np.ndarray]] = {
-        "fx_slash_anim": synth_slash_8(slash_base),
+        "fx_slash_anim": sakuga_slash_frames,
         "fx_hit": synth_radial_burst_8(hit_base),
         "fx_blast_anim": synth_blast_cone_8(blast_base),
         "fx_fire_vortex": synth_vortex_or_pillar_8(fire_vortex_base, wave_amp=5.0),
@@ -603,8 +688,8 @@ def main() -> None:
         "fx_wind_tornado": synth_vortex_or_pillar_8(wind_tornado_base, wave_amp=6.0),
         "fx_void_orb": synth_rotating_disc_8(void_orb_base, preserve_core=True),
         "fx_void_rift": synth_void_rift_8(void_rift_base),
-        "fx_boom_fire": synth_radial_burst_8(boom_fire_base),
-        "fx_boom_energy": synth_radial_burst_8(boom_energy_base),
+        "fx_boom_fire": sakuga_boom_fire_frames,
+        "fx_boom_energy": sakuga_boom_energy_frames,
         "fx_earth_spire": synth_erupt_solid_8(earth_spire_base),
         "fx_ice_monolith": synth_erupt_solid_8(ice_monolith_base),
         "fx_cryo_blizzard": synth_rotating_disc_8(cryo_blizzard_base, preserve_core=False),
@@ -617,41 +702,54 @@ def main() -> None:
             manifest[k] = _save_png(arr, k, 0.5)
         print(f"   -> Built {fam}_1..8 ({frames[0].shape[1]}x{frames[0].shape[0]})")
 
-    manifest["fx_ground_crack"] = _save_png(_apply_soft_rim_fade(crack_base), "fx_ground_crack", 0.5)
-    manifest["fx_slash1"] = _save_png(sequences["fx_slash_anim"][2], "fx_slash1", 0.5)
-    manifest["fx_slash2"] = _save_png(sequences["fx_slash_anim"][3], "fx_slash2", 0.5)
+    standalone = {
+        "fx_ground_crack": _apply_soft_rim_fade(crack_base),
+        "fx_slash1": sakuga_slash_frames[2],
+        "fx_slash2": sakuga_slash_frames[3],
+        "fx_proj_plasma": _apply_soft_rim_fade(proj_plasma, 0.03),
+        "fx_proj_volt": _apply_soft_rim_fade(proj_volt, 0.03),
+        "fx_proj_cryo": _apply_soft_rim_fade(proj_cryo, 0.03),
+        "fx_proj_wind": _apply_soft_rim_fade(proj_wind, 0.03),
+        "fx_smoke_plume": _apply_soft_rim_fade(smoke_plume, 0.04),
+        "fx_crystal_shard": _apply_soft_rim_fade(crystal_shard, 0.03),
+        "fx_arcane_rune": _apply_soft_rim_fade(arcane_rune, 0.03),
+        "fx_plasma_beam_core": _apply_soft_rim_fade(plasma_beam_core, 0.04),
+    }
+    for key, arr in standalone.items():
+        manifest[key] = _save_png(arr, key, 0.5)
+        print(f"   -> Built {key} ({arr.shape[1]}x{arr.shape[0]})")
 
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    # 3. Render dark Neon-backdrop visual audit sheet (frames 2, 4, 6 for every family)
-    families = list(sequences.keys()) + ["fx_ground_crack"]
-    cw, ch = 180, 150
-    sheet = Image.new("RGBA", (175 + 3 * cw, 44 + len(families) * ch), (11, 19, 34, 255))
+    # 5. Render dark Neon-backdrop visual audit sheet for the newly rebuilt V2 families + projectiles + decals
+    audit_rows: list[tuple[str, list[np.ndarray]]] = [
+        ("FX_SLASH_ANIM (2,4,6)", [sakuga_slash_frames[1], sakuga_slash_frames[3], sakuga_slash_frames[5]]),
+        ("FX_BOOM_FIRE (2,4,6)", [sakuga_boom_fire_frames[1], sakuga_boom_fire_frames[3], sakuga_boom_fire_frames[5]]),
+        ("FX_BOOM_ENERGY (2,4,6)", [sakuga_boom_energy_frames[1], sakuga_boom_energy_frames[3], sakuga_boom_energy_frames[5]]),
+        ("FX_PROJ PLASMA/VOLT/CRYO", [standalone["fx_proj_plasma"], standalone["fx_proj_volt"], standalone["fx_proj_cryo"]]),
+        ("FX_PROJ WIND / RUNE / BEAM", [standalone["fx_proj_wind"], standalone["fx_arcane_rune"], standalone["fx_plasma_beam_core"]]),
+        ("FX_SMOKE / CRYSTAL / CRACK", [standalone["fx_smoke_plume"], standalone["fx_crystal_shard"], standalone["fx_ground_crack"]]),
+    ]
+    cw, ch = 200, 150
+    sheet = Image.new("RGBA", (220 + 3 * cw, 44 + len(audit_rows) * ch), (11, 19, 34, 255))
     sd = ImageDraw.Draw(sheet)
-    for ci, lbl in enumerate(("FRAME 2 (OPEN)", "FRAME 4 (PEAK)", "FRAME 6 (DECAY)")):
-        sd.text((185 + ci * cw + 22, 14), lbl, fill=(110, 232, 255, 255))
-    for ri, fam in enumerate(families):
+    for ri, (label, samples) in enumerate(audit_rows):
         y0 = 42 + ri * ch
         sd.line([(8, y0 + ch - 4), (sheet.width - 8, y0 + ch - 4)], fill=(34, 62, 92, 255), width=1)
-        sd.text((12, y0 + 62), fam.upper(), fill=(255, 255, 255, 255))
-        sample_frames = (
-            [sequences[fam][1], sequences[fam][3], sequences[fam][5]]
-            if fam in sequences
-            else [crack_base, crack_base, crack_base]
-        )
-        for ci, arr in enumerate(sample_frames):
+        sd.text((12, y0 + 62), label, fill=(255, 255, 255, 255))
+        for ci, arr in enumerate(samples):
             im = Image.fromarray(arr, mode="RGBA")
             sc = min(1.0, (cw - 20) / max(1, im.width), (ch - 18) / max(1, im.height))
             dw, dh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
             if sc < 0.999:
                 im = im.resize((dw, dh), Image.Resampling.LANCZOS)
-            cx = 180 + ci * cw + cw // 2
+            cx = 220 + ci * cw + cw // 2
             cy = y0 + ch // 2
             sheet.alpha_composite(im, (cx - dw // 2, cy - dh // 2))
 
-    audit_path = SCRATCH_DIR / "all_hd_vfx_audit.png"
+    audit_path = SCRATCH_DIR / "vfx_v2_audit.png"
     sheet.save(audit_path)
-    print(f"Saved HD VFX visual audit -> {audit_path}")
+    print(f"Saved HD VFX V2 audit -> {audit_path}")
 
 
 if __name__ == "__main__":
