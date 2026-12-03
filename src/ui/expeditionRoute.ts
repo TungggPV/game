@@ -3,6 +3,7 @@ import { FONT, GAME_WIDTH, hex } from "../config/constants";
 import { STAGES } from "../config/content";
 import { EXPEDITION_LENGTH, EXPEDITION_COLOR } from "../config/expedition";
 import type { ExpeditionRun } from "../systems/ExpeditionRun";
+import { isMobileUi } from "../systems/controls";
 import { Button, text } from "./widgets";
 
 export function buildExpeditionRoute(
@@ -56,7 +57,7 @@ export function buildExpeditionRoute(
     cards.push(new Button(scene, center, 600, 350, 45, `Chốt chuyến · Nhận ${coinCount} xu`, () => choose("withdraw"), EXPEDITION_COLOR, true));
   }
   root.add(cards);
-  const touch = window.matchMedia("(pointer: coarse)").matches;
+  const touch = isMobileUi();
   root.add(text(scene, center, 675, touch ? "Chạm vào tuyến để tiếp tục" : "1–3 chọn tuyến  ·  A/D và Enter để xác nhận", 14, "#aebfcf", "700").setOrigin(0.5));
   return cards;
 }

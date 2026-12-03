@@ -5,7 +5,7 @@ import { getHeroSkinDisplay, getHeroSkins, setSelectedSkin, SIGNATURE_SKINS } fr
 import type { Actor, Hit } from "../entities/Actor";
 import { ARMOR_CORES, type CoreLoadoutEntry, CORE_FAMILIES, CORE_RANK_LABEL, coreArtKey, coreRankText, heroCores, nextCoreRank, RARITY_COLORS } from "../systems/armorCores";
 import { Enemy } from "../entities/Enemy";
-import { setSceneFlag, setTouchOverlayHidden } from "../systems/controls";
+import { isMobileUi, setSceneFlag, setTouchOverlayHidden } from "../systems/controls";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { Button, text } from "../ui/widgets";
@@ -62,6 +62,8 @@ export class TrainingScene extends GameScene {
   private skinButton!: Button;
   private ultimatePreview!: Phaser.GameObjects.Text;
   private coreModal?: Phaser.GameObjects.Container;
+  private dummyAttackBtn?: Button;
+  private infiniteEnergyBtn?: Button;
 
   constructor() {
     super("training");
@@ -188,33 +190,41 @@ export class TrainingScene extends GameScene {
   }
 
   private setupTrainingUI() {
-    // Bottom Left: Back Button (clear of Hero HUD and fighting area)
-    new Button(this, 88, 684, 128, 34, "← Về sảnh", () => this.toMenu()).setDepth(150);
+    const mobile = isMobileUi();
+    // Back Button: top-left below Hero HUD on mobile so it clears #touchStick, bottom-left on desktop
+    new Button(this, mobile ? 92 : 88, mobile ? 148 : 684, 128, 34, "← Về sảnh", () => this.toMenu()).setDepth(150);
 
     // Top Center Header: clear of Hero HUD (24..394) and DPS Box (955..1175)
     this.add.rectangle(670, 57, 465, 84, 0x090f19, 0.92).setStrokeStyle(1, 0x354552);
     text(this, 670, 33, "VÕ ĐƯỜNG", 22, "#eaf5f7", "900").setOrigin(0.5);
 
     this.shortcutBar = this.add.container(670, 57);
-    const guide1 = text(
-      this,
-      0,
-      0,
-      "[F1] Quái đánh: TẮT  ·  [F2] Vô hạn NL: TẮT",
-      13,
-      "#9fb8cc",
-      "700",
-    ).setOrigin(0.5);
-    const guide2 = text(
-      this,
-      0,
-      20,
-      "[F3] Lắp lõi · [F4] Đổi quái · [Esc] Về sảnh",
-      12,
-      "#9fb8cc",
-      "700",
-    ).setOrigin(0.5);
-    this.shortcutBar.add([guide1, guide2]);
+    if (mobile) {
+      this.dummyAttackBtn = new Button(this, -152, 16, 138, 30, "", () => this.toggleDummyAttack(), 0xff9aae, true);
+      this.infiniteEnergyBtn = new Button(this, 0, 16, 146, 30, "", () => this.toggleInfiniteEnergy(), 0x7af3f1, true);
+      const cycleDummyBtn = new Button(this, 152, 16, 138, 30, "Đổi bia tập", () => this.cycleDummyType(), 0xffc276, true);
+      this.shortcutBar.add([this.dummyAttackBtn, this.infiniteEnergyBtn, cycleDummyBtn]);
+    } else {
+      const guide1 = text(
+        this,
+        0,
+        0,
+        "[F1] Quái đánh: TẮT  ·  [F2] Vô hạn NL: TẮT",
+        13,
+        "#9fb8cc",
+        "700",
+      ).setOrigin(0.5);
+      const guide2 = text(
+        this,
+        0,
+        20,
+        "[F3] Lắp lõi · [F4] Đổi quái · [Esc] Về sảnh",
+        12,
+        "#9fb8cc",
+        "700",
+      ).setOrigin(0.5);
+      this.shortcutBar.add([guide1, guide2]);
+    }
     this.skinButton = new Button(this, 548, 126, 220, 38, "", () => this.cycleTrainingSkin(), 0x7af3f1, true);
     new Button(this, 734, 126, 140, 38, "Nạp tuyệt kỹ", () => this.primeUltimate(), 0xffc276, true);
     new Button(this, 864, 126, 108, 38, "Lắp lõi", () => this.openQuickCoreSelector(), 0x9cf0b7, true);
@@ -225,8 +235,8 @@ export class TrainingScene extends GameScene {
     this.refreshTrainingSkin();
     this.maxComboDamage = this.records.get(this.recordKey()) ?? 0;
 
-    // DPS & Combo metrics box at top right (clear of DOM fullscreen button at x=1220..1268)
-    const box = this.add.container(1065, 52);
+    // DPS & Combo metrics box at top right (clear of DOM fullscreen button / pause pill)
+    const box = this.add.container(mobile ? 1050 : 1065, 52);
     const bg = this.add.rectangle(0, 4, 220, 84, 0x090f19, 0.92).setStrokeStyle(1, 0x354552);
     this.dpsText = text(this, -96, -24, "DPS  0", 18, "#7af3f1", "900");
     this.statusText = text(this, -96, 0, "Sát thương combo  0\nKỷ lục bộ này  0", 12, "#afc0cb", "700");
@@ -339,8 +349,11 @@ export class TrainingScene extends GameScene {
     this.dojoPanel.select(hero.def.id, hero.skinId, this.drillId);
     const skins = getHeroSkins(hero.def.id);
     const number = skins.findIndex((choice) => choice.id === skin.skinId) + 1;
-    this.skinButton.setCaption(`SKIN ${number}/${skins.length} · ${skin.name} [F5]`).setAccent(skin.color);
-    const ultimate = `U / I · ${hero.def.skills.ultimate.name}`;
+    const mobile = isMobileUi();
+    this.skinButton.setCaption(
+      mobile ? `SKIN ${number}/${skins.length} · ${skin.name}` : `SKIN ${number}/${skins.length} · ${skin.name} [F5]`,
+    ).setAccent(skin.color);
+    const ultimate = `${mobile ? "Tuyệt kỹ" : "U / I"} · ${hero.def.skills.ultimate.name}`;
     const signature = skin.signature ? `  ·  Tuyệt kỹ skin: ${skin.signature.name}` : "";
     this.ultimatePreview.setText(`${ultimate}${signature}`).setColor(hex(skin.light));
   }
@@ -353,6 +366,11 @@ export class TrainingScene extends GameScene {
   }
 
   private updateShortcutText() {
+    if (isMobileUi()) {
+      this.dummyAttackBtn?.setCaption(`Quái đánh: ${this.dummyAttack ? "BẬT" : "TẮT"}`).setSelected(this.dummyAttack);
+      this.infiniteEnergyBtn?.setCaption(`Vô hạn NL: ${this.infiniteEnergy ? "BẬT" : "TẮT"}`).setSelected(this.infiniteEnergy);
+      return;
+    }
     const guide = this.shortcutBar.getAt(0) as Phaser.GameObjects.Text;
     if (guide) {
       guide.setText(
@@ -446,7 +464,7 @@ export class TrainingScene extends GameScene {
     root.add([
       new Button(this, 420, 668, 180, 44, "‹ Trang trước", () => changePage(-1)),
       new Button(this, 860, 668, 180, 44, "Trang sau ›", () => changePage(1)),
-      new Button(this, GAME_WIDTH / 2, 668, 180, 44, "Đóng (Esc)", () => this.closeCoreSelector()),
+      new Button(this, GAME_WIDTH / 2, 668, 180, 44, isMobileUi() ? "Đóng" : "Đóng (Esc)", () => this.closeCoreSelector()),
       text(this, 76, 666, `Trang ${this.corePage + 1}/${pages}  ·  ${hero.equippedCores.length} lõi đã lắp`, 14, "#a9bed0", "700").setOrigin(0, 0.5),
     ]);
 

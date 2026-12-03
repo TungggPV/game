@@ -11,7 +11,7 @@ import type { Enemy } from "../entities/Enemy";
 import { OperationBoss } from "../entities/OperationBoss";
 import type { Hero } from "../entities/Hero";
 import { addImg, hasTex, heroArtKey } from "../systems/assets";
-import { setSceneFlag, setTouchOverlayHidden, syncTouchHud } from "../systems/controls";
+import { isMobileUi, setSceneFlag, setTouchOverlayHidden, syncTouchHud } from "../systems/controls";
 import { expDecay } from "../systems/motionSynth";
 import { getOperationRecord, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
@@ -225,8 +225,7 @@ export class UIScene extends Phaser.Scene {
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.pauseKeys = [K.P, K.ESC].map((k) => this.input.keyboard!.addKey(k));
 
-    const isMobileTouch = window.matchMedia("(pointer: coarse) and (orientation: landscape)").matches
-      || document.body.classList.contains("force-mobile");
+    const isMobileTouch = isMobileUi();
     if (this.game_.mode !== "training" && !isMobileTouch) {
       const pauseX = this.game_.heroes.length > 1 ? 418 : GAME_WIDTH - 96;
       const pauseBtn = this.add.container(pauseX, 34);
@@ -244,6 +243,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private buildPanel(hero: Hero, index: number): Panel {
+    const mobile = isMobileUi();
     const right = index === 1;
     const x = right ? GAME_WIDTH - 76 : 24;
     const dir = right ? -1 : 1;
@@ -252,7 +252,7 @@ export class UIScene extends Phaser.Scene {
     const root = this.add.container(0, 0);
 
     const px0 = right ? x - 334 : x;
-    root.add(plate(this.add.graphics(), px0, 16, 334, 132, color));
+    root.add(plate(this.add.graphics(), px0, 16, 334, mobile ? 96 : 132, color));
     const px = x + dir * 47;
     const runeKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     const portraitSigil = hasTex(this, runeKey)
@@ -262,7 +262,7 @@ export class UIScene extends Phaser.Scene {
     const portraitKey = hasTex(this, skin.artKey) ? skin.artKey : heroArtKey(hero.def.id, "default");
     const portrait = addImg(this, px, 62, portraitKey).setFlipX(right);
     portrait.setScale(Math.min(65 / portrait.width, 65 / portrait.height));
-    const playerTag = text(this, px, 106, `P${index + 1}`, 12, hex(color), "800").setOrigin(0.5);
+    const playerTag = text(this, px, mobile ? 98 : 106, `P${index + 1}`, 12, hex(color), "800").setOrigin(0.5);
     root.add([ring, ...(portraitSigil ? [portraitSigil] : []), portrait, playerTag]);
 
     const bx = right ? px0 + 14 : x + 96;
@@ -271,50 +271,60 @@ export class UIScene extends Phaser.Scene {
     const title = text(this, alignX, 25, titleStr, 15, "#eaf5f7", "900").setOrigin(right ? 1 : 0, 0);
     title.setScale(Math.min(1, BAR_W / title.width));
     root.add(title);
-    root.add(this.add.rectangle(bx, 49, BAR_W, 6, 0x273440).setOrigin(0, 0));
-    const hpTrail = this.add.rectangle(bx, 49, BAR_W, 6, 0xff6a73).setOrigin(0, 0);
-    const hp = this.add.rectangle(bx, 49, BAR_W, 6, MINT).setOrigin(0, 0);
-    const hpText = text(this, bx, 59, "", 11, "#e0ebf1", "800").setOrigin(0, 0);
+    const hpH = mobile ? 9 : 6;
+    const enH = mobile ? 5 : 3;
+    root.add(this.add.rectangle(bx, 49, BAR_W, hpH, 0x273440).setOrigin(0, 0));
+    const hpTrail = this.add.rectangle(bx, 49, BAR_W, hpH, 0xff6a73).setOrigin(0, 0);
+    const hp = this.add.rectangle(bx, 49, BAR_W, hpH, MINT).setOrigin(0, 0);
+    const hpText = text(this, bx, mobile ? 62 : 59, "", mobile ? 12 : 11, "#e0ebf1", "800").setOrigin(0, 0);
     root.add([hpTrail, hp, hpText]);
-    root.add(this.add.rectangle(bx, 77, BAR_W, 3, 0x273440).setOrigin(0, 0));
-    const energy = this.add.rectangle(bx, 77, BAR_W, 3, color).setOrigin(0, 0);
-    const energyText = text(this, bx + BAR_W, 59, "", 11, "#a8c6d8", "800").setOrigin(1, 0);
+    root.add(this.add.rectangle(bx, mobile ? 82 : 77, BAR_W, enH, 0x273440).setOrigin(0, 0));
+    const energy = this.add.rectangle(bx, mobile ? 82 : 77, BAR_W, enH, color).setOrigin(0, 0);
+    const energyText = text(this, bx + BAR_W, mobile ? 62 : 59, "", mobile ? 12 : 11, "#a8c6d8", "800").setOrigin(1, 0);
     root.add([energy, energyText]);
 
     const coinText = this.game_.mode === "training" || this.game_.mode === "pk"
       ? undefined
-      : text(this, px + 7, 126, "0", 11, "#ffc276", "800").setOrigin(0, 0.5);
-    if (coinText) root.add([addImg(this, px - 8, 126, "item_coin").setDisplaySize(13, 13), coinText]);
+      : text(this, px + 7, mobile ? 99 : 126, "0", 11, "#ffc276", "800").setOrigin(0, 0.5);
+    if (coinText && !mobile) root.add([addImg(this, px - 8, 126, "item_coin").setDisplaySize(13, 13), coinText]);
+    else if (coinText && mobile) {
+      coinText.setPosition(bx + 15, 99);
+      root.add([addImg(this, bx + 5, 99, "item_coin").setDisplaySize(13, 13), coinText]);
+    }
 
     const slots: Panel["slots"] = [];
-    const runeKeySlot = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
-    SLOTS.forEach((slot, i) => {
-      const sx = bx + 23 + i * 58;
-      const sy = 111;
-      const isUlt = slot === "ultimate";
-      const ultHalo =
-        isUlt && hasTex(this, runeKeySlot)
-          ? addImg(this, sx, sy, runeKeySlot)
-              .setTint(color)
-              .setBlendMode(Phaser.BlendModes.ADD)
-              .setScale(runeKeySlot === "fx_arcane_rune" ? 0.24 : 0.17)
-              .setAlpha(0)
-          : undefined;
-      const frame = this.add.rectangle(sx, sy, 45, 45, 0x101d2a, 0.94).setStrokeStyle(1, isUlt ? MINT : EDGE, 0.82);
-      const crest = skinCrestKey(skin.skinId);
-      const iconKey = isUlt && skin.signature && hasTex(this, crest) ? crest : `${hero.def.id}_icon_${slot}`;
-      const icon = addImg(this, sx, sy, iconKey).setDisplaySize(39, 39);
-      const baseScaleX = icon.scaleX;
-      const baseScaleY = icon.scaleY;
-      const cdMask = this.add.rectangle(sx, sy + 21.5, 43, 0, 0x02060e, 0.76).setOrigin(0.5, 1);
-      const cdLine = this.add.rectangle(sx, sy + 21.5, 43, 2, color, 0.92).setOrigin(0.5, 0.5).setVisible(false);
-      const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
-      const keyBg = this.add.rectangle(sx + 17, sy + 18, 16, 14, INK, 0.97).setStrokeStyle(1, EDGE);
-      const keyLabel = text(this, sx + 17, sy + 18, SLOT_KEYS[index as 0 | 1][i], 10, "#e6f7ff", "800").setOrigin(0.5);
-      if (ultHalo) root.add(ultHalo);
-      root.add([frame, icon, cdMask, cdLine, cd, keyBg, keyLabel]);
-      slots.push({ icon, baseScaleX, baseScaleY, sx, sy, cdMask, cdLine, cd, frame, ultHalo, slot });
-    });
+    if (!mobile) {
+      const runeKeySlot = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
+      SLOTS.forEach((slot, i) => {
+        const sx = bx + 23 + i * 58;
+        const sy = 111;
+        const isUlt = slot === "ultimate";
+        const ultHalo =
+          isUlt && hasTex(this, runeKeySlot)
+            ? addImg(this, sx, sy, runeKeySlot)
+                .setTint(color)
+                .setBlendMode(Phaser.BlendModes.ADD)
+                .setScale(runeKeySlot === "fx_arcane_rune" ? 0.24 : 0.17)
+                .setAlpha(0)
+            : undefined;
+        const frame = this.add.rectangle(sx, sy, 45, 45, 0x101d2a, 0.94).setStrokeStyle(1, isUlt ? MINT : EDGE, 0.82);
+        const crest = skinCrestKey(skin.skinId);
+        const iconKey = isUlt && skin.signature && hasTex(this, crest) ? crest : `${hero.def.id}_icon_${slot}`;
+        const icon = addImg(this, sx, sy, iconKey).setDisplaySize(39, 39);
+        const baseScaleX = icon.scaleX;
+        const baseScaleY = icon.scaleY;
+        const cdMask = this.add.rectangle(sx, sy + 21.5, 43, 0, 0x02060e, 0.76).setOrigin(0.5, 1);
+        const cdLine = this.add.rectangle(sx, sy + 21.5, 43, 2, color, 0.92).setOrigin(0.5, 0.5).setVisible(false);
+        const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
+        const keyBg = this.add.rectangle(sx + 17, sy + 18, 16, 14, INK, 0.97).setStrokeStyle(1, EDGE);
+        const keyLabel = text(this, sx + 17, sy + 18, SLOT_KEYS[index as 0 | 1][i], 10, "#e6f7ff", "800").setOrigin(0.5);
+        if (ultHalo) root.add(ultHalo);
+        root.add([frame, icon, cdMask, cdLine, cd, keyBg, keyLabel]);
+        slots.push({ icon, baseScaleX, baseScaleY, sx, sy, cdMask, cdLine, cd, frame, ultHalo, slot });
+      });
+    } else {
+      root.setScale(1.18);
+    }
 
     const initHpRatio = Math.max(0, hero.hp / hero.maxHp);
     return {
@@ -732,7 +742,7 @@ export class UIScene extends Phaser.Scene {
     const fromLeft = idx === 0;
     const dir = fromLeft ? 1 : -1;
     const baseX = fromLeft ? 24 : GAME_WIDTH - 24;
-    const baseY = 172;
+    const baseY = isMobileUi() ? 150 : 172;
     const w = 296;
     const h = 56;
     const cut = 12;
@@ -779,8 +789,10 @@ export class UIScene extends Phaser.Scene {
 
     const tx = fromLeft ? 64 : -64;
     const align = fromLeft ? 0 : 1;
-    const slotKey = slot === "skill1" ? (idx === 0 ? "K" : "2") : idx === 0 ? "L" : "3";
-    const sub = text(this, tx, 13, `KỸ NĂNG ${slotKey} · ${hero.def.name.toUpperCase()}`, 10, "#9fe8ff", "900").setOrigin(align, 0.5);
+    const slotLabel = isMobileUi()
+      ? (slot === "skill1" ? "CHIÊU 1" : "CHIÊU 2")
+      : `KỸ NĂNG ${slot === "skill1" ? (idx === 0 ? "K" : "2") : idx === 0 ? "L" : "3"}`;
+    const sub = text(this, tx, 13, `${slotLabel} · ${hero.def.name.toUpperCase()}`, 10, "#9fe8ff", "900").setOrigin(align, 0.5);
     const title = this.add
       .text(tx, 35, skill.name.toUpperCase(), {
         fontFamily: FONT,
@@ -983,7 +995,7 @@ export class UIScene extends Phaser.Scene {
       }
     }
 
-    root.add(text(this, GAME_WIDTH / 2, 640, "Nhấn P hoặc Esc để tiếp tục", 16, "#7f95a8", "700").setOrigin(0.5));
+    root.add(text(this, GAME_WIDTH / 2, 640, isMobileUi() ? "Chạm Tiếp tục để quay lại trận đấu" : "Nhấn P hoặc Esc để tiếp tục", 16, "#7f95a8", "700").setOrigin(0.5));
     const group = new ButtonGroup(this, buttons);
     group.reset();
     this.overlay = { root, group };
@@ -1030,7 +1042,7 @@ export class UIScene extends Phaser.Scene {
       return card;
     });
     root.add(cards);
-    root.add(text(this, GAME_WIDTH / 2, 553, "A / D chọn   ·   Enter xác nhận", 14, "#c7bed9", "700").setOrigin(0.5));
+    root.add(text(this, GAME_WIDTH / 2, 553, isMobileUi() ? "Chạm vào khế ước để chọn" : "A / D chọn   ·   Enter xác nhận", 14, "#c7bed9", "700").setOrigin(0.5));
     const back = new Button(this, GAME_WIDTH / 2, 618, 190, 38, "Rời Khe Nứt", () => this.toMenu(), RIFT_ACCENT, true);
     root.add(back);
     const group = new ButtonGroup(this, cards, true);
@@ -1096,7 +1108,7 @@ export class UIScene extends Phaser.Scene {
       const group = new ButtonGroup(this, buttons, true);
       group.reset();
       this.overlay = { root, group };
-      const touch = window.matchMedia("(pointer: coarse)").matches;
+      const touch = isMobileUi();
       const guide = touch ? "Chạm vào lõi để xác nhận" : "Tab đổi lựa chọn   ·   1–3 chọn nhanh   ·   A/D và Enter";
       content.add(text(this, center, 674, guide, 14, "#b2c4d3", "700").setOrigin(0.5));
       const pages = Math.ceil(draft.upgrades.length / 3);
@@ -1179,7 +1191,7 @@ export class UIScene extends Phaser.Scene {
       return card;
     });
     root.add(buttons);
-    root.add(text(this, GAME_WIDTH / 2, 600, "A/D chọn · J/Enter xác nhận", 16, "#7f95a8", "700").setOrigin(0.5));
+    root.add(text(this, GAME_WIDTH / 2, 600, isMobileUi() ? "Chạm vào thẻ nâng cấp để chọn" : "A/D chọn · J/Enter xác nhận", 16, "#7f95a8", "700").setOrigin(0.5));
     const group = new ButtonGroup(this, buttons, true);
     group.reset();
     this.overlay = { root, group };
@@ -1238,7 +1250,7 @@ export class UIScene extends Phaser.Scene {
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
       this.closeOverlay();
       this.scene.stop(target);
-      setSceneFlag(next === "menu" || next === "dispatch" || next === "frontier" ? "menu" : "game");
+      setSceneFlag(next === "menu" ? "menu" : next === "dispatch" || next === "frontier" ? "subscene" : "game");
       this.scene.start(next, data);
     });
   }

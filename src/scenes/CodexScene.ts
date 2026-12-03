@@ -7,6 +7,7 @@ import { ENEMY_CORE, resolveEnemyArt } from "../config/enemyArt";
 import { heroById } from "../config/heroes";
 import { ALL_ARMOR_CORES, CORE_FAMILIES, coreArtKey, RARITY_COLORS } from "../systems/armorCores";
 import { addImg, hasTex } from "../systems/assets";
+import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { archiveBackdrop, Button, ButtonGroup, text } from "../ui/widgets";
@@ -34,6 +35,7 @@ export class CodexScene extends Phaser.Scene {
   }
 
   create() {
+    setSceneFlag("subscene");
     this.scrollY = 0;
     this.maxScroll = 0;
     this.cameras.main.fadeIn(220, 8, 13, 23);
@@ -42,7 +44,8 @@ export class CodexScene extends Phaser.Scene {
 
     const buttons = TABS.map(([tab, label], index) =>
       new Button(this, 130 + index * 180, 102, 164, 38, label, () => this.switchTab(tab), 0x7af3f1, true));
-    buttons.push(new Button(this, GAME_WIDTH - 130, 102, 164, 38, "← Về sảnh · Esc", () => this.backToMenu(), 0x7af3f1, true));
+    const mobile = isMobileUi();
+    buttons.push(new Button(this, GAME_WIDTH - 130, 102, 164, 38, mobile ? "← Về sảnh" : "← Về sảnh · Esc", () => this.backToMenu(), 0x7af3f1, true));
 
     const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
     maskShape.fillStyle(0xffffff).fillRect(47, this.viewTop - 1, GAME_WIDTH - 94, this.viewHeight + 2);
@@ -51,7 +54,7 @@ export class CodexScene extends Phaser.Scene {
 
     this.scrollTrack = this.add.rectangle(GAME_WIDTH - 26, this.viewTop + this.viewHeight / 2, 4, this.viewHeight, 0x32445a, 0.7).setVisible(false);
     this.scrollThumb = this.add.rectangle(GAME_WIDTH - 26, this.viewTop, 4, 80, 0x7af3f1, 0.9).setOrigin(0.5, 0).setVisible(false);
-    text(this, 48, GAME_HEIGHT - 32, "Kéo, cuộn hoặc dùng ↑ / ↓ để xem thêm", 13, "#a9baca", "600");
+    text(this, 48, GAME_HEIGHT - 32, mobile ? "Kéo lên / xuống để xem thêm" : "Kéo, cuộn hoặc dùng ↑ / ↓ để xem thêm", 13, "#a9baca", "600");
 
     this.renderContent();
 

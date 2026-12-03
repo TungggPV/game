@@ -4,7 +4,7 @@ import { EXPEDITION_COLOR, EXPEDITION_LENGTH, EXPEDITION_FINISH_BONUS } from "..
 import { HEROES, getSelectedSkin, type HeroDef } from "../config/heroes";
 import { coreArtKey, heroCores } from "../systems/armorCores";
 import { addImg, hasTex, heroArtKey } from "../systems/assets";
-import { setSceneFlag } from "../systems/controls";
+import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { music } from "../systems/music";
 import { loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
@@ -28,7 +28,7 @@ export class FrontierScene extends Phaser.Scene {
   private get selected(): HeroDef { return HEROES[this.hero]; }
 
   create() {
-    setSceneFlag("menu");
+    setSceneFlag("subscene");
     music.start("menu");
     const key = this.textures.exists("frontier_vista") ? "frontier_vista" : "bg_orbit_vista";
     const art = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, key);
@@ -46,8 +46,10 @@ export class FrontierScene extends Phaser.Scene {
     text(this, 65, 402, `Chinh phục cả chuyến  ·  Thưởng thêm ${EXPEDITION_FINISH_BONUS} xu`, 15, "#ffcf9a", "700");
     new Button(this, 319, 479, 505, 58, "XUẤT PHÁT", () => this.launch(), EXPEDITION_COLOR).setSelected(true);
     new Button(this, 125, 680, 155, 40, "Về sảnh", () => this.back(), EXPEDITION_COLOR, true);
-    if (!window.matchMedia("(pointer: coarse)").matches) {
+    if (!isMobileUi()) {
       text(this, 640, 680, "A/D  Đổi chiến binh  ·  1/2  Chọn lõi  ·  Enter  Xuất phát", 13, "#aebfcf", "700").setOrigin(0.5);
+    } else {
+      text(this, 640, 680, "Chạm chọn chiến binh và lõi khởi đầu, sau đó bấm Xuất phát", 13, "#aebfcf", "700").setOrigin(0.5);
     }
     this.renderSelection();
     this.cameras.main.fadeIn(260, 6, 12, 25);

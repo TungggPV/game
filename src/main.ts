@@ -15,14 +15,18 @@ import { getGameAudioContext } from "./systems/music";
 bindTouchControls();
 
 const params = new URLSearchParams(window.location.search);
-if (params.get("mobile") === "1") {
+const forceMobile = params.get("mobile") === "1";
+if (forceMobile) {
   document.body.classList.add("force-mobile");
 }
 
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isNative = Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
-if (isIOS || isNative || !document.documentElement.requestFullscreen) {
+if (forceMobile || isIOS || isNative || window.matchMedia("(pointer: coarse)").matches) {
+  document.body.classList.add("mobile-ui");
+}
+if (forceMobile || isIOS || isNative || !document.documentElement.requestFullscreen) {
   document.body.classList.add("no-fullscreen");
 }
 

@@ -4,7 +4,7 @@ import { STAGES } from "../config/content";
 import { heroById } from "../config/heroes";
 import { OPERATION_BOSSES } from "../config/operationBosses";
 import { FIELD_CONTRACTS, MEDALS, OPERATIONS, OPERATION_DIFFICULTIES, operationById, parseOperationDifficulty, type OperationDifficulty, type OperationId } from "../config/operations";
-import { setSceneFlag } from "../systems/controls";
+import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { music } from "../systems/music";
 import { claimFieldContract, getOperationRecord, loadProgress } from "../systems/progress";
 import { coreArtKey, heroCores, type ArmorCore } from "../systems/armorCores";
@@ -43,7 +43,7 @@ export class DispatchScene extends Phaser.Scene {
   }
 
   create() {
-    setSceneFlag("menu");
+    setSceneFlag("subscene");
     music.start("menu");
     const key = this.textures.exists("dispatch_backdrop") ? "dispatch_backdrop" : "lobby_hangar";
     const art = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, key);
@@ -63,7 +63,7 @@ export class DispatchScene extends Phaser.Scene {
     new Button(this, 135, 675, 174, 42, "Về sảnh", () => this.leave("menu"), CYAN, true);
     new Button(this, 1145, 675, 174, 42, "Xưởng Giáp", () => this.leave("workshop"), 0xffc477, true);
     this.keyboardHint = text(this, 640, 674, "", 13, MUTED, "600").setOrigin(0.5);
-    this.keyboardHint.setVisible(!window.matchMedia("(pointer: coarse)").matches);
+    this.keyboardHint.setVisible(!isMobileUi());
     this.renderContent();
     this.cameras.main.fadeIn(220, 5, 13, 23);
 

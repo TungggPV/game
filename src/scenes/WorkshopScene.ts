@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { FONT, GAME_WIDTH, hex } from "../config/constants";
 import { addImg } from "../systems/assets";
+import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { loadProgress, saveProgress, unlockEntry } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { archiveBackdrop, Button, ButtonGroup, text } from "../ui/widgets";
@@ -61,6 +62,7 @@ export class WorkshopScene extends Phaser.Scene {
   }
 
   create() {
+    setSceneFlag("subscene");
     this.cameras.main.fadeIn(220, 8, 13, 23);
     archiveBackdrop(this, "lobby_hangar");
     text(this, 48, 29, "XƯỞNG GIÁP", 47, "#f2f7f9", "900").setStroke("#080d17", 0);
@@ -114,8 +116,12 @@ export class WorkshopScene extends Phaser.Scene {
       buttons.push(buyBtn);
     });
 
-    const backBtn = new Button(this, 150, 619, 204, 42, this.dispatch ? "← Về điều phối · Esc" : "← Về sảnh · Esc", () => this.backToMenu(), 0x7af3f1, true);
-    text(this, 1232, 688, "A / D hoặc ← / →  Chọn     Enter  Xác nhận", 13, "#a9baca", "600").setOrigin(1, 0);
+    const mobile = isMobileUi();
+    const backText = this.dispatch
+      ? (mobile ? "← Về điều phối" : "← Về điều phối · Esc")
+      : (mobile ? "← Về sảnh" : "← Về sảnh · Esc");
+    const backBtn = new Button(this, 150, 619, 204, 42, backText, () => this.backToMenu(), 0x7af3f1, true);
+    text(this, 1232, 688, mobile ? "Chạm vào thẻ để nâng cấp giáp" : "A / D hoặc ← / →  Chọn     Enter  Xác nhận", 13, "#a9baca", "600").setOrigin(1, 0);
     buttons.push(backBtn);
 
     this.group = new ButtonGroup(this, buttons, true);

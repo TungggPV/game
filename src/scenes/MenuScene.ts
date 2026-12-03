@@ -8,12 +8,13 @@ import {
 } from "../config/heroes";
 import { RIFT_WAVES } from "../config/rift";
 import { addImg, hasTex, heroKey, setTex } from "../systems/assets";
-import { setSceneFlag } from "../systems/controls";
+import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
+import { mountMobileLobby, unmountMobileLobby } from "../ui/mobileLobby";
 import { skinCrestKey } from "../ui/skinCrests";
 import { Button } from "../ui/widgets";
 
@@ -231,11 +232,15 @@ export class MenuScene extends Phaser.Scene {
     this.input.once("pointerdown", unlockSound);
     this.input.keyboard?.once("keydown", unlockSound);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      unmountMobileLobby();
       this.input.off("pointerdown", unlockSound);
       this.input.keyboard?.off("keydown", unlockSound);
     });
 
     this.setMode(this.mode, true);
+    if (isMobileUi()) {
+      mountMobileLobby(this, this);
+    }
   }
 
   update(timeMs: number) {
@@ -740,5 +745,39 @@ export class MenuScene extends Phaser.Scene {
         sameHeroAllowed: this.pkAllowSameHero,
       });
     });
+  }
+
+  launchFromMobile(opts: {
+    mode: GameMode | "dispatch" | "frontier";
+    heroId: string;
+    botDifficulty?: "easy" | "normal" | "hard";
+  }) {
+    if (this.transitioning) return;
+    this.transitioning = true;
+    unmountMobileLobby();
+    if (opts.mode === "dispatch" || opts.mode === "frontier") {
+      this.scene.start(opts.mode, { heroId: opts.heroId });
+      return;
+    }
+    const mode = opts.mode;
+    const opp = HEROES.find((h) => h.id !== opts.heroId)?.id ?? opts.heroId;
+    const heroes = mode === "pk" ? [opts.heroId, opp] : [opts.heroId];
+    this.cameras.main.fadeOut(220, 2, 7, 13);
+    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      this.scene.start("game", {
+        mode,
+        heroes,
+        botDifficulty: mode === "pk" ? opts.botDifficulty ?? "normal" : undefined,
+        handicaps: mode === "pk" ? [1.0, 1.0] : undefined,
+        sameHeroAllowed: true,
+      });
+    });
+  }
+
+  launchTrainingFromMobile(heroId: string) {
+    if (this.transitioning) return;
+    this.transitioning = true;
+    unmountMobileLobby();
+    this.scene.start("training", { mode: "training", heroes: [heroId] });
   }
 }

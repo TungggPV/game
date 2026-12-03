@@ -279,6 +279,15 @@ export const setSceneFlag = (scene: string) => {
   document.body.dataset.scene = scene;
 };
 
+export const isMobileUi = (): boolean => {
+  if (typeof document === "undefined" || typeof window === "undefined") return false;
+  return (
+    document.body.classList.contains("mobile-ui")
+    || document.body.classList.contains("force-mobile")
+    || window.matchMedia("(pointer: coarse)").matches
+  );
+};
+
 export class PlayerControls implements Controls {
   private keys: Record<Action, Phaser.Input.Keyboard.Key[]>;
   private pending = new Set<Action>();
