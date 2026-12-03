@@ -1,97 +1,12 @@
-import { PALETTE, type HeroElement, type Palette } from "../systems/Fx";
-import { heroArtKey } from "../systems/assets";
+import type { HeroElement } from "../systems/Fx";
 import type { SkillSlot } from "./constants";
+import type { HeroSkinDef } from "./heroSkins";
 
-export type ArmorSkinId = "default" | "legendary";
-
-export type ArmorSkinDef = {
-  id: ArmorSkinId;
-  name: string;
-};
-
-export type HeroSkinDef = {
-  name: string;
-  title: string;
-  color: number;
-  light: number;
-  dark: number;
-};
-
-export const ARMOR_SKINS: ArmorSkinDef[] = [
-  { id: "default", name: "Nguyên Bản" },
-  { id: "legendary", name: "Huyền Thoại" },
-];
-
-const SKIN_STORAGE_KEY = "element-armor.skin.v3";
-let cachedSkin: ArmorSkinId | null = null;
-
-export const getSelectedSkin = (): ArmorSkinId => {
-  if (cachedSkin) return cachedSkin;
-  try {
-    const raw = localStorage.getItem(SKIN_STORAGE_KEY) as ArmorSkinId | null;
-    if (raw && ARMOR_SKINS.some((s) => s.id === raw)) {
-      cachedSkin = raw;
-      return cachedSkin;
-    }
-  } catch {}
-  cachedSkin = "default";
-  return cachedSkin;
-};
-
-export const getSkinDef = (id: ArmorSkinId = getSelectedSkin()): ArmorSkinDef =>
-  ARMOR_SKINS.find((s) => s.id === id) ?? ARMOR_SKINS[0];
-
-export const cycleSelectedSkin = (): ArmorSkinDef => {
-  const cur = getSelectedSkin();
-  const idx = ARMOR_SKINS.findIndex((s) => s.id === cur);
-  const next = ARMOR_SKINS[(idx + 1) % ARMOR_SKINS.length];
-  cachedSkin = next.id;
-  try {
-    localStorage.setItem(SKIN_STORAGE_KEY, next.id);
-  } catch {}
-  return next;
-};
-
-export type HeroSkinDisplay = {
-  isSkin: boolean;
-  skinId: ArmorSkinId;
-  name: string;
-  title: string;
-  color: number;
-  light: number;
-  dark: number;
-  artKey: string;
-  palette: Palette;
-};
-
-export const getHeroSkinDisplay = (hero: HeroDef, skinId: ArmorSkinId = getSelectedSkin()): HeroSkinDisplay => {
-  const basePal = PALETTE[hero.element];
-  if (skinId === "legendary") {
-    const ls = hero.legendarySkin;
-    return {
-      isSkin: true,
-      skinId,
-      name: ls.name,
-      title: ls.title,
-      color: ls.color,
-      light: ls.light,
-      dark: ls.dark,
-      artKey: heroArtKey(hero.id, skinId),
-      palette: { main: ls.color, light: ls.light, dark: ls.dark },
-    };
-  }
-  return {
-    isSkin: false,
-    skinId: "default",
-    name: "Nguyên Bản",
-    title: hero.role,
-    color: hero.color,
-    light: basePal.light,
-    dark: basePal.dark,
-    artKey: heroArtKey(hero.id, "default"),
-    palette: basePal,
-  };
-};
+export {
+  ARMOR_SKINS, SIGNATURE_SKINS, cycleSelectedSkin, getHeroSkinDisplay, getHeroSkins,
+  getSelectedSkin, getSkinDef, resolveHeroSkin, setSelectedSkin,
+} from "./heroSkins";
+export type { ArmorSkinDef, ArmorSkinId, HeroSkinDef, HeroSkinDisplay, SkinSignature } from "./heroSkins";
 
 export type StatusKind = "burn" | "poison" | "slow" | "stun";
 

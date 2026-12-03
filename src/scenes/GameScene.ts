@@ -1,8 +1,12 @@
 import Phaser from "phaser";
-import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, loadBest, type GameMode } from "../config/constants";
-import { STAGES, UPGRADES, type EnemyType, type StageDef, type Upgrade } from "../config/content";
-import { ARMOR_CORES, type ArmorCore } from "../systems/armorCores";
-import { heroById, type SkillDef } from "../config/heroes";
+import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, type GameMode } from "../config/constants";
+import { STAGES, type EnemyType, type StageDef, type Upgrade } from "../config/content";
+import { ENEMY_CORE } from "../config/enemyArt";
+import { EXPEDITION_FINISH_BONUS, EXPEDITION_LENGTH } from "../config/expedition";
+import { MEDALS, operationById, parseOperationDifficulty, type OperationDifficulty, type OperationId } from "../config/operations";
+import { RIFT_ACCENT, RIFT_CONTRACTS, RIFT_STAGE, RIFT_WAVES, type RiftContract } from "../config/rift";
+import { ALL_ARMOR_CORES, CORE_RANK_LABEL, heroCores, supportsCore, type ArmorCore, type CoreDraftOptions, type CoreLoadoutEntry, type CoreRank } from "../systems/armorCores";
+import { getHeroSkinDisplay, heroById, type ArmorSkinId, type SkillDef } from "../config/heroes";
 import type { Actor, Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import { Hero } from "../entities/Hero";
@@ -11,14 +15,18 @@ import { EventCallbacks } from "../systems/callbacks";
 import { CombatSystem } from "../systems/combat";
 import { BotControls, consumeTouch, type Controls, PlayerControls, setSceneFlag } from "../systems/controls";
 import { FieldSystem } from "../systems/fields";
-import { Fx, PALETTE, type Palette } from "../systems/Fx";
+import { Fx, type Palette } from "../systems/Fx";
 import { HazardSystem } from "../systems/hazards";
 import { expDecay, FramePacer } from "../systems/motionSynth";
 import { PickupSystem } from "../systems/pickups";
-import { addCoins, loadProgress, saveDailyRecord, saveEndlessScore, saveProgress, unlockEntry } from "../systems/progress";
+import { loadProgress, recordFieldRun, saveDailyRecord, saveEndlessScore, saveExpeditionRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
 import { ProjectileSystem, type ProjectileSpec } from "../systems/projectiles";
 import { CombatPostFXPipeline, installCombatPostFX, registerVfxShaders } from "../systems/shaders";
 import { sfx } from "../systems/sfx";
+import { StageBackdrop } from "../systems/StageBackdrop";
+import { RiftArena } from "../systems/RiftArena";
+import { OperationRun } from "../systems/OperationRun";
+import { ExpeditionRun } from "../systems/ExpeditionRun";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
 import { SpawnDirector } from "../systems/spawnDirector";
@@ -30,9 +38,15 @@ export type GameData = {
   botDifficulty?: "easy" | "normal" | "hard";
   handicaps?: [number, number];
   sameHeroAllowed?: boolean;
+  trialSkin?: ArmorSkinId;
+  operationId?: OperationId;
+  operationDifficulty?: OperationDifficulty;
+  operationStarter?: string;
+  expeditionStarter?: string;
 };
-export type Phase = "intro" | "fight" | "advance" | "stageClear" | "upgrade" | "pkIntro" | "pkFight" | "roundEnd" | "over";
-export type ResultData = { win: boolean; title: string; detail: string; score: number; best: number; mode: GameMode };
+export type Phase = "intro" | "fight" | "advance" | "stageClear" | "upgrade" | "route" | "extract" | "pkIntro" | "pkFight" | "roundEnd" | "over";
+export type ResultData = { win: boolean; title: string; detail: string; score: number; best: number; mode: GameMode; trophy?: OperationTrophy };
+type CoreDraftSource = "stage" | "wave" | "timeRift" | "expedition";
 
 export class GameScene extends Phaser.Scene {
   mode: GameMode = "solo";
@@ -86,24 +100,25 @@ export class GameScene extends Phaser.Scene {
     timerText: Phaser.GameObjects.Text;
   };
   private props: EnvironmentProp[] = [];
-  private bgVista?: Phaser.GameObjects.TileSprite;
-  private bgMid?: Phaser.GameObjects.TileSprite;
-  private bgDeck?: Phaser.GameObjects.TileSprite;
-  private bgScale = 1;
-  private dustEmitter?: Phaser.GameObjects.Particles.ParticleEmitter;
-  private dustFgEmitter?: Phaser.GameObjects.Particles.ParticleEmitter;
-  private lampCones: Phaser.GameObjects.Image[] = [];
-  private neonGlows: { img: Phaser.GameObjects.Image; baseAlpha: number; speed: number; seed: number }[] = [];
-  private weatherSprites: Array<{ img: Phaser.GameObjects.Image; speed: number; seed: number; kind: string }> = [];
+  private backdrop?: StageBackdrop;
+  private riftArena?: RiftArena;
+  operation?: OperationRun;
+  operationId?: OperationId;
+  operationStarter?: string;
+  expedition?: ExpeditionRun;
+  expeditionStarter?: string;
+  private operationDifficulty: OperationDifficulty = "normal";
+  private defeatedEnemies = 0;
+  riftPacts: RiftContract[] = [];
   private reflectionSprites: Phaser.GameObjects.Image[] = [];
   private dynamicLights: Phaser.GameObjects.Image[] = [];
-  private fgDepthBokeh: Array<{ img: Phaser.GameObjects.Image; baseX: number; y: number; parallax: number }> = [];
-  private stageOrbitSprites: Phaser.GameObjects.Image[] = [];
-  private advanceStreaks: Phaser.GameObjects.Image[] = [];
-  private groundVignette?: Phaser.GameObjects.Rectangle;
-  private pauseKeys: Phaser.Input.Keyboard.Key[] = [];
+  private pauseRequested = false;
   private camLookAhead = 90;
   private stageTransitioning = false;
+  private coreDraft?: CoreDraftOptions & { source: CoreDraftSource };
+  private nextStageCore?: CoreLoadoutEntry;
+  private routePending = false;
+  private trialSkin?: ArmorSkinId;
   postFx?: CombatPostFXPipeline;
 
   constructor(key = "game") {
@@ -114,11 +129,11 @@ export class GameScene extends Phaser.Scene {
   set combo(v: number) { if (this.combatSys) this.combatSys.combo = v; }
   get hitstop() { return this.combatSys?.hitstop ?? 0; }
   set hitstop(v: number) { if (this.combatSys) this.combatSys.hitstop = v; }
-  get stage(): StageDef { return STAGES[this.mode === "pk" ? 0 : this.stageIndex]; }
+  get stage(): StageDef { return this.mode === "rift" ? RIFT_STAGE : STAGES[this.mode === "pk" ? 0 : this.stageIndex]; }
   get worldWidth() {
     if (this.mode === "endless") return Math.max(ARENA_WIDTH * 4, this.arenaMin + ARENA_WIDTH * 3);
     if (this.mode === "bossrush") return ARENA_WIDTH * 3;
-    if (this.mode === "pk" || this.mode === "training") return ARENA_WIDTH;
+    if (this.mode === "pk" || this.mode === "training" || this.mode === "rift" || this.mode === "operation" || this.mode === "expedition") return ARENA_WIDTH;
     return ARENA_WIDTH * this.stage.waves.length;
   }
 
@@ -127,10 +142,17 @@ export class GameScene extends Phaser.Scene {
     this.heroIds = data?.heroes ?? (data?.heroId ? [data.heroId] : ["nova_blade"]);
     this.botDifficulty = data?.botDifficulty;
     this.handicaps = data?.handicaps;
+    this.trialSkin = this.mode === "training" ? data?.trialSkin : undefined;
     this.activeModifier = "none";
     this.heroes = [];
     this.enemies = [];
-    this.stageIndex = 0;
+    const operation = this.mode === "operation" ? operationById(data?.operationId) : undefined;
+    this.operationId = operation?.id;
+    this.operationStarter = data?.operationStarter;
+    this.expeditionStarter = data?.expeditionStarter;
+    this.operationDifficulty = parseOperationDifficulty(data?.operationDifficulty);
+    this.stageIndex = operation?.stageIndex ?? 0;
+    this.defeatedEnemies = 0;
     this.waveIndex = 0;
     this.score = 0;
     this.pkRound = 1;
@@ -138,12 +160,22 @@ export class GameScene extends Phaser.Scene {
     this.boss = undefined;
     this.timeScale = 1;
     this.timeScaleTimer = 0;
+    this.pauseRequested = false;
     this.perfectDodges = 0;
     this.pendingCoins = 0;
     this.gameStartTime = Date.now();
     this.bossStartTime = 0;
     this.camLookAhead = 90;
     this.stageTransitioning = false;
+    this.coreDraft = undefined;
+    this.nextStageCore = undefined;
+    this.routePending = false;
+    this.riftPacts = [];
+    this.timeRift = undefined;
+    this.geyserTimer = 4;
+    this.voidPullTimer = 11;
+    this.stormTimer = 9;
+    this.framePacer = new FramePacer();
   }
 
   create() {
@@ -162,14 +194,7 @@ export class GameScene extends Phaser.Scene {
     if (this.mode === "coop") this.cameras.main.setZoom(0.9);
     if (this.mode === "pk" || this.mode === "training") this.buildWorld();
 
-    const count =
-      this.mode === "solo" ||
-      this.mode === "endless" ||
-      this.mode === "bossrush" ||
-      this.mode === "daily" ||
-      this.mode === "training"
-        ? 1
-        : 2;
+    const count = this.mode === "coop" || this.mode === "pk" ? 2 : 1;
     for (let i = 0; i < count; i += 1) {
       const def = heroById(this.heroIds[i] ?? this.heroIds[0]);
       const x = this.mode === "pk" ? (i === 0 ? 300 : GAME_WIDTH - 300) : 220 + i * 110;
@@ -181,14 +206,19 @@ export class GameScene extends Phaser.Scene {
       }
       const handicap = this.handicaps ? this.handicaps[i] : 1;
       const hpOverride = this.mode === "pk" ? Math.round(360 * handicap) : undefined;
-      const hero = new Hero(this, x, def, i as 0 | 1, ctrl, hpOverride);
+      const hero = new Hero(this, x, def, i as 0 | 1, ctrl, hpOverride, this.trialSkin);
       if (this.mode === "pk") hero.energy = 20;
       this.heroes.push(hero);
     }
 
     const K = Phaser.Input.Keyboard.KeyCodes;
-    this.pauseKeys = [K.P, K.ESC].map((k) => this.input.keyboard!.addKey(k));
-    music.start(this.stageIndex === 4 || this.mode === "bossrush" ? "boss" : "stage");
+    if (this.mode !== "training") {
+      for (const code of [K.P, K.ESC]) {
+        this.input.keyboard?.addKey(code).on("down", () => { this.pauseRequested = true; });
+      }
+    }
+    const musicMode = this.mode === "training" ? "menu" : this.mode === "bossrush" ? "boss" : "stage";
+    music.start(musicMode, this.stage.id);
 
     // Launch Cyberpunk HUD (Step 4)
     this.scene.launch("ui", { targetScene: this.scene.key });
@@ -197,9 +227,14 @@ export class GameScene extends Phaser.Scene {
     this.events.once("shutdown", () => {
       music.stop();
       this.scene.stop("ui");
+      this.expedition?.destroy();
+      this.expedition = undefined;
       this.clearWorldFX();
     });
     if (this.mode === "pk") this.startPkRound();
+    else if (this.mode === "rift") this.startRift();
+    else if (this.mode === "operation") this.startOperation();
+    else if (this.mode === "expedition") this.startExpedition();
     else if (this.mode !== "training") this.startStage();
     if (this.scene.key === "game") this.cameras.main.fadeIn(220, 2, 7, 13);
   }
@@ -207,139 +242,36 @@ export class GameScene extends Phaser.Scene {
   private clearWorldFX() {
     this.props.forEach((p) => p.destroy());
     this.props = [];
-    this.bgVista?.destroy();
-    this.bgVista = undefined;
-    this.bgMid?.destroy();
-    this.bgMid = undefined;
-    this.bgDeck?.destroy();
-    this.bgDeck = undefined;
-    this.dustEmitter?.destroy();
-    this.dustEmitter = undefined;
-    this.dustFgEmitter?.destroy();
-    this.dustFgEmitter = undefined;
-    this.lampCones.forEach((c) => c.destroy());
-    this.lampCones = [];
-    this.neonGlows.forEach((n) => n.img.destroy());
-    this.neonGlows = [];
-    this.weatherSprites.forEach((w) => w.img.destroy());
-    this.weatherSprites = [];
-    this.reflectionSprites.forEach((r) => r.destroy());
+    this.riftArena?.destroy();
+    this.riftArena = undefined;
+    this.operation?.destroy();
+    this.operation = undefined;
+    this.backdrop?.destroy();
+    this.backdrop = undefined;
+    this.reflectionSprites.forEach((sprite) => sprite.destroy());
     this.reflectionSprites = [];
-    this.dynamicLights.forEach((l) => l.destroy());
+    this.dynamicLights.forEach((light) => light.destroy());
     this.dynamicLights = [];
-    this.fgDepthBokeh.forEach((b) => b.img.destroy());
-    this.fgDepthBokeh = [];
-    this.stageOrbitSprites.forEach((o) => o.destroy());
-    this.stageOrbitSprites = [];
-    this.advanceStreaks.forEach((a) => a.destroy());
-    this.advanceStreaks = [];
-    this.groundVignette?.destroy();
-    this.groundVignette = undefined;
   }
 
   private phaseTimer = 0;
 
   buildWorld() {
     const stage = this.stage;
-    const vistaKey = `bg_${stage.id}_vista`;
-    const midKey = `bg_${stage.id}_mid`;
-    const deckKey = `bg_${stage.id}_deck`;
-    const bgKey = this.textures.exists(vistaKey) ? vistaKey : stage.background;
-    const tex = this.textures.get(bgKey).getSourceImage();
-    this.bgScale = GAME_HEIGHT / tex.height;
     this.clearWorldFX();
-
-    // 1. Multi-layer 2.5D HD parallax: Far seamless vista (0.14x), Midground structures (0.42x), Flush Combat Deck (1.0x at y=510 -> walk line GROUND_Y=568)
-    this.bgVista = this.add
-      .tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, bgKey)
-      .setOrigin(0)
-      .setScrollFactor(0)
-      .setTileScale(this.bgScale)
-      .setDepth(DEPTH.bg);
-
-    if (this.textures.exists(midKey)) {
-      this.bgMid = this.add
-        .tileSprite(0, 0, GAME_WIDTH, 580, midKey)
-        .setOrigin(0)
-        .setScrollFactor(0)
-        .setDepth(DEPTH.bg + 1);
-    }
-
-    if (this.textures.exists(deckKey)) {
-      this.bgDeck = this.add
-        .tileSprite(0, 510, GAME_WIDTH, 210, deckKey)
-        .setOrigin(0)
-        .setScrollFactor(0)
-        .setDepth(DEPTH.floor);
-    }
-
-    // Subtle bottom HUD contrast scrim below combat walk line (y=646..720)
-    this.groundVignette = this.add
-      .rectangle(0, 646, GAME_WIDTH, 74, 0x01050a, 0.36)
-      .setOrigin(0)
-      .setScrollFactor(0)
-      .setDepth(DEPTH.floor + 2);
-
+    const theme = this.mode === "training" ? "dojo" : this.mode === "rift" ? "rift" : stage.id;
+    const customVista = this.expedition?.sector.id === "crown" && this.textures.exists("frontier_vista");
+    const vista = customVista ? "frontier_vista"
+      : this.mode === "rift" && !this.textures.exists(stage.background) ? "bg_void_vista" : stage.background;
+    this.backdrop = new StageBackdrop(this, theme, vista);
     this.cameras.main.setBounds(0, 0, this.worldWidth, GAME_HEIGHT);
     this.cameras.main.setBackgroundColor(stage.floor);
+    this.buildFloorLighting();
 
-    // 2. Per-stage atmospheric VFX & GPU-batched sprite pools
-    this.buildStageVFX(stage);
-
-    // 3. Camera-locked atmospheric particles — zero off-screen particles wasted across wide arenas
-    const dustColors = [
-      [0x18e6ff, 0xa855f7],     // Stage 1: Neon city cyan/purple
-      [0x37ffb0, 0x22dd88],     // Stage 2: Lab sewer green/teal
-      [0xff6a2a, 0xffaa44],     // Stage 3: Lava fortress orange/amber
-      [0xa855f7, 0x6366f1],     // Stage 4: Orbit purple/indigo
-      [0xd946ef, 0x818cf8],     // Stage 5: Void magenta/lavender
-    ];
-    const fgDustColors = [
-      [0x67e8f9, 0xf472b6, 0xffd07a],  // Stage 1
-      [0x4ade80, 0xfbbf24, 0x34d399],  // Stage 2
-      [0xff4500, 0xffa040, 0xffdd55],  // Stage 3
-      [0x818cf8, 0xc084fc, 0xffffff],  // Stage 4
-      [0xd946ef, 0xf0abfc, 0x67e8f9],  // Stage 5
-    ];
-    const si = Math.min(this.stageIndex, 4);
-    this.dustEmitter = this.add
-      .particles(0, 0, "dot", {
-        x: { min: 0, max: GAME_WIDTH },
-        y: { min: 80, max: GROUND_Y },
-        lifespan: { min: 3800, max: 6500 },
-        speedX: { min: -10, max: 15 },
-        speedY: { min: -8, max: -22 },
-        scale: { start: 0.4, end: 0.1 },
-        alpha: { start: 0, end: 0.22 },
-        tint: dustColors[si],
-        blendMode: Phaser.BlendModes.ADD,
-        frequency: 320,
-        maxAliveParticles: 16,
-        quantity: 1,
-      })
-      .setScrollFactor(0)
-      .setDepth(DEPTH.bg + 2);
-
-    this.dustFgEmitter = this.add
-      .particles(0, 0, "dot", {
-        x: { min: 0, max: GAME_WIDTH },
-        y: { min: 100, max: GROUND_Y },
-        lifespan: { min: 2800, max: 5200 },
-        speedX: { min: -22, max: 30 },
-        speedY: { min: -16, max: -38 },
-        scale: { start: 0.65, end: 0.18 },
-        alpha: { start: 0, end: 0.3 },
-        tint: fgDustColors[si],
-        blendMode: Phaser.BlendModes.ADD,
-        frequency: 340,
-        maxAliveParticles: 16,
-        quantity: 1,
-      })
-      .setScrollFactor(0)
-      .setDepth(DEPTH.fx + 10);
-
-    // 4. Spawn environment props (Crate, Barrel, Supply Chest)
-    if (this.mode !== "training") {
+    if (this.mode === "operation" || this.mode === "expedition") {
+      this.props.push(new EnvironmentProp(this, 590, "crate_health"));
+      this.props.push(new EnvironmentProp(this, 1020, "crate_energy"));
+    } else if (this.mode !== "training" && this.mode !== "rift") {
       const propPatterns: Array<{ offset: number; type: PropType }> = [
         { offset: 420, type: "crate_energy" },
         { offset: 780, type: "barrel" },
@@ -360,294 +292,17 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Per-stage atmospheric VFX & lighting */
-  private buildStageVFX(stage: StageDef) {
-    const ww = this.worldWidth;
-
-    if (this.stageIndex === 0) {
-      // === STAGE 1: Neon City — Street lamps, neon sign glow, rain streaks ===
-      for (let lx = 320; lx < ww; lx += 480) {
-        const cone = this.add
-          .image(lx, 470, "lamp_cone")
-          .setDisplaySize(160, 200)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.2)
-          .setDepth(DEPTH.bg + 1);
-        this.lampCones.push(cone);
-      }
-      for (let nx = 200; nx < ww; nx += 420) {
-        const signGlow = this.add
-          .image(nx, 605, "glow")
-          .setScale(1.2, 0.4)
-          .setTint(0x18e6ff)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: signGlow, baseAlpha: 0.35, speed: 3.2, seed: nx });
-        const lampGlow = this.add
-          .image(nx + 180, 410, "core")
-          .setScale(0.8, 0.8)
-          .setTint(0xf43f5e)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: lampGlow, baseAlpha: 0.4, speed: 4.5, seed: nx + 77 });
-      }
-
-    } else if (this.stageIndex === 1) {
-      // === STAGE 2: Lab Sewer — Green toxic fog, dripping pipe lights, warning lights ===
-      for (let gx = 180; gx < ww; gx += 360) {
-        // Toxic green fog pools on floor
-        const fogGlow = this.add
-          .image(gx, GROUND_Y - 20, "glow")
-          .setScale(2.0, 0.35)
-          .setTint(0x22cc66)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: fogGlow, baseAlpha: 0.25, speed: 1.5, seed: gx * 1.7 });
-      }
-      for (let wx = 300; wx < ww; wx += 550) {
-        // Red warning lights blinking on walls
-        const warn = this.add
-          .image(wx, 280, "core")
-          .setScale(0.5, 0.5)
-          .setTint(0xff2222)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: warn, baseAlpha: 0.5, speed: 6.0, seed: wx * 2.3 });
-      }
-      for (let px = 420; px < ww; px += 400) {
-        // Dim overhead lab lights
-        const labLight = this.add
-          .image(px, 320, "lamp_cone")
-          .setDisplaySize(100, 160)
-          .setTint(0x44ff88)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.12)
-          .setDepth(DEPTH.bg + 1);
-        this.lampCones.push(labLight);
-      }
-
-    } else if (this.stageIndex === 2) {
-      // === STAGE 3: Lava Fortress — Lava glow, ember particles, heat shimmer ===
-      for (let lx = 150; lx < ww; lx += 300) {
-        // Orange lava underlight glow on floor
-        const lavaGlow = this.add
-          .image(lx, GROUND_Y - 10, "glow")
-          .setScale(1.8, 0.4)
-          .setTint(0xff4400)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: lavaGlow, baseAlpha: 0.3, speed: 2.2, seed: lx * 1.1 });
-      }
-      for (let fx = 240; fx < ww; fx += 480) {
-        // Forge fire wall sconces
-        const forge = this.add
-          .image(fx, 350, "flame")
-          .setScale(1.2)
-          .setTint(0xff6622)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: forge, baseAlpha: 0.6, speed: 8.0, seed: fx * 3.3 });
-      }
-
-    } else if (this.stageIndex === 3) {
-      // === STAGE 4: Orbit — Sunbeam flare, micro-debris streaks, star shimmer ===
-      // Solar flare on the right edge
-      const solarFlare = this.add
-        .image(ww - 200, 180, "glow")
-        .setScale(5.0, 3.5)
-        .setTint(0xffeedd)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.15)
-        .setDepth(DEPTH.bg + 1);
-      this.neonGlows.push({ img: solarFlare, baseAlpha: 0.15, speed: 0.8, seed: 42 });
-      // Star twinkle accents
-      for (let sx = 100; sx < ww; sx += 240) {
-        const star = this.add
-          .image(sx, 80 + (sx * 97) % 300, "star")
-          .setScale(0.3 + (sx % 5) * 0.08)
-          .setTint(0xffffff)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: star, baseAlpha: 0.4 + (sx % 3) * 0.15, speed: 2.0 + (sx % 7) * 0.5, seed: sx });
-      }
-
-    } else if (this.stageIndex === 4) {
-      // === STAGE 5: Void Singularity — Void lightning, gravitational lensing glow, dark energy wisps ===
-      // Central accretion disk glow
-      const diskGlow = this.add
-        .image(ww / 2, 300, "glow")
-        .setScale(6.0, 2.0)
-        .setTint(0xd946ef)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.2)
-        .setDepth(DEPTH.bg + 1);
-      this.neonGlows.push({ img: diskGlow, baseAlpha: 0.2, speed: 1.2, seed: 999 });
-      // Void lightning crackling
-      for (let vx = 200; vx < ww; vx += 350) {
-        const voidCrackle = this.add
-          .image(vx, 200 + (vx * 71) % 250, "streak")
-          .setScale(1.5, 0.6)
-          .setTint(0xd946ef)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setRotation((vx % 6) * 0.5)
-          .setDepth(DEPTH.bg + 1);
-        this.neonGlows.push({ img: voidCrackle, baseAlpha: 0.35, speed: 12.0, seed: vx * 7.7 });
-      }
-    }
-
-    // 60 FPS GPU-Batched Weather, Floor Reflection, Orbit Reticle & Advance Momentum Sprite Pools
-    const si = Math.min(this.stageIndex, 4);
-    if (si === 0) {
-      for (let i = 0; i < 22; i += 1) {
-        const col = i % 3 === 0 ? 0xd946ef : 0x18e6ff;
-        const img = this.add
-          .image(0, 0, "streak")
-          .setScrollFactor(0)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setTint(col)
-          .setRotation(1.9)
-          .setScale(0.32, 0.38)
-          .setDepth(DEPTH.floor + 1);
-        this.weatherSprites.push({ img, speed: 1.3 + (i % 5) * 0.18, seed: i * 97.31, kind: "rain" });
-      }
-    } else if (si === 1) {
-      for (let i = 0; i < 20; i += 1) {
-        const img = this.add
-          .image(0, 0, "bubble")
-          .setScrollFactor(0)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setTint(0x37ffb0)
-          .setScale(0.16 + (i % 4) * 0.07)
-          .setDepth(DEPTH.floor + 1);
-        this.weatherSprites.push({ img, speed: 0.28 + (i % 4) * 0.08, seed: i * 71.13, kind: "bubble" });
-      }
-      const scan = this.add
-        .image(GAME_WIDTH / 2, GROUND_Y - 30, "beam")
-        .setScrollFactor(0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(0x37ffb0)
-        .setDisplaySize(GAME_WIDTH, 6)
-        .setAlpha(0.18)
-        .setDepth(DEPTH.floor + 1);
-      this.weatherSprites.push({ img: scan, speed: 0.5, seed: 0, kind: "scan" });
-    } else if (si === 2) {
-      for (let i = 0; i < 22; i += 1) {
-        const img = this.add
-          .image(0, 0, "dot")
-          .setScrollFactor(0)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setTint(i % 2 === 0 ? 0xff6a2a : 0xffe45c)
-          .setScale(0.35 + (i % 3) * 0.15)
-          .setDepth(DEPTH.floor + 1);
-        this.weatherSprites.push({ img, speed: 0.4 + (i % 5) * 0.1, seed: i * 83.7, kind: "ember" });
-      }
-    } else if (si === 3) {
-      for (let i = 0; i < 16; i += 1) {
-        const img = this.add
-          .image(0, 0, "streak")
-          .setScrollFactor(0)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setTint(i % 2 === 0 ? 0x18e6ff : 0xa855f7)
-          .setRotation(-0.26)
-          .setScale(0.55, 0.42)
-          .setDepth(DEPTH.floor + 1);
-        this.weatherSprites.push({ img, speed: 0.85 + (i % 4) * 0.22, seed: i * 113.9, kind: "meteor" });
-      }
-      const rOuter = this.add
-        .image(GAME_WIDTH * 0.72, 210, "ring")
-        .setScrollFactor(0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(0x818cf8)
-        .setScale(0.62)
-        .setAlpha(0.2)
-        .setDepth(DEPTH.bg + 1);
-      const rInner = this.add
-        .image(GAME_WIDTH * 0.72, 210, "glyph")
-        .setScrollFactor(0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(0x18e6ff)
-        .setScale(0.48)
-        .setAlpha(0.25)
-        .setDepth(DEPTH.bg + 1);
-      this.stageOrbitSprites.push(rOuter, rInner);
-    } else {
-      for (let i = 0; i < 18; i += 1) {
-        const img = this.add
-          .image(0, 0, i % 3 === 0 ? "star" : "dot")
-          .setScrollFactor(0)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setTint(i % 2 === 0 ? 0xd946ef : 0x67e8f9)
-          .setScale(i % 3 === 0 ? 0.34 : 0.42)
-          .setDepth(DEPTH.floor + 1);
-        this.weatherSprites.push({ img, speed: 0.35 + (i % 4) * 0.12, seed: i * 61.7, kind: "void" });
-      }
-      const vOuter = this.add
-        .image(GAME_WIDTH * 0.5, 250, "softring")
-        .setScrollFactor(0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(0xd946ef)
-        .setScale(1.1)
-        .setAlpha(0.22)
-        .setDepth(DEPTH.bg + 1);
-      const vInner = this.add
-        .image(GAME_WIDTH * 0.5, 250, "glyph")
-        .setScrollFactor(0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(0x67e8f9)
-        .setScale(0.75)
-        .setAlpha(0.26)
-        .setDepth(DEPTH.bg + 1);
-      this.stageOrbitSprites.push(vOuter, vInner);
-    }
-
-    for (let i = 0; i < 10; i += 1) {
+  private buildFloorLighting() {
+    for (let i = 0; i < 10; i++) {
       this.reflectionSprites.push(
-        this.add
-          .image(0, GROUND_Y + 6, "glow")
-          .setOrigin(0.5, 0.5)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(DEPTH.floor + 1)
-          .setVisible(false),
+        this.add.image(0, GROUND_Y + 4, "glow").setDepth(DEPTH.floor + 1).setVisible(false),
       );
     }
-    // Pre-allocated Zero-GC Real-Time Dynamic Point-Light Pool illuminating the 2.5D deck beneath Heroes, Projectiles, Fields & Bosses!
-    for (let i = 0; i < 14; i += 1) {
+    for (let i = 0; i < 14; i++) {
       this.dynamicLights.push(
-        this.add
-          .image(0, GROUND_Y + 2, "glow")
-          .setOrigin(0.5, 0.5)
+        this.add.image(0, GROUND_Y + 2, "glow")
           .setBlendMode(Phaser.BlendModes.ADD)
           .setDepth(DEPTH.floor + 2)
-          .setVisible(false),
-      );
-    }
-    // 2.5D Near-Camera Foreground Parallax Bokeh (1.3x faster scroll depth near bottom edges)
-    for (let i = 0; i < 8; i += 1) {
-      const col = i % 2 === 0 ? stage.accent : 0xffffff;
-      const img = this.add
-        .image(0, 0, "glow")
-        .setScrollFactor(0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(col)
-        .setScale(1.15 + (i % 3) * 0.45, 0.65 + (i % 2) * 0.25)
-        .setAlpha(0.08)
-        .setDepth(DEPTH.fx + 9);
-      this.fgDepthBokeh.push({
-        img,
-        baseX: i * 240 + 80,
-        y: i % 2 === 0 ? GAME_HEIGHT - 24 - (i % 3) * 14 : 36 + (i % 3) * 12,
-        parallax: 1.28 + (i % 3) * 0.08,
-      });
-    }
-    for (let i = 0; i < 6; i += 1) {
-      this.advanceStreaks.push(
-        this.add
-          .image(0, i < 3 ? 86 + i * 24 : GAME_HEIGHT - 46 - (i - 3) * 22, "streak")
-          .setScrollFactor(0)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setTint(stage.accent)
-          .setScale(1.6, 0.45)
-          .setDepth(DEPTH.fx + 8)
           .setVisible(false),
       );
     }
@@ -660,16 +315,141 @@ export class GameScene extends Phaser.Scene {
     }
     return [this.arenaMin, this.arenaMax];
   }
-  resumeFromPause() { this.pauseKeys.forEach((k) => k.reset()); this.input.keyboard?.resetKeys(); }
+  resumeFromPause() {
+    this.pauseRequested = false;
+    this.input.keyboard?.resetKeys();
+  }
   setTimeScaleTimer(t: number) { this.timeScaleTimer = t; }
 
   // Delegate helpers
   startStage() { this.spawnDirector.startStage(); }
   startWave() {
+    this.riftArena?.startWave(this.waveIndex);
     this.spawnDirector.startWave();
-    if ((this.stageIndex >= 1 && this.waveIndex === 1) || (this.mode === "endless" && (this.waveIndex + 1) % 4 === 0)) {
+    if (!this.expedition && this.mode !== "operation" && ((this.stageIndex >= 1 && this.waveIndex === 1) || (this.mode === "endless" && (this.waveIndex + 1) % 4 === 0))) {
       this.time.delayedCall(5000, () => this.spawnTimeRift());
     }
+  }
+
+  private startRift() {
+    this.buildWorld();
+    this.riftArena = new RiftArena(this);
+    this.heroes[0].x = 356;
+    this.heroes[0].energy = 55;
+    this.lockHeroes(true);
+    this.setPhase("intro", 1.15);
+  }
+
+  private startOperation() {
+    this.arenaMin = 0;
+    this.arenaMax = ARENA_WIDTH;
+    this.buildWorld();
+    const definition = operationById(this.operationId);
+    this.operation = new OperationRun(this, definition, this.operationDifficulty);
+    const hero = this.heroes[0];
+    hero.x = 190;
+    hero.gainEnergy(20);
+    const starters = heroCores(hero.def.id);
+    const starter = starters.find((core) => core.id === this.operationStarter) ?? starters[0];
+    this.operationStarter = starter?.id;
+    if (starter) hero.coreEffects.equip(starter);
+    this.lockHeroes(true);
+    this.setPhase("intro", 1.3);
+    this.events.emit("banner", definition.location, definition.name, definition.color);
+  }
+
+  private startExpedition() {
+    const run = this.expedition = new ExpeditionRun(this);
+    const hero = this.heroes[0];
+    const starters = heroCores(hero.def.id);
+    const starter = starters.find((core) => core.id === this.expeditionStarter) ?? starters[0];
+    this.expeditionStarter = starter?.id;
+    if (starter) hero.coreEffects.equip(starter);
+    hero.gainEnergy(16);
+    this.enterExpeditionSector(run);
+  }
+
+  private enterExpeditionSector(run: ExpeditionRun) {
+    this.stageIndex = run.sector.stageIndex;
+    this.waveIndex = run.cleared;
+    this.arenaMin = 0;
+    this.arenaMax = ARENA_WIDTH;
+    this.cameras.main.setScroll(0, 0);
+    this.buildWorld();
+    const hero = this.heroes[0];
+    hero.x = 192;
+    hero.y = this.groundY;
+    hero.vx = hero.vy = 0;
+    hero.facing = 1;
+    this.lockHeroes(true);
+    this.setPhase("intro", 1.45);
+    music.start("stage", this.stage.id);
+    this.events.emit("banner", `CHẶNG ${run.cleared + 1}/${EXPEDITION_LENGTH}`, run.sector.name, run.sector.color);
+    if (this.nextStageCore) {
+      this.revealCore(this.nextStageCore);
+      this.nextStageCore = undefined;
+    }
+  }
+
+  chooseExpeditionRoute(id: string) {
+    const run = this.expedition;
+    if (!run || this.phase !== "route" || !this.anyHeroAlive()) return false;
+    if (id === "withdraw") {
+      if (!run.canWithdraw) return false;
+      run.withdrew = true;
+      this.finish(true);
+      return true;
+    }
+    if (!run.choose(id)) return false;
+    this.spawnDirector.clear();
+    this.pickupSys.clear();
+    this.enemies.forEach((enemy) => enemy.destroy());
+    this.enemies = [];
+    this.boss = undefined;
+    this.enterExpeditionSector(run);
+    this.cameras.main.fadeIn(310, 2, 7, 13);
+    return true;
+  }
+
+  private completeExpeditionSector(run: ExpeditionRun) {
+    if (!this.anyHeroAlive()) { this.finish(false); return; }
+    if (!run.clearSector()) return;
+    this.projectileSys.clear();
+    this.hazardSys.clear();
+    this.fieldSys.clear();
+    this.score += run.cleared * 650;
+    this.pendingCoins += run.sector.coins;
+    const hero = this.heroes[0];
+    if (run.sector.heal) hero.heal(Math.round(hero.maxHp * run.sector.heal));
+    if (run.sector.energy) hero.gainEnergy(run.sector.energy);
+    if (run.completed) this.finish(true);
+    else this.offerArmorCores("expedition");
+  }
+
+  private openExpeditionRoute() {
+    this.setPhase("route", 0);
+    this.routePending = true;
+    this.lockHeroes(true);
+  }
+
+  chooseRiftContract(id: string) {
+    if (this.mode !== "rift" || this.phase !== "upgrade") return false;
+    const contract = RIFT_CONTRACTS[this.waveIndex]?.find((entry) => entry.id === id);
+    if (!contract || !this.anyHeroAlive()) return false;
+    for (const hero of this.heroes) {
+      contract.apply(hero);
+      hero.applyMods();
+    }
+    this.riftPacts.push(contract);
+    this.advanceRift();
+    return true;
+  }
+
+  private advanceRift() {
+    this.waveIndex += 1;
+    this.lockHeroes(true);
+    this.setPhase("intro", 1.35);
+    if (this.waveIndex === 3) music.start("stage", this.stage.id);
   }
 
   spawnTimeRift() {
@@ -748,15 +528,46 @@ export class GameScene extends Phaser.Scene {
   dropLoot(enemy: Enemy) { this.pickupSys.dropLoot(enemy); }
 
   onWaveCleared() {
+    if (this.expedition) {
+      this.completeExpeditionSector(this.expedition);
+      return;
+    }
+    if (this.operation) {
+      if (!this.anyHeroAlive()) { this.finish(false); return; }
+      this.score += 400 * (this.waveIndex + 1);
+      if (this.waveIndex + 1 < this.operation.definition.waves.length) {
+        this.waveIndex += 1;
+        this.projectileSys.clear();
+        this.hazardSys.clear();
+        this.fieldSys.clear();
+        this.offerArmorCores("wave");
+      } else {
+        this.projectileSys.clear();
+        this.hazardSys.clear();
+        this.fieldSys.clear();
+        this.setPhase("extract", 0);
+        this.events.emit("toast", "Đã dọn hết quân địch");
+        sfx.confirm();
+      }
+      return;
+    }
+    if (this.mode === "rift") {
+      this.riftArena?.stopWave();
+      if (!this.anyHeroAlive()) { this.finish(false); return; }
+      this.score += 450 * (this.waveIndex + 1);
+      this.projectileSys.clear();
+      this.hazardSys.clear();
+      this.fieldSys.clear();
+      this.setPhase("stageClear", this.waveIndex === RIFT_WAVES.length - 1 ? 1.75 : 0.85);
+      return;
+    }
+
     if (this.mode === "endless") {
       const nextWave = this.waveIndex + 1;
       this.score += 500 + nextWave * 150;
       if (nextWave % 3 === 0) {
         this.waveIndex = nextWave;
-        this.setPhase("upgrade", 0);
-        const pool = [...ARMOR_CORES];
-        Phaser.Utils.Array.Shuffle(pool);
-        this.events.emit("coreUpgrade", pool.slice(0, 3));
+        this.offerArmorCores("wave");
       } else {
         this.setPhase("advance", 0);
         this.events.emit("go", true);
@@ -793,22 +604,108 @@ export class GameScene extends Phaser.Scene {
   }
 
   private afterStageClear() {
+    if (this.mode === "rift") {
+      this.afterRiftWave();
+      return;
+    }
     if (this.stageIndex >= STAGES.length - 1) { this.finish(true); return; }
-    this.setPhase("upgrade", 0);
-    const pool = [...ARMOR_CORES];
-    Phaser.Utils.Array.Shuffle(pool);
-    this.events.emit("coreUpgrade", pool.slice(0, 3));
+    this.offerArmorCores("stage");
+  }
+
+  private afterRiftWave() {
+    if (!this.anyHeroAlive()) { this.finish(false); return; }
+    if (this.waveIndex === RIFT_WAVES.length - 1) { this.finish(true); return; }
+    const hero = this.heroes[0];
+    hero.gainEnergy(18);
+    const choices = RIFT_CONTRACTS[this.waveIndex];
+    if (choices) {
+      this.setPhase("upgrade", 0);
+      this.lockHeroes(true);
+      this.events.emit("riftContract", choices);
+    } else {
+      hero.heal(Math.round(hero.maxHp * 0.18));
+      this.events.emit("toast", "Giáp hồi 18% máu sau đợt");
+      this.advanceRift();
+    }
+    sfx.confirm();
+  }
+
+  private offerArmorCores(source: CoreDraftSource) {
+    if (this.coreDraft || this.phase === "over") return;
+    const equipped = new Map<ArmorCore, CoreRank>();
+    for (const hero of this.heroes) {
+      for (const { core, rank } of hero.coreEffects.loadout) {
+        const previous = equipped.get(core);
+        if (previous === undefined || rank < previous) equipped.set(core, rank);
+      }
+    }
+    const upgrades = [...equipped].flatMap(([core, rank]) => rank < 3 ? [{ core, rank }] : []);
+    const pool = Phaser.Utils.Array.Shuffle(ALL_ARMOR_CORES.filter((core) => !equipped.has(core)
+      && this.heroes.some((hero) => supportsCore(core, hero.def.id))));
+    const choices: ArmorCore[] = [];
+    const personal = pool.find((core) => core.signature);
+    if (personal) choices.push(personal);
+    for (const core of pool) {
+      if (choices.length === 3) break;
+      if (choices.every((choice) => choice.tags[0] !== core.tags[0])) choices.push(core);
+    }
+    for (const core of pool) {
+      if (choices.length === 3) break;
+      if (!choices.includes(core)) choices.push(core);
+    }
+    if (choices.length === 0 && upgrades.length === 0) {
+      if (source === "wave") this.startWave();
+      if (source === "stage") this.transitionToNextStage();
+      if (source === "expedition") this.openExpeditionRoute();
+      return;
+    }
+    if (source !== "timeRift") {
+      this.setPhase("upgrade", 0);
+      this.lockHeroes(true);
+    }
+    this.coreDraft = { choices, upgrades, source };
+    this.events.emit("coreUpgrade", this.coreDraft);
   }
 
   chooseArmorCore(core: ArmorCore) {
-    this.heroes.forEach((h) => {
-      h.equippedCores.push(core);
-      core.apply(h);
-      h.applyMods();
-    });
-    if (this.phase !== "upgrade") return;
-    if (this.mode === "endless") this.startWave();
-    else this.transitionToNextStage();
+    return this.takeArmorCore(core, false);
+  }
+
+  upgradeArmorCore(core: ArmorCore) {
+    return this.takeArmorCore(core, true);
+  }
+
+  private takeArmorCore(core: ArmorCore, upgrade: boolean) {
+    const draft = this.coreDraft;
+    if (!draft || this.phase === "over") return false;
+    const available = upgrade ? draft.upgrades.some((entry) => entry.core === core) : draft.choices.includes(core);
+    if (!available) return false;
+    let rank: CoreRank | undefined;
+    for (const hero of this.heroes) {
+      const effects = hero.coreEffects;
+      const changed = upgrade ? effects.upgrade(core) : effects.equip(core);
+      if (changed) rank = effects.rank(core.id);
+    }
+    if (rank === undefined) return false;
+    this.coreDraft = undefined;
+    sfx.coreInstall(rank);
+    const entry = { core, rank };
+    if (draft.source === "stage" || draft.source === "expedition") {
+      this.nextStageCore = entry;
+      if (draft.source === "expedition") this.openExpeditionRoute();
+      else this.transitionToNextStage();
+    } else {
+      if (draft.source === "wave") this.startWave();
+      this.revealCore(entry);
+    }
+    return true;
+  }
+
+  private revealCore({ core, rank }: CoreLoadoutEntry) {
+    for (const hero of this.heroes) {
+      if (hero.coreEffects.rank(core.id) === rank) hero.coreEffects.showInstall(core, rank);
+    }
+    this.events.emit("toast", `${rank === 1 ? "Đã lắp" : "Lên cấp " + CORE_RANK_LABEL[rank]} · ${core.name}`);
   }
 
   chooseUpgrade(upgrade: Upgrade) {
@@ -838,8 +735,12 @@ export class GameScene extends Phaser.Scene {
       }
       this.stageIndex += 1;
       this.camLookAhead = 90;
-      music.start(this.stageIndex === 4 || this.mode === "bossrush" ? "boss" : "stage");
+      music.start(this.mode === "bossrush" ? "boss" : "stage", this.stage.id);
       this.startStage();
+      if (this.nextStageCore) {
+        this.revealCore(this.nextStageCore);
+        this.nextStageCore = undefined;
+      }
       this.stageTransitioning = false;
       cam.fadeIn(260, 2, 7, 13);
     });
@@ -848,19 +749,39 @@ export class GameScene extends Phaser.Scene {
   finish(win: boolean) {
     if (this.phase === "over") return;
     this.setPhase("over", 0);
+    this.riftArena?.stopWave();
     this.lockHeroes(true);
     const solo = this.mode !== "pk";
     if (solo) this.score += win ? 3000 : 0;
-    if (win && this.pendingCoins > 0) addCoins(this.pendingCoins);
+    if (this.mode === "rift" && win) this.pendingCoins += 20;
+    const operation = this.operation;
+    const expedition = this.expedition;
+    expedition?.stopWarning();
+    if (win && expedition?.completed) this.pendingCoins += EXPEDITION_FINISH_BONUS;
+    if (operation && win) this.pendingCoins += operation.reward.coins + MEDALS[operation.medal].bonus;
+    let trophy: OperationTrophy | undefined;
+    if (this.mode !== "pk" && this.mode !== "training") {
+      trophy = recordFieldRun({
+        enemies: this.defeatedEnemies,
+        dodges: this.perfectDodges,
+        riftClears: this.mode === "rift" && win ? 1 : 0,
+        extracts: operation && win ? 1 : 0,
+      }, win ? this.pendingCoins : 0, operation && win ? {
+        id: operation.definition.id, time: operation.elapsed, medal: operation.medal, difficulty: operation.difficulty,
+      } : undefined);
+    }
     const prog = loadProgress();
     if (prog.coins >= 1000 && unlockEntry("achievements", "coin_hoarder")) this.events.emit("toast", "Thành tựu: Triệu Phú Giáp (1000 Xu)!");
-    if (win) {
+    if (win && this.mode !== "rift" && !operation && !expedition) {
       if (this.stageIndex === 0) unlockEntry("achievements", "stage1_clear");
       if (this.stageIndex === 1) unlockEntry("achievements", "stage2_clear");
       if (this.stageIndex === 4) unlockEntry("achievements", "archon_zero_slayer");
       if (this.heroes.every((h) => !h.dead && h.hp > 0) && unlockEntry("achievements", "no_death")) this.events.emit("toast", "Thành tựu: Không Gục Ngã!");
     }
-    if (this.mode === "endless") {
+    if (expedition) {
+      saveExpeditionRecord(this.heroIds[0], expedition.cleared, this.score, win && expedition.completed, expedition.withdrew);
+      if (win && expedition.completed) unlockEntry("achievements", "frontier_guardian");
+    } else if (this.mode === "endless") {
       const heroId = this.heroes[0]?.def.id ?? "nova_blade";
       const dateStr = new Date().toLocaleDateString("vi-VN");
       saveEndlessScore({
@@ -871,24 +792,37 @@ export class GameScene extends Phaser.Scene {
       });
     } else if (this.mode === "daily") {
       saveDailyRecord(getDailyDateString(), this.score);
+    } else if (this.mode === "rift") {
+      saveRiftRecord(this.score, this.waveIndex + 1, win);
+      if (win) unlockEntry("achievements", "rift_sealed");
     }
     const dodgeText = this.perfectDodges > 0 ? ` · Né hoàn hảo ×${this.perfectDodges}` : "";
     const coinText = win && this.pendingCoins > 0 ? ` · +${this.pendingCoins} xu` : "";
     let detailText = win ? `Thành phố đã an toàn. Giáp Hào Quang bất bại!${dodgeText}${coinText}` : `Ngã xuống ở ${this.stage.name} — đợt ${this.waveIndex + 1}${dodgeText}`;
-    if (this.mode === "endless") {
+    if (expedition) {
+      detailText = `Đã vượt ${expedition.cleared}/${EXPEDITION_LENGTH} chặng${coinText}`;
+    } else if (operation) {
+      detailText = win
+        ? `${operation.definition.name} · Huy chương ${MEDALS[operation.medal].name} · ${operation.elapsed}s${coinText}`
+        : `${operation.definition.name} · ${operation.remaining === 0 ? "Hết giờ rút lui" : "Phi công đã gục"}`;
+    } else if (this.mode === "endless") {
       detailText = `Trụ được đến đợt ${this.waveIndex + 1}${dodgeText} · Điểm số: ${this.score}`;
     } else if (this.mode === "bossrush") {
       detailText = win ? `Đã hạ gục toàn bộ 3 Trùm!${dodgeText}` : `Ngã xuống ở Trùm ${this.waveIndex + 1}${dodgeText}`;
+    } else if (this.mode === "rift") {
+      const wave = this.waveIndex + 1;
+      detailText = win ? `Khe Nứt đã được phong ấn${coinText}` : `Trụ đến đợt ${wave} / ${RIFT_WAVES.length} của Khe Nứt${dodgeText}`;
     }
     this.events.emit("result", {
       win,
-      title: win ? "CHIẾN THẮNG" : "THẤT BẠI",
+      title: win ? (expedition ? expedition.withdrew ? "ĐÃ CHỐT CHUYẾN" : "CHINH PHỤC BIÊN GIỚI" : operation ? "RÚT LUI THÀNH CÔNG" : this.mode === "rift" ? "ĐÃ PHONG ẤN" : "CHIẾN THẮNG") : "THẤT BẠI",
       detail: detailText,
       score: this.score,
       best: Math.max(this.score, prog.bestScore),
       mode: this.mode,
+      trophy,
     } satisfies ResultData);
-    if (solo && this.score > prog.bestScore) saveProgress({ bestScore: this.score });
+    if (solo && !operation && !expedition && this.score > prog.bestScore) saveProgress({ bestScore: this.score });
     if (win) {
       sfx.win();
       voice.playAnnouncer("victory");
@@ -949,9 +883,11 @@ export class GameScene extends Phaser.Scene {
       real *= this.timeScale;
       if (this.timeScaleTimer <= 0) this.timeScale = 1;
     }
-    this.postFx?.step(real);
-    if (this.mode !== "training" && (this.pauseKeys.some((k) => Phaser.Input.Keyboard.JustDown(k)) || consumeTouch("pause"))) {
-      if (this.phase !== "over" && this.phase !== "upgrade") this.events.emit("pause");
+    this.postFx?.step(real, this.framePacer.particleBudgetScale === 1);
+    const touchPause = consumeTouch("pause");
+    if (this.pauseRequested || touchPause) {
+      this.pauseRequested = false;
+      if (this.phase !== "over" && this.phase !== "upgrade" && this.phase !== "route") this.events.emit("pause");
       return;
     }
     this.heroes.forEach((h) => h.readInput());
@@ -965,6 +901,7 @@ export class GameScene extends Phaser.Scene {
 
     this.updatePhase(real);
     this.combatSys.update(real);
+    this.riftArena?.update(real);
     this.heroes.forEach((h) => h.update(real));
     this.enemies.forEach((e) => e.update(real));
     this.enemies = this.enemies.filter((e) => {
@@ -977,29 +914,13 @@ export class GameScene extends Phaser.Scene {
     this.hazardSys.update(real);
     this.pickupSys.update(real);
     this.spawnDirector.update(real);
+    this.operation?.update(real);
+    this.expedition?.update(real);
 
     this.updateCamera(real);
-    const camX = this.cameras.main.scrollX;
-    if (this.bgVista) this.bgVista.tilePositionX = (camX * 0.14) / this.bgScale;
-    if (this.bgMid) this.bgMid.tilePositionX = camX * 0.42;
-    if (this.bgDeck) this.bgDeck.tilePositionX = camX;
-
-    // GPU-batched weather, floor reflections, culled neon/lamp lights & advance momentum streaks
-    const nowSec = this.time.now / 1000;
-    this.updateStageProceduralFX(nowSec);
-    const camLeft = this.cameras.main.scrollX;
-    const camRight = camLeft + GAME_WIDTH;
-    for (const cone of this.lampCones) {
-      cone.setVisible(cone.x >= camLeft - 240 && cone.x <= camRight + 240);
-    }
-    for (const ng of this.neonGlows) {
-      const vis = ng.img.x >= camLeft - 240 && ng.img.x <= camRight + 240;
-      ng.img.setVisible(vis);
-      if (!vis) continue;
-      const flicker = Math.sin(nowSec * ng.speed + ng.seed) * 0.15;
-      const jitter = Math.random() < 0.04 ? -0.15 : 0;
-      ng.img.setAlpha(Math.max(0.1, ng.baseAlpha + flicker + jitter));
-    }
+    const camera = this.cameras.main;
+    this.backdrop?.update(camera.clampX(camera.scrollX), this.time.now / 1000, this.phase === "advance");
+    this.updateFloorLighting();
 
     const curRank = this.combatSys.getStyleRank().rank;
     if (this.boss && !this.boss.dead) {
@@ -1016,7 +937,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Geyser in Lava Fortress (Stage 3) or Endless Lava Modifier
-    if ((this.stageIndex === 2 || this.activeModifier === "lava") && this.phase === "fight") {
+    if (!this.operation && !this.expedition && (this.stageIndex === 2 || this.activeModifier === "lava") && this.phase === "fight") {
       this.geyserTimer -= real;
       if (this.geyserTimer <= 0) {
         this.geyserTimer = 4;
@@ -1054,9 +975,7 @@ export class GameScene extends Phaser.Scene {
         unlockEntry("achievements", "time_rift_crusher");
         this.events.emit("toast", "ĐÃ PHÁ VỠ CỔNG THỜI GIAN! (+5000 ĐIỂM)");
         
-        const pool = [...ARMOR_CORES];
-        Phaser.Utils.Array.Shuffle(pool);
-        this.events.emit("coreUpgrade", pool.slice(0, 3));
+        this.offerArmorCores("timeRift");
 
         this.timeRift.container.destroy();
         this.timeRift = undefined;
@@ -1069,7 +988,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Gravitational Vortex in Stage 5 (Lõi Hư Không)
-    if (this.stageIndex === 4 && this.phase === "fight") {
+    if (!this.expedition && this.stageIndex === 4 && this.phase === "fight") {
       this.voidPullTimer -= real;
       if (this.voidPullTimer <= 0) {
         this.voidPullTimer = 11;
@@ -1094,7 +1013,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Elemental Storm Hazard in Stage 4 & 5
-    if ((this.stageIndex === 3 || this.stageIndex === 4) && this.phase === "fight") {
+    if (!this.operation && !this.expedition && (this.stageIndex === 3 || this.stageIndex === 4) && this.phase === "fight") {
       this.stormTimer -= real;
       if (this.stormTimer <= 0) {
         this.stormTimer = 8 + Math.random() * 4;
@@ -1132,6 +1051,12 @@ export class GameScene extends Phaser.Scene {
     this.phaseTimer -= dt;
     switch (this.phase) {
       case "intro": if (this.phaseTimer <= 0) this.startWave(); break;
+      case "route":
+        if (this.routePending) {
+          this.routePending = false;
+          this.events.emit("expeditionRoute");
+        }
+        break;
       case "advance": {
         const nextMin = this.arenaMin + ARENA_WIDTH;
         const alive = this.heroes.filter((h) => !h.dead);
@@ -1169,6 +1094,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateCamera(dt: number) {
+    if (this.mode === "rift") return;
     const cam = this.cameras.main;
     const alive = this.heroes.filter((h) => !h.dead);
     const avgFacing = alive.length > 0 ? alive.reduce((s, h) => s + h.facing, 0) / alive.length : 1;
@@ -1189,46 +1115,54 @@ export class GameScene extends Phaser.Scene {
   // Callbacks
   onHeroHurt(hero: Hero, dealt: number) { this.callbacks.onHeroHurt(hero, dealt); }
   onHeroDown(hero: Hero) { this.callbacks.onHeroDown(hero); }
-  onEnemyKilled(enemy: Enemy, hit: Hit) { this.callbacks.onEnemyKilled(enemy, hit); }
+  onEnemyKilled(enemy: Enemy, hit: Hit) {
+    if (this.phase !== "over") {
+      this.defeatedEnemies += 1;
+      this.operation?.recordKill(enemy);
+    }
+    this.callbacks.onEnemyKilled(enemy, hit);
+  }
   onBossEnrage(boss: Enemy) { this.callbacks.onBossEnrage(boss); }
   onPerfectDodge(hero: Hero) { this.callbacks.onPerfectDodge(hero); }
 
   ultimateIntro(hero: Hero, skill: SkillDef) {
     const pal = hero.activePal;
+    const signature = getHeroSkinDisplay(hero.def, hero.skinId).signature;
     sfx.ultimateCharge(hero.def.element);
     music.triggerUltimateDrop(950);
     voice.playUltimate(hero.def.id);
-    this.hitstop = Math.max(this.hitstop, 0.32);
-    this.fx.tintScreen(pal.dark, 0.55, 1050);
-    this.fx.rimGlow(pal.main, 950, 0.42);
-    this.fx.speedLines(pal.main, 780, 28);
-    this.fx.energyChargeRing(hero.cx, hero.cy, pal, 320);
-    this.fx.zoomPunch(0.085, 420);
-    this.fx.ring(hero.x, GROUND_Y - 4, pal.main, 260, 620, 0.25, "glyph");
+    this.hitstop = Math.max(this.hitstop, 0.18);
+    this.fx.tintScreen(pal.dark, signature ? 0.29 : 0.43, 1050);
+    this.fx.rimGlow(pal.main, 950, signature ? 0.2 : 0.31);
+    this.fx.zoomPunch(signature ? 0.056 : 0.085, 420);
+    if (!signature) {
+      this.fx.speedLines(pal.main, 780, 18);
+      this.fx.ring(hero.x, GROUND_Y - 4, pal.main, 260, 620, 0.25, "glyph");
+    }
     this.events.emit("cutin", hero, skill);
   }
 
-  private updateStageProceduralFX(nowSec: number) {
+  private updateFloorLighting() {
     const camLeft = this.cameras.main.scrollX;
     const camRight = camLeft + GAME_WIDTH;
 
-    // 1. Pooled GPU Floor Reflections under on-screen alive Heroes & Enemies (inverted sprite silhouette on wet deck)
+    const reflectionAlpha = this.backdrop?.reflectionAlpha ?? 0.1;
     let rIdx = 0;
     for (const h of this.heroes) {
       if (rIdx >= this.reflectionSprites.length) break;
       if (h.dead || h.x < camLeft - 80 || h.x > camRight + 80) continue;
       const dist = Math.max(0, GROUND_Y - h.y);
       const fade = Math.max(0.06, 1 - dist / 280);
-      const frameName = h.sprite.frame?.name;
-      this.reflectionSprites[rIdx++]
-        .setTexture(h.sprite.texture.key, frameName)
-        .setOrigin(h.sprite.originX, 0)
-        .setPosition(h.x, GROUND_Y + 4 + dist * 0.12)
+      const reflection = this.reflectionSprites[rIdx++];
+      if (reflection.frame !== h.sprite.frame) reflection.setTexture(h.sprite.texture.key, h.sprite.frame.name);
+      reflection
+        .setOrigin(h.sprite.originX, 1 - h.sprite.originY)
+        .setPosition(h.sprite.x, GROUND_Y + 4 + dist * 0.12)
         .setFlipX(h.sprite.flipX)
         .setFlipY(true)
         .setTint(h.activePal.light)
         .setScale(Math.abs(h.sprite.scaleX), Math.abs(h.sprite.scaleY) * 0.24)
-        .setAlpha(0.24 * fade)
+        .setAlpha(reflectionAlpha * fade)
         .setVisible(true);
     }
     for (const e of this.enemies) {
@@ -1236,23 +1170,22 @@ export class GameScene extends Phaser.Scene {
       if (e.dead || e.x < camLeft - 120 || e.x > camRight + 120) continue;
       const dist = Math.max(0, GROUND_Y - e.y);
       const fade = Math.max(0.05, 1 - dist / 300);
-      const frameName = e.sprite.frame?.name;
-      this.reflectionSprites[rIdx++]
-        .setTexture(e.sprite.texture.key, frameName)
-        .setOrigin(e.sprite.originX, 0)
-        .setPosition(e.x, GROUND_Y + 4 + dist * 0.12)
+      const reflection = this.reflectionSprites[rIdx++];
+      if (reflection.frame !== e.sprite.frame) reflection.setTexture(e.sprite.texture.key, e.sprite.frame.name);
+      reflection
+        .setOrigin(e.sprite.originX, 1 - e.sprite.originY)
+        .setPosition(e.sprite.x, GROUND_Y + 4 + dist * 0.12)
         .setFlipX(e.sprite.flipX)
         .setFlipY(true)
-        .setTint(e.def.tint ?? (e.isBoss ? 0x33e6ff : 0xff5a6a))
+        .setTint(ENEMY_CORE[e.def.type])
         .setScale(Math.abs(e.sprite.scaleX), Math.abs(e.sprite.scaleY) * 0.22)
-        .setAlpha(0.18 * fade)
+        .setAlpha(reflectionAlpha * 0.65 * fade)
         .setVisible(true);
     }
     while (rIdx < this.reflectionSprites.length) {
       this.reflectionSprites[rIdx++].setVisible(false);
     }
 
-    // 1b. Real-Time Dynamic Point-Light Deck Illumination (Heroes, Projectiles, Fields, Bosses)
     let lIdx = 0;
     const emitLight = (lx: number, ly: number, color: number, sx: number, sy: number, alpha: number) => {
       if (lIdx >= this.dynamicLights.length || lx < camLeft - 180 || lx > camRight + 180) return;
@@ -1268,7 +1201,7 @@ export class GameScene extends Phaser.Scene {
       const dist = Math.max(0, GROUND_Y - h.y);
       const reach = Math.max(0.18, 1 - dist / 340);
       const actionBoost = h.state === "attack" || h.state === "cast" || h.state === "dash" || h.overdriveTimer > 0 ? 1.55 : 1.0;
-      emitLight(h.x, GROUND_Y + 6, PALETTE[h.def.element].main, 1.45 * actionBoost, 0.36 * actionBoost, 0.22 * reach * actionBoost);
+      emitLight(h.x, GROUND_Y + 6, h.activePal.main, 1.45 * actionBoost, 0.36 * actionBoost, 0.22 * reach * actionBoost);
     }
     for (const p of this.projectileSys.projectiles) {
       const dist = Math.max(0, GROUND_Y - p.y);
@@ -1287,57 +1220,6 @@ export class GameScene extends Phaser.Scene {
       this.dynamicLights[lIdx++].setVisible(false);
     }
 
-    // 1c. Near-Camera 1.3x Foreground Depth Bokeh
-    for (const b of this.fgDepthBokeh) {
-      const span = GAME_WIDTH + 320;
-      const screenX = (((b.baseX - camLeft * b.parallax) % span) + span) % span - 160;
-      b.img.setPosition(screenX, b.y).setAlpha(0.07 + 0.03 * Math.sin(nowSec * 1.8 + b.baseX));
-    }
-
-    // 2. Pooled GPU Weather Sprites (camera-locked)
-    for (const w of this.weatherSprites) {
-      const cyc = (nowSec * w.speed + (w.seed % 1)) % 1;
-      if (w.kind === "rain") {
-        const rx = ((w.seed * 37 - cyc * 95) % GAME_WIDTH + GAME_WIDTH) % GAME_WIDTH;
-        w.img.setPosition(rx, cyc * (GROUND_Y + 8)).setAlpha(0.26);
-      } else if (w.kind === "bubble") {
-        const bx = ((w.seed * 53) % GAME_WIDTH) + Math.sin(nowSec * 3 + w.seed) * 10;
-        w.img.setPosition(bx, GROUND_Y - cyc * 460).setAlpha(Math.sin(cyc * Math.PI) * 0.42);
-      } else if (w.kind === "scan") {
-        w.img.setPosition(GAME_WIDTH / 2, GROUND_Y - 16 - ((nowSec * 45) % 90)).setAlpha(0.2);
-      } else if (w.kind === "ember") {
-        const ex = ((w.seed * 47) % GAME_WIDTH) + Math.sin(nowSec * 4.5 + w.seed) * 18;
-        w.img.setPosition(ex, GROUND_Y - cyc * 520).setAlpha(Math.sin(cyc * Math.PI) * 0.6);
-      } else if (w.kind === "meteor") {
-        const mx = GAME_WIDTH - cyc * (GAME_WIDTH + 180);
-        const my = 70 + ((w.seed * 19) % 320) + cyc * 110;
-        w.img.setPosition(mx, my).setAlpha(Math.sin(cyc * Math.PI) * 0.55);
-      } else {
-        const vx = ((w.seed * 43 + Math.sin(nowSec * 2 + w.seed) * 32) % GAME_WIDTH + GAME_WIDTH) % GAME_WIDTH;
-        const vy = 80 + ((w.seed * 29 + cyc * 180) % 440);
-        w.img.setPosition(vx, vy).setAlpha(Math.sin(cyc * Math.PI) * 0.48);
-      }
-    }
-
-    // 3. Stage 4 / Stage 5 Orbital & Void Mandalas
-    if (this.stageOrbitSprites.length >= 2) {
-      this.stageOrbitSprites[0].rotation = nowSec * 0.35;
-      this.stageOrbitSprites[1].rotation = -nowSec * 0.55;
-    }
-
-    // 4. Wave Advance Momentum Streaks along top/bottom HUD rails
-    const adv = this.phase === "advance";
-    for (let i = 0; i < this.advanceStreaks.length; i += 1) {
-      const st = this.advanceStreaks[i];
-      if (!adv) {
-        st.setVisible(false);
-        continue;
-      }
-      const p = (nowSec * 1.45 + i * 0.17) % 1;
-      st.setX(GAME_WIDTH + 120 - p * (GAME_WIDTH + 240))
-        .setAlpha(Math.sin(p * Math.PI) * 0.35)
-        .setVisible(true);
-    }
   }
 
   anyHeroAlive() { return this.heroes.some((h) => !h.dead); }

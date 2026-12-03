@@ -1,0 +1,139 @@
+import Phaser from "phaser";
+import { DEPTH, GAME_HEIGHT, GAME_WIDTH, GROUND_Y } from "../config/constants";
+import { ARENA_LOOKS, type ArenaThemeId } from "../config/stageThemes";
+import { loadSettings } from "./settings";
+import {
+  DECK_HEIGHT, DECK_TOP, DECK_WIDTH, MID_HEIGHT, MID_WIDTH, STAGE_BLEED,
+  paintStageDeck, paintStageGrade, paintStageMid,
+} from "./stageArt";
+
+type Painter = (ctx: CanvasRenderingContext2D, id: ArenaThemeId) => void;
+type Strip = { tiles: Phaser.GameObjects.Image[]; width: number; parallax: number };
+type Mote = { image: Phaser.GameObjects.Image; offset: number; x: number; y: number; speed: number };
+
+const fract = (value: number) => value - Math.floor(value);
+
+export class StageBackdrop {
+  private readonly objects: Phaser.GameObjects.GameObject[] = [];
+  private readonly textures: string[] = [];
+  private readonly strips: Strip[] = [];
+  private readonly motes: Mote[] = [];
+  private readonly trail: Phaser.GameObjects.Image[] = [];
+  private vista?: Phaser.GameObjects.Image;
+
+  get reflectionAlpha() { return ARENA_LOOKS[this.theme].reflection; }
+
+  constructor(private readonly scene: Phaser.Scene, private readonly theme: ArenaThemeId, vistaKey: string) {
+    const look = ARENA_LOOKS[theme];
+    if (theme === "dojo" || !scene.textures.exists(vistaKey)) {
+      const wall = scene.add.rectangle(
+        GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED,
+        Phaser.Display.Color.HexStringToColor(look.edge).color,
+      );
+      this.objects.push(wall.setScrollFactor(0).setDepth(DEPTH.bg));
+    } else {
+      const centerY = GAME_HEIGHT / 2 + (theme === "void" ? 44 : theme === "rift" ? 23 : 0);
+      this.vista = this.image(GAME_WIDTH / 2, centerY, vistaKey, DEPTH.bg).setScale(1.34);
+    }
+
+    const gradeKey = this.texture("grade", GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED, paintStageGrade);
+    this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0);
+    const midKey = this.texture("mid", MID_WIDTH, MID_HEIGHT, paintStageMid);
+    this.strip(midKey, MID_WIDTH, -STAGE_BLEED, DEPTH.bg + 2, 0.4);
+    const deckKey = this.texture("deck", DECK_WIDTH, DECK_HEIGHT, paintStageDeck);
+    this.strip(deckKey, DECK_WIDTH, DECK_TOP, DEPTH.floor, 1);
+
+    const high = loadSettings().graphicsQuality === "high";
+    const count = theme === "dojo" ? 8 : high ? 24 : 12;
+    const sprite = theme === "city" || theme === "orbit" ? "streak" : "dot";
+    for (let i = 0; i < count; i++) {
+      const image = this.image(0, 0, sprite, DEPTH.bg + 3)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(look.particle)
+        .setScale(theme === "city" ? 0.23 : theme === "orbit" ? 0.18 : 0.24 + i % 3 * 0.06)
+        .setRotation(theme === "city" ? 1.78 : -0.34);
+      this.motes.push({
+        image,
+        offset: fract(i * 0.618034),
+        x: fract(i * 0.754878 + 0.36) * (GAME_WIDTH + 120),
+        y: fract(i * 0.569840) * 260 + 105,
+        speed: 0.12 + (i % 6) * 0.017,
+      });
+    }
+
+    for (let i = 0; i < (high ? 6 : 3); i++) {
+      const y = i % 2 === 0 ? 132 + i * 13 : GROUND_Y + 42 + i * 13;
+      this.trail.push(this.image(0, y, "streak", DEPTH.floor + 1)
+        .setTint(look.particle).setDisplaySize(122, 8).setBlendMode(Phaser.BlendModes.ADD).setVisible(false));
+    }
+    const camera = scene.cameras.main;
+    this.update(camera.clampX(camera.scrollX), scene.time.now / 1000, false);
+  }
+
+  private texture(name: string, width: number, height: number, paint: Painter) {
+    const key = `arena-${this.scene.scene.key}-${this.theme}-${name}`;
+    const texture = this.scene.textures.createCanvas(key, width, height);
+    if (!texture) throw new Error(`Arena texture could not be created: ${key}`);
+    paint(texture.getContext(), this.theme);
+    texture.refresh();
+    this.textures.push(key);
+    return key;
+  }
+
+  private image(x: number, y: number, key: string, depth: number) {
+    const image = this.scene.add.image(x, y, key).setScrollFactor(0).setDepth(depth);
+    this.objects.push(image);
+    return image;
+  }
+
+  private strip(key: string, width: number, y: number, depth: number, parallax: number) {
+    const count = Math.ceil((GAME_WIDTH + 2 * STAGE_BLEED) / width) + 1;
+    const tiles = Array.from({ length: count }, () =>
+      this.image(0, y, key, depth).setOrigin(0).setScrollFactor(0, 1),
+    );
+    this.strips.push({ tiles, width, parallax });
+  }
+
+  update(scrollX: number, seconds: number, advancing: boolean) {
+    if (this.vista) {
+      const drift = Math.tanh((scrollX - GAME_WIDTH * 0.63) / GAME_WIDTH) * 122;
+      this.vista.x = GAME_WIDTH / 2 - drift;
+    }
+
+    for (const { tiles, parallax, width } of this.strips) {
+      const x = -fract((scrollX * parallax - STAGE_BLEED) / width) * width - STAGE_BLEED;
+      for (let i = 0; i < tiles.length; i++) tiles[i].x = x + i * width;
+    }
+
+    for (const mote of this.motes) {
+      const travel = fract(seconds * mote.speed + mote.offset);
+      const fade = Math.sin(travel * Math.PI);
+      const x = mote.x - 60 - scrollX * 0.14;
+      if (this.theme === "city") {
+        const rain = fract(seconds * mote.speed * 2.4 + mote.offset);
+        mote.image.setPosition(fract((x - rain * 94) / (GAME_WIDTH + 120)) * (GAME_WIDTH + 120) - 60, 108 + rain * 412)
+          .setAlpha(0.11 + Math.sin(rain * Math.PI) * 0.13);
+      } else if (this.theme === "orbit") {
+        mote.image.setPosition(fract((x + travel * 180) / (GAME_WIDTH + 120)) * (GAME_WIDTH + 120) - 60, mote.y - travel * 58)
+          .setAlpha(fade * 0.27);
+      } else {
+        const drift = Math.sin(seconds * 0.9 + mote.x) * 20;
+        const startY = this.theme === "lava" ? DECK_TOP + 10 : mote.y + 185;
+        mote.image.setPosition(fract((x + drift) / (GAME_WIDTH + 120)) * (GAME_WIDTH + 120) - 60, startY - travel * 222)
+          .setAlpha(fade * (this.theme === "lava" ? 0.46 : 0.27));
+      }
+    }
+
+    for (let i = 0; i < this.trail.length; i++) {
+      const streak = this.trail[i].setVisible(advancing);
+      if (!advancing) continue;
+      const progress = fract(seconds * 0.86 + i * 0.173);
+      streak.setX(GAME_WIDTH + 135 - progress * (GAME_WIDTH + 270)).setAlpha(Math.sin(progress * Math.PI) * 0.2);
+    }
+  }
+
+  destroy() {
+    for (const object of this.objects) object.destroy();
+    for (const key of this.textures) this.scene.textures.remove(key);
+  }
+}

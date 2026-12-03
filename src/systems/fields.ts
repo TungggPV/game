@@ -75,7 +75,7 @@ export class FieldSystem {
           }
         }
       }
-      this.drawField(f);
+      this.drawField(f, dt);
       if (f.acc >= f.tick) {
         f.acc = 0;
         f.tickCount += 1;
@@ -87,6 +87,13 @@ export class FieldSystem {
           shatterBonus: f.style === "blizzard",
         };
         const count = this.scene.areaHit(f.owner, f.x, f.y, f.radius, tickHit);
+        const strike = count > 0 && (f.style === "cage" || f.tickCount % 2 === 1);
+        if (strike || doFreeze) {
+          this.scene.fx.spell({
+            phase: "impact", element: f.owner.def.element, kind: f.style === "spiral" ? "moving_cyclone" : "field",
+            x: f.x, y: f.y, facing: f.owner.facing, radius: f.radius * (doFreeze ? 0.84 : 0.66), duration: 330, palette: f.owner.activePal,
+          });
+        }
         if (f.energyAura && !f.owner.dead && Math.abs(f.owner.x - f.x) <= f.radius * 1.45) {
           f.owner.gainEnergy(3);
           this.scene.fx.lightning(f.x, GROUND_Y - 70, f.owner.cx, f.owner.cy, f.color, 0.55, 0, 120);
@@ -133,8 +140,8 @@ export class FieldSystem {
 
   spawnField(spec: Omit<Field, "g" | "acc" | "time" | "age" | "tickCount"> & { duration: number }) {
     const pal = spec.owner.activePal;
-    const isSkin = spec.owner.skinId === "legendary";
-    const g = this.scene.add.graphics().setDepth(DEPTH.fx - 1);
+    const isSkin = spec.owner.skinId !== "default";
+    const g = this.scene.add.graphics().setDepth(DEPTH.shadow + 3).setBlendMode(Phaser.BlendModes.ADD);
     const runeKey = hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     const runeDim = runeKey === "fx_arcane_rune" ? 280 : 384;
     const sigil = hasTex(this.scene, runeKey)
@@ -198,7 +205,7 @@ export class FieldSystem {
         scale: { start: 0.38, end: 0.85 },
         alpha: { start: 0.24, end: 0 },
         rotate: { min: 0, max: 360 },
-        tint: 0x7dd3fc,
+        tint: pal.light,
         blendMode: Phaser.BlendModes.ADD,
       });
     }
@@ -224,10 +231,14 @@ export class FieldSystem {
         );
       }
     }
+    this.scene.fx.spell({
+      phase: "release", element: spec.owner.def.element, kind: spec.style === "spiral" ? "moving_cyclone" : "field",
+      x: spec.x, y: spec.y, facing: spec.owner.facing, radius: spec.radius * 0.84, duration: 460, palette: pal,
+    });
     this.fields.push({ ...spec, g, sigil, sprite, blendSprite, orbitals, animKeys, animFps, age: 0, tickCount: 0, arcTick: 0.02, particles, anchor, time: spec.duration, acc: 0 });
   }
 
-  private drawField(f: Field) {
+  private drawField(f: Field, dt: number) {
     const fade = Math.min(1, f.time * 2);
     if (f.sigil) {
       f.sigil
@@ -244,7 +255,7 @@ export class FieldSystem {
       const kNext = f.animKeys[nextIdx];
       if (hasTex(this.scene, kCur)) setTex(f.sprite, kCur);
       if (f.style === "blizzard") {
-        f.sprite.rotation += 0.03;
+        f.sprite.setRotation(f.age * 1.8);
         f.blendSprite?.setRotation(f.sprite.rotation);
       } else if (f.style === "spiral") {
         f.sprite.setPosition(f.x, GROUND_Y + 6);
@@ -257,17 +268,29 @@ export class FieldSystem {
           : Math.max(0.78, (f.radius * 1.48) / 260);
       f.sprite
         .setScale(baseSc * pulse, (f.style === "blizzard" ? baseSc * 0.36 : baseSc) * pulse)
-        .setAlpha(0.92 * fade * (1 - frac));
+        .setAlpha(0.73 * fade * (1 - frac));
       if (f.blendSprite) {
         if (hasTex(this.scene, kNext)) setTex(f.blendSprite, kNext);
         f.blendSprite
           .setScale(f.sprite.scaleX, f.sprite.scaleY)
-          .setAlpha(0.92 * fade * frac);
+          .setAlpha(0.73 * fade * frac);
       }
     }
 
     const g = f.g;
     g.clear();
+    const pal = f.owner.activePal;
+    const floor = GROUND_Y - 6;
+    const r = f.radius;
+    const tick = Math.min(1, f.acc / Math.max(0.01, f.tick));
+    g.lineStyle(2, pal.main, 0.45 * fade).strokeEllipse(f.x, floor, r * 2, r * 0.34, 24);
+    g.lineStyle(1.25, pal.light, (0.1 + tick * 0.36) * fade).strokeEllipse(f.x, floor, r * (1.04 + tick * 0.86), r * 0.23, 20);
+    g.lineStyle(2, pal.light, 0.72 * fade);
+    for (const side of [-1, 1]) {
+      const edge = f.x + r * side;
+      g.lineBetween(edge, floor - 8, edge, floor + 5);
+      g.lineBetween(edge, floor + 5, edge - side * 12, floor + 8);
+    }
     if (f.style === "blizzard") {
       f.orbitals?.forEach((orb, idx) => {
         const a = f.age * 3.6 + (idx * Math.PI * 2) / 5;
@@ -277,10 +300,9 @@ export class FieldSystem {
           .setAlpha(0.86 * fade);
       });
     } else if (f.style === "cage") {
-      // Live flickering high-voltage lightning arcs snapping across the Tesla dome shell!
-      f.arcTick = (f.arcTick ?? 0) - 0.016;
+      f.arcTick = (f.arcTick ?? 0) - dt;
       if (f.arcTick <= 0) {
-        f.arcTick = 0.095;
+        f.arcTick = this.scene.framePacer.particleBudgetScale >= 0.9 ? 0.1 : 0.19;
         const a1 = Math.random() * Math.PI;
         const a2 = a1 + (Math.random() - 0.5) * 1.4;
         const r = f.radius * 0.9;
@@ -288,7 +310,7 @@ export class FieldSystem {
         const sy = GROUND_Y - 22 - Math.sin(a1) * r * 0.72;
         const ex = f.x + Math.cos(a2) * r;
         const ey = GROUND_Y - 10;
-        this.scene.fx.lightning(sx, sy, ex, ey, PALETTE.volt.light, 0.9, 1, 120);
+        this.scene.fx.lightning(sx, sy, ex, ey, pal.light, 0.9, 1, 120);
       }
     } else if (f.style === "spiral") {
       f.orbitals?.forEach((orb, idx) => {

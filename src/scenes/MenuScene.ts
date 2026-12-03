@@ -1,24 +1,50 @@
 import Phaser from "phaser";
-import { GAME_HEIGHT, GAME_WIDTH, hex, loadBest, type GameMode } from "../config/constants";
+import { FONT, GAME_HEIGHT, GAME_WIDTH, hex, type GameMode } from "../config/constants";
 import { getDailyDateString } from "../config/daily";
-import { HEROES, cycleSelectedSkin, getHeroSkinDisplay, getSelectedSkin } from "../config/heroes";
-import { addImg, anchorX, hasTex, heroArtKey, heroKey, setTex, type HeroPose } from "../systems/assets";
+import { resolveEnemyArt } from "../config/enemyArt";
+import {
+  HEROES, cycleSelectedSkin, getHeroSkinDisplay, getHeroSkins, getSelectedSkin, setSelectedSkin,
+  type ArmorSkinId, type HeroDef, type HeroSkinDisplay,
+} from "../config/heroes";
+import { RIFT_WAVES } from "../config/rift";
+import { addImg, hasTex, heroKey, setTex } from "../systems/assets";
 import { setSceneFlag } from "../systems/controls";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
-import { Button, text } from "../ui/widgets";
+import { skinCrestKey } from "../ui/skinCrests";
+import { Button } from "../ui/widgets";
 
-const MODES: { id: GameMode; label: string; hint: string }[] = [
-  { id: "solo", label: "CHIẾN DỊCH", hint: "Vượt 5 màn phiêu lưu, hạ Cổ Thần Archon Zero" },
-  { id: "coop", label: "CO-OP 2P", hint: "Hai người cùng chiến đấu, tương trợ lẫn nhau" },
-  { id: "pk", label: "ĐỐI KHÁNG", hint: "Đấu tay đôi 1v1 · Người vs Người hoặc Đấu Bot AI" },
-  { id: "endless", label: "VÔ TẬN", hint: "Sóng quái vô hạn, điều kiện môi trường ngẫu nhiên mỗi 5 đợt" },
-  { id: "bossrush", label: "BOSS RUSH", hint: "3 Đại Trùm liên tiếp, hồi 30% HP sau mỗi trận thắng" },
-  { id: "daily", label: "HẰNG NGÀY", hint: "Thử thách chung theo ngày, cùng hạt giống ngẫu nhiên (seed)" },
+type ModeEntry = { id: GameMode; label: string; hint: string };
+
+const STANDARD_MODES: ModeEntry[] = [
+  { id: "solo", label: "CHIẾN DỊCH", hint: "Vượt 5 màn và hạ Cổ Thần Archon Zero." },
+  { id: "coop", label: "ĐỒNG ĐỘI", hint: "Hai người phối hợp chiến đấu trên cùng một máy." },
+  { id: "pk", label: "ĐỐI KHÁNG", hint: "Đấu tay đôi với người chơi khác hoặc với bot." },
+  { id: "endless", label: "VÔ TẬN", hint: "Sống sót qua các đợt quái. Địa hình đổi điều kiện mỗi 5 đợt." },
+  { id: "bossrush", label: "LIÊN ĐẤU TRÙM", hint: "Hạ 3 trùm liên tiếp. Hồi 30% máu sau mỗi trận." },
+  { id: "daily", label: "HẰNG NGÀY", hint: "Thử thách thay đổi mỗi ngày, chung thiết lập cho mọi người." },
 ];
+const RIFT_MODE: ModeEntry = { id: "rift", label: "KHE NỨT", hint: "Chọn chiến binh và độ khó trước khi vào Khe Nứt." };
+const RIFT_MODE_INDEX = STANDARD_MODES.length;
+const MODES = [...STANDARD_MODES, RIFT_MODE];
+
+const INK = "#f2f7f9";
+const MUTED = "#a9baca";
+const CYAN = 0x7af3f1;
+const AMBER = 0xffc276;
+const ROSE = 0xff9aae;
+const RIFT = 0xd7b5ff;
+const SCORE_FORMAT = new Intl.NumberFormat("vi-VN");
+const HERO_X = 1038;
+const HERO_FLOOR = 518;
+const text = (scene: Phaser.Scene, x: number, y: number, value: string, size: number, color = INK, weight = "700") =>
+  scene.add.text(x, y, value, { fontFamily: FONT, fontSize: `${size}px`, fontStyle: weight, color });
+
+const sectionLabel = (scene: Phaser.Scene, x: number, y: number, value: string, color = MUTED) =>
+  text(scene, x, y, value, 12, color, "800").setLetterSpacing(2);
 
 const STAT_LABELS: [keyof (typeof HEROES)[number]["stats"], string][] = [
   ["atk", "Công"],
@@ -33,33 +59,38 @@ export class MenuScene extends Phaser.Scene {
   private modeButtons: Button[] = [];
   private diffButtons: Button[] = [];
   private cards: {
-    heroId: string;
-    cardW: number;
-    cardH: number;
+    hero: HeroDef;
     root: Phaser.GameObjects.Container;
     frame: Phaser.GameObjects.Rectangle;
     idle: Phaser.GameObjects.Image;
-    lastKey: string;
+    name: Phaser.GameObjects.Text;
+    rail: Phaser.GameObjects.Rectangle;
     p1: Phaser.GameObjects.Text;
     p2: Phaser.GameObjects.Text;
   }[] = [];
   private detail!: Phaser.GameObjects.Container;
   private extraOptions!: Phaser.GameObjects.Container;
   private p2Label!: Phaser.GameObjects.Text;
+  private focusLabel!: Phaser.GameObjects.Text;
   private art!: Phaser.GameObjects.Image;
-  private artSheen!: Phaser.GameObjects.Image;
   private artGlow!: Phaser.GameObjects.Image;
   private showcaseFx!: Phaser.GameObjects.Graphics;
   private lastArtKey = "";
-  private menuFpsText!: Phaser.GameObjects.Text;
-  private menuFpsAccum = 0;
-  private heroFloorSigil?: Phaser.GameObjects.Image;
+  private artScale = 1;
+  private selectedSkin!: HeroSkinDisplay;
+  private roster: HeroDef[] = [];
+  private pickTarget: 0 | 1 = 0;
+  private pickButtons: Button[] = [];
   private startButton!: Button;
+  private riftFace!: Phaser.GameObjects.Graphics;
+  private riftHovered = false;
+  private riftBackdrop?: Phaser.GameObjects.Image;
+  private riftShade!: Phaser.GameObjects.Rectangle;
+  private riftBossLabel!: Phaser.GameObjects.Container;
   private skinButton!: Button;
   private modeHint!: Phaser.GameObjects.Text;
-  private bg!: Phaser.GameObjects.TileSprite;
-  private bgMid?: Phaser.GameObjects.TileSprite;
   private modal?: Phaser.GameObjects.Container;
+  private skinChoices: { id: ArmorSkinId; button: Button }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private transitioning = false;
 
@@ -78,310 +109,267 @@ export class MenuScene extends Phaser.Scene {
     this.cards = [];
     this.modeButtons = [];
     this.diffButtons = [];
+    this.pickButtons = [];
+    this.pickTarget = 0;
+    this.riftHovered = false;
+    this.lastArtKey = "";
     this.modal = undefined;
-    this.cameras.main.fadeIn(180, 2, 7, 13);
+    this.skinChoices = [];
+    this.cameras.main.fadeIn(260, 8, 13, 23);
 
-    this.bg = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_city_vista").setOrigin(0);
-    if (this.textures.exists("bg_city_mid")) {
-      this.bgMid = this.add.tileSprite(0, 140, GAME_WIDTH, 580, "bg_city_mid").setOrigin(0).setAlpha(0.75);
-    }
-    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.42).setOrigin(0);
-    // Sleek cyber-hangar left command console backdrop with glowing border rail
-    const consoleGfx = this.add.graphics();
-    consoleGfx.fillStyle(0x030914, 0.78);
-    consoleGfx.fillPoints(
-      [
-        { x: 0, y: 0 },
-        { x: 626, y: 0 },
-        { x: 598, y: GAME_HEIGHT },
-        { x: 0, y: GAME_HEIGHT },
-      ],
-      true,
-    );
-    consoleGfx.lineStyle(2, 0x18e6ff, 0.48);
-    consoleGfx.lineBetween(626, 0, 598, GAME_HEIGHT);
+    const progress = loadProgress();
+    this.roster = HEROES.filter((hero) => progress.unlocks.includes(hero.id));
+    this.buildBackdrop();
+    this.buildRiftFeature();
 
-    // Floating holographic hangar sparks
-    this.add.particles(0, 0, "dot", {
-      x: { min: 600, max: GAME_WIDTH },
-      y: { min: 60, max: GAME_HEIGHT - 60 },
-      speedY: { min: -42, max: -14 },
-      speedX: { min: -16, max: 22 },
-      lifespan: { min: 2600, max: 4800 },
-      scale: { start: 0.55, end: 0.08 },
-      alpha: { start: 0, end: 0.42 },
-      tint: [0x18e6ff, 0x67e8f9, 0x818cf8],
-      blendMode: Phaser.BlendModes.ADD,
-      frequency: 180,
-      maxAliveParticles: 24,
+    sectionLabel(this, 40, 25, "ELEMENT ARMOR", hex(CYAN));
+    text(this, 38, 48, "HÀO QUANG", 53, INK, "900");
+    text(this, 38, 101, "GIÁP", 53, INK, "900");
+
+    [
+      ["KỶ LỤC", SCORE_FORMAT.format(progress.bestScore)],
+      ["XU", SCORE_FORMAT.format(progress.coins)],
+      ["THÀNH TỰU", SCORE_FORMAT.format(progress.achievements.length)],
+    ].forEach(([label, value], index) => {
+      const x = 898 + index * 115;
+      sectionLabel(this, x, 28, label).setOrigin(0.5, 0);
+      text(this, x, 45, value, 21, index === 1 ? hex(AMBER) : INK, "800").setOrigin(0.5, 0);
     });
 
-    text(this, 40, 20, "ELEMENT ARMOR", 16, "#18e6ff", "900").setLetterSpacing(6);
-    text(this, 38, 38, "HÀO QUANG GIÁP", 44, "#ffffff", "900");
-    const prog = loadProgress();
-    // Keep clear of the DOM fullscreen button in the top-right corner.
-    this.menuFpsText = text(this, GAME_WIDTH - 100, 12, "⚡ 60 FPS", 13, "#67e8f9", "900").setOrigin(1, 0).setDepth(5);
-    this.menuFpsAccum = 0;
-    text(this, GAME_WIDTH - 100, 32, `KỶ LỤC ${prog.bestScore || loadBest()}`, 16, "#e2f1ff", "900").setOrigin(1, 0).setDepth(5);
-    text(this, GAME_WIDTH - 100, 54, `🪙 ${prog.coins} XU`, 16, "#93e5c7", "900").setOrigin(1, 0).setDepth(5);
-    text(this, GAME_WIDTH - 100, 76, `🏆 ${prog.achievements.length} THÀNH TỰU`, 14, "#94b8d4", "700").setOrigin(1, 0).setDepth(5);
-
-    // Mode Buttons: 2 rows of 3 buttons (y = 93..167)
-    MODES.forEach((m, i) => {
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      const bx = 117 + col * 165;
-      const by = 110 + row * 40;
-      const b = new Button(this, bx, by, 155, 34, m.label, () => this.setMode(i));
-      this.modeButtons.push(b);
+    sectionLabel(this, 42, 177, "CHẾ ĐỘ CHƠI");
+    STANDARD_MODES.forEach((mode, index) => {
+      const x = 118 + (index % 3) * 157;
+      const y = 217 + Math.floor(index / 3) * 47;
+      this.modeButtons.push(new Button(this, x, y, 150, 40, mode.label, () => this.setMode(index), CYAN, true));
     });
-    // Left pane vertical layout (exact bounds, zero overlaps):
-    //   title 20..88 · mode buttons 93..167 · hint 174..191 · difficulty 199..225
-    //   extraOptions 232..288 · hero detail 242/264/298..580 · action buttons 597..685
-    this.modeHint = text(this, 40, 174, "", 13, "#9fb8cc", "700");
-
-    // Difficulty Selector
-    const curDiff = getDifficulty();
-    text(this, 40, 204, "ĐỘ KHÓ:", 14, "#94b8d4", "800");
-    const diffLevels: DifficultyLevel[] = ["easy", "normal", "hard"];
-    const diffNames = ["DỄ", "THƯỜNG", "KHÓ"];
-    diffLevels.forEach((lvl, idx) => {
-      const b = new Button(this, 164 + idx * 96, 212, 88, 26, diffNames[idx], () => {
-        setDifficulty(lvl);
+    this.modeHint = text(this, 42, 294, "", 14, MUTED, "500").setWordWrapWidth(465);
+    sectionLabel(this, 42, 348, "ĐỘ KHÓ");
+    const difficulty = getDifficulty();
+    const levels: DifficultyLevel[] = ["easy", "normal", "hard"];
+    const names = ["Dễ", "Thường", "Khó"];
+    levels.forEach((level, index) => {
+      const button = new Button(this, 179 + index * 107, 354, 98, 31, names[index], () => {
+        setDifficulty(level);
         sfx.select();
-        this.diffButtons.forEach((btn, j) => btn.setSelected(j === idx));
-      });
-      if (lvl === curDiff) b.setSelected(true);
-      this.diffButtons.push(b);
+        this.diffButtons.forEach((choice, choiceIndex) => choice.setSelected(index === choiceIndex));
+      }, CYAN, true);
+      button.setSelected(level === difficulty);
+      this.diffButtons.push(button);
     });
+    this.extraOptions = this.add.container(42, 378);
 
-    this.extraOptions = this.add.container(40, 232);
+    this.startButton = new Button(this, 273, 485, 462, 55, "BẮT ĐẦU", () => this.start(), CYAN).setSelected(true);
+    text(this, 474, 485, "ENTER ↗", 11, "#173a40", "800").setOrigin(1, 0.5);
 
-    this.artGlow = this.add.image(950, 280, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(4.1).setAlpha(0.26);
-    const floorRuneKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
-    if (hasTex(this, floorRuneKey)) {
-      const floorWrap = this.add.container(950, 492).setScale(1, 0.24);
-      this.heroFloorSigil = addImg(this, 0, 0, floorRuneKey)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(floorRuneKey === "fx_arcane_rune" ? 0.96 : 1.05)
-        .setAlpha(0.45);
-      floorWrap.add(this.heroFloorSigil);
-    }
-    this.art = addImg(this, 950, 266, `${HEROES[0].id}_art`).setScale(0.85);
-    this.artSheen = addImg(this, 950, 266, `${HEROES[0].id}_art`)
-      .setScale(0.85)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.11);
+    sectionLabel(this, 42, 532, "TRANG BỊ VÀ LUYỆN TẬP");
+    new Button(this, 113, 570, 142, 36, "Võ đường", () => this.startTraining(), CYAN, true);
+    new Button(this, 272, 570, 142, 36, "Xưởng giáp", () => this.scene.start("workshop"), CYAN, true);
+    new Button(this, 432, 570, 142, 36, "Sổ tay", () => this.scene.start("codex"), CYAN, true);
+    new Button(this, 119, 619, 154, 36, "Điều phối · M", () => this.openDispatch(), 0xffc276, true);
+    new Button(this, 282, 619, 154, 36, "Xếp hạng Vô Tận", () => this.openEndlessLeaderboard(), CYAN, true);
+    new Button(this, 445, 619, 154, 36, "Hướng dẫn · H", () => this.toggleHelp(), CYAN, true);
+    new Button(this, 274, 662, 464, 38, "HÀNH TRÌNH BIÊN GIỚI · B", () => this.openFrontier(), AMBER, true).setSelected(true);
+
+    this.artGlow = this.add.image(HERO_X, 352, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(3);
     this.showcaseFx = this.add.graphics();
-    this.lastArtKey = `${HEROES[0].id}_art`;
+    this.art = addImg(this, HERO_X, HERO_FLOOR, `${this.roster[0].id}_art`).setOrigin(0.5, 1);
+    this.riftBossLabel = this.add.container(HERO_X, 516).setVisible(false);
+    this.riftBossLabel.add([
+      this.add.rectangle(0, 12, 162, 24, 0x141123, 0.94).setStrokeStyle(1, RIFT, 0.5),
+      sectionLabel(this, 0, 12, "ARCHON ZERO", hex(RIFT)).setOrigin(0.5),
+    ]);
+    this.detail = this.add.container(559, 127);
+    this.focusLabel = sectionLabel(this, 559, 107, "").setVisible(false);
+    this.skinButton = new Button(this, 700, 510, 282, 33, "", () => this.openSkinChooser(), AMBER, true);
 
-    this.detail = this.add.container(40, 242);
-    this.p2Label = text(this, 690, 514, "", 16, "#ff6a8a", "900").setVisible(false);
-
-    const unlockedHeroes = HEROES.filter((h) => prog.unlocks.includes(h.id));
-    const cardW = unlockedHeroes.length > 5 ? 84 : 114;
-    const cardH = unlockedHeroes.length > 5 ? 120 : 124;
-    const cardSpacing = unlockedHeroes.length > 5 ? 91 : unlockedHeroes.length > 4 ? 112 : 132;
-    const cardStartX = unlockedHeroes.length > 5 ? 622 : unlockedHeroes.length > 4 ? 640 : 690;
-    unlockedHeroes.forEach((h, i) => {
-      const x = cardStartX + i * cardSpacing;
-      const root = this.add.container(x, 548);
-      const frame = this.add.rectangle(0, 0, cardW, cardH, 0x0a1a2c, 0.95).setOrigin(0).setStrokeStyle(2, h.color, 0.4);
-      const idle = addImg(this, cardW / 2, cardH - 6, heroKey(h.id, "idle")).setOrigin(0.5, 1);
-      idle.setScale(Math.min((cardH - 22) / idle.height, (cardW - 10) / idle.width));
-      const p1 = text(this, 5, 4, "P1", 13, "#18e6ff", "900");
-      const p2 = text(this, cardW - 5, 4, "P2", 13, "#ff6a8a", "900").setOrigin(1, 0);
-      root.add([frame, idle, p1, p2]);
-      frame.setInteractive({ useHandCursor: true }).on("pointerdown", () => this.pick(0, i));
-      this.cards.push({ heroId: h.id, cardW, cardH, root, frame, idle, lastKey: heroKey(h.id, "idle"), p1, p2 });
+    sectionLabel(this, 540, 558, "CHỌN CHIẾN BINH");
+    this.p2Label = text(this, 742, 557, "", 12, hex(ROSE), "700");
+    (["P1", "P2"] as const).forEach((label, index) => {
+      this.pickButtons.push(new Button(this, 1147 + index * 65, 562, 58, 25, label, () => {
+        this.pickTarget = index === 0 ? 0 : 1;
+        this.refresh();
+      }, index === 0 ? CYAN : ROSE, true));
     });
-    text(this, 622, 684, "P1: A/D · P2: ←/→ · C: đổi Skin · Tab: chế độ · H: hướng dẫn", 14, "#7f95a8", "700");
 
-    // Row 1: Primary action & gameplay modes (left pane, x <= 580, unified cyber-glass palette)
-    this.startButton = new Button(this, 125, 618, 170, 42, "BẮT ĐẦU", () => this.start(), 0x18e6ff).setSelected(true);
-    new Button(this, 275, 618, 110, 42, "Võ Đường", () => {
-      sfx.confirm();
-      const prog = loadProgress();
-      const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
-      const heroId = (unlocked[this.picks[0]] ?? unlocked[0]).id;
-      this.scene.start("training", { mode: "training", heroes: [heroId] });
-    }, 0x38bdf8);
-    new Button(this, 400, 618, 120, 42, "Xưởng Giáp", () => this.scene.start("workshop"), 0x38bdf8);
-    new Button(this, 525, 618, 110, 42, "Sổ Tay", () => this.scene.start("codex"), 0x38bdf8);
+    const cardWidth = Math.min(112, (698 - (this.roster.length - 1) * 8) / this.roster.length);
+    const cardHeight = 104;
+    this.roster.forEach((hero, index) => {
+      const root = this.add.container(540 + index * (cardWidth + 8), 581);
+      const frame = this.add.rectangle(0, 0, cardWidth, cardHeight, 0x101927, 0.96).setOrigin(0);
+      const rail = this.add.rectangle(8, cardHeight - 2, cardWidth - 16, 2, hero.color).setOrigin(0);
+      const idle = addImg(this, cardWidth / 2, 82, heroKey(hero.id, "idle")).setOrigin(0.5, 1);
+      const name = text(this, cardWidth / 2, cardHeight - 13, hero.name, 11, MUTED, "700").setOrigin(0.5);
+      const p1 = text(this, 5, 4, "P1", 10, hex(CYAN), "800");
+      const p2 = text(this, cardWidth - 5, 4, "P2", 10, hex(ROSE), "800").setOrigin(1, 0);
+      root.add([frame, rail, idle, name, p1, p2]);
+      frame.setInteractive({ useHandCursor: true })
+        .on("pointerover", () => name.setColor(INK))
+        .on("pointerout", () => {
+          const picked = index === this.picks[0] || (this.isTwoPlayerOrPk() && index === this.picks[1]);
+          name.setColor(picked ? INK : MUTED);
+        })
+        .on("pointerdown", () => this.pick(this.pickTarget, index));
+      this.cards.push({ hero, root, frame, idle, name, rail, p1, p2 });
+    });
 
-    // Row 2: Secondary utilities (y = 651..685, cohesive slate-blue accents)
-    new Button(this, 125, 668, 170, 34, "BXH Vô Tận", () => this.openEndlessLeaderboard(), 0x476b8c);
-    new Button(this, 275, 668, 110, 34, "Giúp (H)", () => this.toggleHelp(), 0x476b8c);
-    const initSkin = getSelectedSkin();
-    const initDisp = getHeroSkinDisplay(HEROES[0], initSkin);
-    this.skinButton = new Button(
-      this,
-      464,
-      668,
-      242,
-      34,
-      initDisp.isSkin ? `★ ${initDisp.name} (C)` : "Skin: Nguyên Bản (C)",
-      () => this.cycleSkin(),
-      initDisp.isSkin ? initDisp.color : 0x38bdf8,
-    );
+    text(this, 42, 692, "Tab  Chế độ     A / D  Chọn P1     ← / →  Chọn P2", 13, MUTED, "600");
+    text(this, 1238, 692, "C  Đổi giáp     H  Hướng dẫn", 13, MUTED, "600").setOrigin(1, 0);
 
     const K = Phaser.Input.Keyboard.KeyCodes;
-    this.keys = this.input.keyboard!.addKeys({
-      a: K.A, d: K.D, left: K.LEFT, right: K.RIGHT, tab: K.TAB, enter: K.ENTER, j: K.J, space: K.SPACE, h: K.H, esc: K.ESC, c: K.C,
-    }) as Record<string, Phaser.Input.Keyboard.Key>;
-    this.input.keyboard!.addCapture([K.TAB, K.SPACE]);
+    if (this.input.keyboard) {
+      this.keys = this.input.keyboard.addKeys({
+        a: K.A, d: K.D, left: K.LEFT, right: K.RIGHT, tab: K.TAB, enter: K.ENTER,
+        j: K.J, space: K.SPACE, h: K.H, esc: K.ESC, c: K.C, r: K.R, m: K.M, b: K.B,
+      }) as Record<string, Phaser.Input.Keyboard.Key>;
+      this.input.keyboard.addCapture([K.TAB, K.SPACE]);
+    }
     const unlockSound = () => {
       sfx.unlock();
       voice.unlock();
       music.start("menu");
     };
     this.input.once("pointerdown", unlockSound);
-    this.input.keyboard!.once("keydown", unlockSound);
+    this.input.keyboard?.once("keydown", unlockSound);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.off("pointerdown", unlockSound);
+      this.input.keyboard?.off("keydown", unlockSound);
+    });
 
     this.setMode(this.mode, true);
-    this.refresh();
   }
 
-  update(timeMs: number, dms: number) {
-    const dt = Math.min(dms / 1000, 0.05);
+  update(timeMs: number) {
     const t = timeMs / 1000;
-    this.bg.tilePositionX += dms * 0.009;
-    if (this.bgMid) this.bgMid.tilePositionX += dms * 0.025;
-    if (this.heroFloorSigil) this.heroFloorSigil.rotation -= dms * 0.00085;
-
-    this.menuFpsAccum += dt;
-    if (this.menuFpsAccum >= 0.25) {
-      this.menuFpsAccum = 0;
-      const fps = Math.max(1, Math.round(this.game.loop.actualFps || 60));
-      this.menuFpsText.setText(`⚡ ${fps} FPS`);
+    const bob = Math.sin(t * 2.1) * 2.5;
+    this.art.setY(HERO_FLOOR + bob).setScale(this.artScale, this.artScale * (1 + Math.sin(t * 2.1) * 0.003));
+    this.artGlow.setAlpha(0.20 + Math.sin(t * 2.4) * 0.04);
+    const energy = this.showcaseFx;
+    energy.clear();
+    const color = this.mode === RIFT_MODE_INDEX ? RIFT : this.selectedSkin.color;
+    energy.lineStyle(1, color, 0.3);
+    energy.strokeEllipse(HERO_X, HERO_FLOOR + 3, 310, 48);
+    energy.lineStyle(1, color, 0.12);
+    energy.strokeEllipse(HERO_X, HERO_FLOOR + 3, 356, 63);
+    energy.fillStyle(this.mode === RIFT_MODE_INDEX ? RIFT : this.selectedSkin.light, 0.6);
+    for (let i = 0; i < 4; i += 1) {
+      const angle = t * 0.85 + i * Math.PI / 2;
+      energy.fillCircle(HERO_X + Math.cos(angle) * 155, HERO_FLOOR + 3 + Math.sin(angle) * 24, 1.6);
     }
 
-    this.animateShowcaseAndCards(t);
-    const jd = (k: string) => Phaser.Input.Keyboard.JustDown(this.keys[k]);
+    if (!this.keys) return;
+    const pressed = (key: string) => Phaser.Input.Keyboard.JustDown(this.keys[key]);
     if (this.modal) {
-      if (jd("h") || jd("esc") || jd("enter") || jd("j")) this.closeModal();
+      if (this.skinChoices.length > 0 && pressed("c")) this.cycleSkin();
+      if (pressed("h") || pressed("esc") || pressed("enter") || pressed("j")) this.closeModal();
       return;
     }
-    if (jd("a")) this.pick(0, this.picks[0] - 1);
-    if (jd("d")) this.pick(0, this.picks[0] + 1);
+    if (pressed("a")) this.pick(0, this.picks[0] - 1);
+    if (pressed("d")) this.pick(0, this.picks[0] + 1);
     if (this.isTwoPlayerOrPk()) {
-      if (jd("left")) this.pick(1, this.picks[1] - 1);
-      if (jd("right")) this.pick(1, this.picks[1] + 1);
+      if (pressed("left")) this.pick(1, this.picks[1] - 1);
+      if (pressed("right")) this.pick(1, this.picks[1] + 1);
     }
-    if (jd("tab")) this.setMode(this.mode + 1);
-    if (jd("c")) this.cycleSkin();
-    if (jd("h")) this.toggleHelp();
-    if (jd("enter") || jd("j") || jd("space")) this.start();
+    if (pressed("tab")) this.setMode(this.mode + 1);
+    if (pressed("r")) this.setMode(RIFT_MODE_INDEX);
+    if (pressed("c")) this.cycleSkin();
+    if (pressed("h")) this.toggleHelp();
+    if (pressed("m")) { this.openDispatch(); return; }
+    if (pressed("b")) { this.openFrontier(); return; }
+    if (pressed("enter") || pressed("j") || pressed("space")) this.start();
   }
 
-  private animateShowcaseAndCards(t: number) {
-    const prog = loadProgress();
-    const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
-    const hero = unlocked[this.picks[0]] ?? unlocked[0];
-    const skinId = getSelectedSkin();
-    const skin = getHeroSkinDisplay(hero, skinId);
-    const heroCol = skin.color;
-
-    // 1. Live Showcase Character (animated 12-frame base art or HD Legendary Skin art) + 240Hz Breathing & Glow
-    let targetArtKey = heroArtKey(hero.id, skinId);
-    if (!skin.isSkin) {
-      const artIdx = (Math.floor(t * 14) % 12) + 1;
-      const animArtKey = `${hero.id}_art_${artIdx}`;
-      if (hasTex(this, animArtKey)) targetArtKey = animArtKey;
+  private buildBackdrop() {
+    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x080d17).setOrigin(0);
+    const backdrop = addImg(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, hasTex(this, "lobby_hangar") ? "lobby_hangar" : "bg_city_vista");
+    backdrop.setScale(Math.max(GAME_WIDTH / backdrop.width, GAME_HEIGHT / backdrop.height)).setAlpha(0.72);
+    this.riftBackdrop = hasTex(this, "rift_lobby_art")
+      ? addImg(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, "rift_lobby_art")
+      : undefined;
+    if (this.riftBackdrop) {
+      const art = this.riftBackdrop;
+      art.setScale(Math.max(GAME_WIDTH / art.width, GAME_HEIGHT / art.height)).setAlpha(0.82).setVisible(false);
     }
-    if (targetArtKey !== this.lastArtKey && hasTex(this, targetArtKey)) {
-      setTex(this.art, targetArtKey);
-      setTex(this.artSheen, targetArtKey);
-      this.lastArtKey = targetArtKey;
-    }
-    const breathe = Math.sin(t * 3.2) * 0.014;
-    const floatY = 262 + Math.sin(t * 2.4) * 7.5;
-    const swayRot = Math.sin(t * 1.8) * 0.012;
-    this.art.setY(floatY).setScale(0.85 * (1 - breathe * 0.4), 0.85 * (1 + breathe)).setRotation(swayRot);
-    this.artSheen
-      .setPosition(this.art.x, floatY)
-      .setScale(0.858 * (1 - breathe * 0.4), 0.858 * (1 + breathe))
-      .setRotation(swayRot)
-      .setAlpha((skin.isSkin ? 0.14 : 0.08) + 0.06 * Math.sin(t * 5.2));
-    this.artGlow.setScale((skin.isSkin ? 4.4 : 4.0) + Math.sin(t * 3.8) * 0.3).setAlpha((skin.isSkin ? 0.32 : 0.24) + 0.07 * Math.sin(t * 3.8));
+    this.riftShade = this.add.rectangle(521, 86, 759, 462, 0x230835, this.riftBackdrop ? 0.14 : 0.62).setOrigin(0).setVisible(false);
+    const panels = this.add.graphics();
+    panels.fillStyle(0x080d17, 0.94).fillRect(0, 0, 521, GAME_HEIGHT);
+    panels.fillStyle(0x080d17, 0.83).fillRect(521, 0, 759, 86);
+    panels.fillStyle(0x080d17, 0.88).fillRect(521, 548, 759, 172);
+    panels.fillGradientStyle(0x080d17, 0x080d17, 0x080d17, 0x080d17, 0.98, 0.08, 0.98, 0.08)
+      .fillRect(521, 86, 412, 462);
+    panels.lineStyle(1, 0x5a758a, 0.42);
+    panels.lineBetween(521, 86, 521, 686);
+    panels.strokeRect(540, 92, 698, 451);
+    panels.lineBetween(42, 161, 504, 161);
+    panels.lineBetween(42, 329, 504, 329);
+    panels.lineBetween(42, 675, 504, 675);
+    panels.lineBetween(521, 685, 1238, 685);
+    panels.lineStyle(2, CYAN, 0.76);
+    panels.lineBetween(540, 92, 587, 92);
+    panels.lineBetween(540, 92, 540, 106);
+    panels.lineBetween(1238, 543, 1193, 543);
+    panels.lineBetween(1238, 543, 1238, 529);
+  }
 
-    // Dynamic orbiting energy shards & scan ring around showcase character
-    const gfx = this.showcaseFx;
-    gfx.clear();
-    const orbCount = skin.isSkin ? 6 : 4;
-    for (let i = 0; i < orbCount; i += 1) {
-      const ang = t * 2.1 + (i * Math.PI * 2) / orbCount;
-      const ox = 950 + Math.cos(ang) * 148;
-      const oy = 290 + Math.sin(ang) * 44;
-      gfx.fillStyle(heroCol, 0.48);
-      gfx.fillCircle(ox, oy, 5.5);
-      gfx.fillStyle(skin.light, 0.9);
-      gfx.fillCircle(ox, oy, 2.3);
-    }
+  private buildRiftFeature() {
+    this.riftFace = this.add.graphics({ x: 540, y: 16 });
+    text(this, 587, 22, RIFT_MODE.label, 22, "#f5e7ff", "900");
+    text(this, 587, 51, "Thử thách đơn · Khế ước", 12, "#d5bae7", "600");
+    const key = this.add.rectangle(795, 45, 27, 26, 0x181125).setStrokeStyle(1, RIFT, 0.48);
+    text(this, key.x, key.y, "R", 13, hex(RIFT), "800").setOrigin(0.5);
 
-    // 2. Live High-FPS Animated Character Cards (transforms ENTIRE roster into Legendary Skins when toggled!)
-    const twoPlayer = this.isTwoPlayerOrPk();
-    this.cards.forEach((c, i) => {
-      const sel = this.picks[0] === i || (twoPlayer && this.picks[1] === i);
-      const resolvePose = (p: HeroPose) => {
-        const sk = heroKey(c.heroId, p, skinId);
-        return hasTex(this, sk) ? sk : heroKey(c.heroId, p, "default");
-      };
-      const wMax = hasTex(this, heroKey(c.heroId, "walk_24" as HeroPose, skinId))
-        ? 24
-        : hasTex(this, heroKey(c.heroId, "walk_12" as HeroPose, skinId))
-        ? 12
-        : 16;
-      const cMax = hasTex(this, heroKey(c.heroId, "attack_c1_6" as HeroPose, skinId)) ? 6 : 4;
-      const iMax = hasTex(this, heroKey(c.heroId, "idle_16" as HeroPose, skinId)) ? 16 : 8;
+    this.add.rectangle(540, 16, 280, 58, 0x000000, 0).setOrigin(0).setInteractive({ useHandCursor: true })
+      .on("pointerover", () => {
+        this.riftHovered = true;
+        this.drawRiftFeature();
+      })
+      .on("pointerout", () => {
+        this.riftHovered = false;
+        this.drawRiftFeature();
+      })
+      .on("pointerdown", () => this.setMode(RIFT_MODE_INDEX));
+  }
 
-      let pose: HeroPose;
-      if (sel) {
-        const cycle = t % 4.4;
-        if (cycle < 1.6) {
-          const wf = (Math.floor((cycle / 1.6) * wMax * 2) % wMax) + 1;
-          pose = `walk_${wf}` as HeroPose;
-        } else if (cycle < 2.25) {
-          const cf = Math.min(cMax, Math.floor(((cycle - 1.6) / 0.65) * cMax) + 1);
-          pose = `attack_c1_${cf}` as HeroPose;
-        } else if (cycle < 2.9) {
-          const cf = Math.min(cMax, Math.floor(((cycle - 2.25) / 0.65) * cMax) + 1);
-          pose = `attack_c2_${cf}` as HeroPose;
-        } else if (cycle < 3.65) {
-          const cf = Math.min(cMax, Math.floor(((cycle - 2.9) / 0.75) * cMax) + 1);
-          pose = `attack_c3_${cf}` as HeroPose;
-        } else {
-          const inf = (Math.floor(t * (iMax === 8 ? 8 : 14)) % iMax) + 1;
-          pose = `idle_${inf}` as HeroPose;
-        }
-      } else {
-        const inf = (Math.floor(t * (iMax === 8 ? 7 : 12) + i * 2.3) % iMax) + 1;
-        pose = `idle_${inf}` as HeroPose;
-      }
+  private drawRiftFeature() {
+    const selected = this.mode === RIFT_MODE_INDEX;
+    const card = this.riftFace;
+    const face = [{ x: 0, y: 0 }, { x: 272, y: 0 }, { x: 280, y: 8 }, { x: 280, y: 58 }, { x: 8, y: 58 }, { x: 0, y: 50 }];
+    card.clear();
+    card.fillStyle(selected ? 0x3e244e : this.riftHovered ? 0x302038 : 0x21172e, 0.98).fillPoints(face, true);
+    card.lineStyle(1, RIFT, selected ? 0.92 : 0.53).strokePoints(face, true);
+    card.lineStyle(2, RIFT, selected ? 1 : 0.48).lineBetween(0, 0, selected ? 46 : 27, 0);
+    const slash = [{ x: 32, y: 12 }, { x: 18, y: 29 }, { x: 28, y: 29 }, { x: 15, y: 46 }];
+    card.lineStyle(9, 0xb362f5, selected ? 0.36 : 0.24).strokePoints(slash);
+    card.lineStyle(2.5, RIFT, 1).strokePoints(slash);
+  }
 
-      const key = resolvePose(pose);
-      if (key !== c.lastKey && hasTex(this, key)) {
-        setTex(c.idle, key);
-        c.lastKey = key;
-        const baseIdleKey = resolvePose("idle");
-        const refFrame = this.textures.exists(baseIdleKey) ? this.textures.getFrame(baseIdleKey) : c.idle.frame;
-        const baseSc = Math.min(
-          (c.cardH - 22) / Math.max(1, refFrame?.height || c.idle.height),
-          (c.cardW - 10) / Math.max(1, Math.min(138, refFrame?.width || c.idle.width)),
-        );
-        c.idle.setOrigin(anchorX(key), 1).setScale(baseSc);
-      }
-    });
+  private refreshPickButtons() {
+    const isTwoPlayer = this.isTwoPlayerOrPk();
+    if (!isTwoPlayer) this.pickTarget = 0;
+    this.pickButtons.forEach((button, index) => button.setVisible(isTwoPlayer).setSelected(index === this.pickTarget));
   }
 
   private cycleSkin() {
-    cycleSelectedSkin();
+    cycleSelectedSkin(this.focusedHero().id);
     sfx.confirm();
-    if (this.textures.exists("shock_wave")) {
-      const wave = this.add.image(950, 290, "shock_wave").setTint(0xffffff).setBlendMode(Phaser.BlendModes.ADD).setScale(0.35);
-      this.tweens.add({ targets: wave, scale: 1.9, alpha: 0, duration: 360, ease: "Cubic.easeOut", onComplete: () => wave.destroy() });
-    }
     this.refresh();
+  }
+
+  private focusedHero() {
+    return this.roster[this.picks[this.pickTarget]] ?? this.roster[0];
+  }
+
+  private openDispatch() {
+    this.scene.start("dispatch", { heroId: this.focusedHero().id });
+  }
+
+  private openFrontier() {
+    this.scene.start("frontier", { heroId: this.focusedHero().id });
+  }
+
+  private startTraining(hero = this.focusedHero()) {
+    if (this.transitioning) return;
+    this.transitioning = true;
+    this.scene.start("training", { mode: "training", heroes: [hero.id] });
   }
 
   private isTwoPlayerOrPk() {
@@ -391,11 +379,24 @@ export class MenuScene extends Phaser.Scene {
 
   private setMode(i: number, silent = false) {
     this.mode = (i + MODES.length) % MODES.length;
+    this.reconcileP2Pick();
     this.modeButtons.forEach((b, j) => b.setSelected(j === this.mode));
+    this.drawRiftFeature();
+    const rift = this.mode === RIFT_MODE_INDEX;
+    this.riftBackdrop?.setVisible(rift);
+    this.riftShade.setVisible(rift);
+    this.riftBossLabel.setVisible(rift);
+    this.startButton.setAccent(rift ? RIFT : CYAN).setCaption(rift ? "VÀO KHE NỨT" : "BẮT ĐẦU");
     this.modeHint.setText(MODES[this.mode].hint);
     if (!silent) sfx.select();
     this.refreshExtraOptions();
     this.refresh();
+  }
+
+  private reconcileP2Pick() {
+    if (MODES[this.mode].id === "pk" && !this.pkAllowSameHero && this.picks[0] === this.picks[1]) {
+      this.picks[1] = (this.picks[0] + 1) % this.roster.length;
+    }
   }
 
   private refreshExtraOptions() {
@@ -403,7 +404,7 @@ export class MenuScene extends Phaser.Scene {
     const mode = MODES[this.mode].id;
 
     if (mode === "pk") {
-      this.extraOptions.add(text(this, 0, 6, "P2 Đối thủ:", 13, "#ff6a8a", "800"));
+      this.extraOptions.add(text(this, 0, 6, "Đối thủ", 13, hex(ROSE), "800"));
       const botLevels: ("none" | "easy" | "normal" | "hard")[] = ["none", "easy", "normal", "hard"];
       const botLabels = ["Người", "Bot Dễ", "Bot Thường", "Bot Khó"];
       botLevels.forEach((lvl, idx) => {
@@ -412,12 +413,12 @@ export class MenuScene extends Phaser.Scene {
           sfx.select();
           this.refreshExtraOptions();
           this.refresh();
-        });
+        }, ROSE, true);
         if (lvl === this.pkBotLevel) btn.setSelected(true);
         this.extraOptions.add(btn);
       });
 
-      this.extraOptions.add(text(this, 0, 36, "Máu P2:", 13, "#ff6a8a", "800"));
+      this.extraOptions.add(text(this, 0, 36, "Máu P2", 13, hex(ROSE), "800"));
       const handicaps = [1.0, 0.85, 0.7];
       const hcLabels = ["100%", "85%", "70%"];
       handicaps.forEach((h, idx) => {
@@ -425,151 +426,173 @@ export class MenuScene extends Phaser.Scene {
           this.pkHandicap = h;
           sfx.select();
           this.refreshExtraOptions();
-        });
+        }, ROSE, true);
         if (Math.abs(h - this.pkHandicap) < 0.01) btn.setSelected(true);
         this.extraOptions.add(btn);
       });
 
-      const lockLabel = this.pkAllowSameHero ? "Trùng Hero: BẬT" : "Trùng Hero: KHÓA";
+      const lockLabel = this.pkAllowSameHero ? "Cho chọn trùng" : "Cấm chọn trùng";
       const lockBtn = new Button(this, 374, 44, 138, 24, lockLabel, () => {
         this.pkAllowSameHero = !this.pkAllowSameHero;
+        this.reconcileP2Pick();
         sfx.select();
         this.refreshExtraOptions();
         this.refresh();
-      });
+      }, ROSE, true);
       if (!this.pkAllowSameHero) lockBtn.setSelected(true);
       this.extraOptions.add(lockBtn);
     } else if (mode === "daily") {
       const dateStr = getDailyDateString();
       const dailyBest = getDailyRecord(dateStr);
-      this.extraOptions.add(text(this, 0, 4, `Hạt giống hôm nay: ${dateStr}  ·  Kỷ lục ngày: ${dailyBest} điểm`, 13, "#67e8f9", "800"));
+      this.extraOptions.add(text(this, 0, 4, `${dateStr}  ·  Kỷ lục ngày ${dailyBest} điểm`, 13, hex(CYAN), "800"));
     } else if (mode === "endless") {
       const top = getEndlessLeaderboard()[0];
-      const bestText = top ? `Kỷ lục Vô Tận: Đợt ${top.wave} · ${top.score} điểm (${top.hero})` : "Chưa có kỷ lục Vô Tận. Hãy là người đầu tiên!";
-      this.extraOptions.add(text(this, 0, 4, bestText, 13, "#18e6ff", "800"));
+      const bestText = top ? `Kỷ lục Vô Tận · Đợt ${top.wave} · ${top.score} điểm (${top.hero})` : "Chưa có kỷ lục Vô Tận.";
+      this.extraOptions.add(text(this, 0, 4, bestText, 13, hex(CYAN), "800"));
+    } else if (mode === "rift") {
+      const { score, wave, clears } = loadProgress().riftRecord;
+      if (score > 0) {
+        const record = `Kỷ lục ${SCORE_FORMAT.format(score)} điểm  ·  Đợt ${wave}/${RIFT_WAVES.length}  ·  Thắng ${clears} lần`;
+        this.extraOptions.add(text(this, 0, 4, record, 13, hex(RIFT), "800"));
+      }
     }
   }
 
-  private pick(player: 0 | 1, i: number) {
-    const prog = loadProgress();
-    const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
-    let targetIndex = (i + unlocked.length) % unlocked.length;
+  private pick(player: 0 | 1, index: number) {
+    const count = this.roster.length;
+    const step = index < this.picks[player] ? -1 : 1;
+    let targetIndex = (index + count) % count;
 
-    // Prevent same hero pick in PK mode when locked
-    if (MODES[this.mode].id === "pk" && !this.pkAllowSameHero) {
+    if (MODES[this.mode].id === "pk" && !this.pkAllowSameHero && count > 1) {
       const other = this.picks[player === 0 ? 1 : 0];
-      if (targetIndex === other) {
-        targetIndex = (targetIndex + 1) % unlocked.length;
-      }
+      if (targetIndex === other) targetIndex = (targetIndex + step + count) % count;
     }
 
+    const focusChanged = this.pickTarget !== player;
+    this.pickTarget = player;
+    if (targetIndex === this.picks[player]) {
+      if (focusChanged) this.refresh();
+      return;
+    }
     this.picks[player] = targetIndex;
     sfx.select();
-    const chosenHero = unlocked[targetIndex];
-    if (chosenHero) voice.playSelect(chosenHero.id);
+    voice.playSelect(this.roster[targetIndex].id);
     this.refresh();
   }
 
   private refresh() {
     const twoPlayer = this.isTwoPlayerOrPk();
-    const prog = loadProgress();
-    const unlocked = HEROES.filter((h) => prog.unlocks.includes(h.id));
-    const skinId = getSelectedSkin();
-    this.cards.forEach((c, i) => {
-      const sel1 = this.picks[0] === i;
-      const sel2 = twoPlayer && this.picks[1] === i;
-      const cardHero = unlocked[i];
-      const baseCol = cardHero ? getHeroSkinDisplay(cardHero, skinId).color : 0x18e6ff;
-      c.frame.setStrokeStyle(sel1 || sel2 ? 3.5 : 1.8, sel1 ? baseCol : sel2 ? 0xff6a8a : baseCol, sel1 || sel2 ? 1 : 0.35);
-      c.frame.setFillStyle(sel1 || sel2 ? 0x112a44 : 0x081626, 0.95);
-      c.idle.clearTint();
-      c.lastKey = "";
-      c.p1.setVisible(sel1);
-      c.p2.setVisible(sel2);
-      c.root.y = sel1 ? 540 : 548;
+    const rift = this.mode === RIFT_MODE_INDEX;
+    this.refreshPickButtons();
+    this.cards.forEach((card, index) => {
+      const isP1 = index === this.picks[0];
+      const isP2 = twoPlayer && index === this.picks[1];
+      const focused = index === this.picks[this.pickTarget];
+      const skinId = getSelectedSkin(card.hero.id);
+      const skin = getHeroSkinDisplay(card.hero, skinId);
+      const color = isP2 && !isP1 ? ROSE : skin.color;
+      card.frame.setFillStyle(focused ? 0x182a3b : 0x101927, 0.96);
+      card.frame.setStrokeStyle(isP1 || isP2 ? 1.7 : 1, isP1 || isP2 ? color : 0x455b70, isP1 || isP2 ? 0.91 : 0.72);
+      card.rail.setFillStyle(color, isP1 || isP2 ? 1 : 0.36);
+      card.name.setColor(isP1 || isP2 ? INK : MUTED);
+      card.p1.setVisible(isP1);
+      card.p2.setVisible(isP2);
+      card.root.setY(focused ? 578 : 581);
+
+      const cardKey = heroKey(card.hero.id, "idle", skinId);
+      setTex(card.idle, hasTex(this, cardKey) ? cardKey : heroKey(card.hero.id, "idle"));
+      card.idle.setScale(Math.min(70 / card.idle.height, (card.frame.width - 14) / card.idle.width));
     });
 
-    const hero = unlocked[this.picks[0]] ?? unlocked[0];
+    const hero = this.focusedHero();
+    const skinId = getSelectedSkin(hero.id);
     const skin = getHeroSkinDisplay(hero, skinId);
-    const heroCol = skin.color;
-    this.startButton.setAccent(skin.isSkin ? heroCol : 0x18e6ff);
-    this.skinButton.setCaption(skin.isSkin ? `★ ${skin.name} (C)` : `Skin: Nguyên Bản (C)`);
-    this.skinButton.setAccent(skin.isSkin ? heroCol : 0x38bdf8);
-
-    const baseArtKey = hasTex(this, skin.artKey) ? skin.artKey : `${hero.id}_art`;
-    setTex(this.art, baseArtKey).setScale(0.85);
-    setTex(this.artSheen, baseArtKey).setScale(0.85).setTint(heroCol);
-    this.lastArtKey = baseArtKey;
-    this.art.clearTint();
-    this.artGlow.setTint(heroCol);
-    this.heroFloorSigil?.setTint(heroCol);
-    if (hasTex(this, "fx_slash_anim_3")) {
-      const flashSlash = addImg(this, 950, 275, "fx_slash_anim_3")
-        .setTint(heroCol)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setRotation(-0.35)
-        .setScale(0.95)
-        .setAlpha(0.75);
-      this.tweens.add({
-        targets: flashSlash,
-        rotation: 0.35,
-        scale: 1.2,
-        alpha: 0,
-        duration: 240,
-        ease: "Cubic.easeOut",
-        onComplete: () => flashSlash.destroy(),
-      });
+    this.selectedSkin = skin;
+    const skins = getHeroSkins(hero.id);
+    const number = skins.findIndex((choice) => choice.id === skinId) + 1;
+    this.skinButton.setCaption(`SKIN ${number}/${skins.length} · ${skin.name}  [C]`).setAccent(skin.isSkin ? skin.color : CYAN);
+    this.skinChoices.forEach(({ id, button }) => button.setSelected(id === skinId));
+    this.focusLabel.setText(`ĐANG CHỌN P${this.pickTarget + 1}`).setColor(hex(this.pickTarget === 0 ? CYAN : ROSE)).setVisible(twoPlayer);
+    this.artGlow.setTint(rift ? RIFT : skin.color);
+    const heroArt = hasTex(this, skin.artKey) ? skin.artKey : `${hero.id}_art`;
+    const artKey = rift ? resolveEnemyArt(this, "archon_zero") : heroArt;
+    if (artKey !== this.lastArtKey) {
+      setTex(this.art, artKey);
+      this.lastArtKey = artKey;
+      this.artScale = Math.min(403 / this.art.height, (rift ? 412 : 372) / this.art.width);
+      this.art.setScale(this.artScale);
+      this.tweens.killTweensOf(this.art);
+      this.art.setAlpha(0.16).setX(HERO_X + 14);
+      this.tweens.add({ targets: this.art, alpha: 1, x: HERO_X, duration: 280, ease: "Cubic.easeOut" });
     }
-    this.art.setAlpha(0).setX(986);
-    this.artSheen.setAlpha(0).setX(986);
-    this.tweens.add({ targets: this.art, alpha: 1, x: 950, duration: 210, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: this.artSheen, alpha: 0.12, x: 950, duration: 210, ease: "Cubic.easeOut" });
 
-    const modeId = MODES[this.mode].id;
-    this.detail.setY(modeId === "pk" ? 298 : modeId === "daily" || modeId === "endless" ? 264 : 242);
     this.detail.removeAll(true);
-    const d = this.detail;
-    d.add(text(this, 0, 0, hero.name.toUpperCase(), 28, hex(heroCol), "900"));
-    const roleLabel = skin.isSkin ? `★ SKIN: ${skin.name.toUpperCase()} · ${skin.title}` : hero.role;
-    d.add(text(this, 0, 32, roleLabel, 13, skin.isSkin ? hex(skin.light) : "#c8dcea", skin.isSkin ? "900" : "700"));
-    STAT_LABELS.forEach(([k, label], i) => {
-      const y = 54 + i * 17;
-      d.add(text(this, 0, y, label, 13, "#9fb8cc", "700"));
-      for (let s = 0; s < 5; s += 1) {
-        const filled = s < hero.stats[k];
-        const bar = this.add.rectangle(75 + s * 28, y + 3, filled ? 2 : 24, 9, filled ? heroCol : 0x1d2b3a).setOrigin(0);
-        d.add(bar);
-        if (filled) {
-          this.tweens.add({ targets: bar, width: 24, duration: 180 + s * 35, ease: "Cubic.easeOut" });
-        }
+    const p2 = this.roster[this.picks[1]] ?? this.roster[0];
+    const botLabel = MODES[this.mode].id === "pk" && this.pkBotLevel !== "none" ? " · Bot" : "";
+    this.p2Label.setText(`P2  ${p2.name}${botLabel}`).setVisible(twoPlayer);
+    if (rift) {
+      this.renderRiftDetails(hero);
+      return;
+    }
+
+    const detail = this.detail;
+    detail.add(text(this, 0, 0, hero.name.toUpperCase(), 30, INK, "900"));
+    const role = skin.isSkin ? skin.title : hero.role;
+    detail.add(text(this, 0, 41, role, 14, hex(skin.light), "700").setWordWrapWidth(283));
+    STAT_LABELS.forEach(([stat, label], index) => {
+      const x = (index % 2) * 142;
+      const y = 76 + Math.floor(index / 2) * 22;
+      detail.add(text(this, x, y, label, 12, MUTED, "700"));
+      for (let bar = 0; bar < 5; bar += 1) {
+        detail.add(this.add.rectangle(x + 52 + bar * 13, y + 6, 9, 4, bar < hero.stats[stat] ? skin.light : 0x324252)
+          .setOrigin(0));
       }
     });
+
     const skills = [
       { key: "J", slot: "basic", name: hero.basic.name, desc: hero.basic.desc },
-      ...(["skill1", "skill2", "ultimate"] as const).map((s, i) => ({ key: ["K", "L", "U"][i], slot: s, name: hero.skills[s].name, desc: hero.skills[s].desc })),
+      ...(["skill1", "skill2", "ultimate"] as const).map((slot, index) => ({
+        key: ["K", "L", "U"][index], slot, name: hero.skills[slot].name, desc: hero.skills[slot].desc,
+      })),
     ];
-    skills.forEach((s, i) => {
-      const y = 126 + i * 41;
-      const isUlt = s.slot === "ultimate";
-      const rowBg = this.add
-        .rectangle(0, y - 3, 540, 38, isUlt ? 0x0d2138 : 0x071525, 0.85)
-        .setOrigin(0)
-        .setStrokeStyle(isUlt ? 1.6 : 1, heroCol, isUlt ? 0.72 : 0.3);
-      const slotBezel = this.add
-        .rectangle(22, y + 16, 36, 36, 0x030913, 0.95)
-        .setStrokeStyle(1.5, heroCol, isUlt ? 0.95 : 0.8);
-      const iconImg = addImg(this, 22, y + 16, `${hero.id}_icon_${s.slot}`).setDisplaySize(34, 34);
-      d.add([rowBg, slotBezel, iconImg]);
-      d.add(text(this, 48, y - 1, `${s.key} · ${s.name}`, 14, isUlt ? "#e0faff" : "#ffffff", "800"));
-      d.add(text(this, 48, y + 16, s.desc, 12, "#9fb8cc", "600"));
+    skills.forEach((skill, index) => {
+      const y = 132 + index * 52;
+      const accent = skill.slot === "ultimate" ? AMBER : skin.light;
+      const row = this.add.rectangle(0, y, 282, 47, 0x0b1422, 0.84).setOrigin(0).setStrokeStyle(1, accent, 0.22);
+      const bezel = this.add.rectangle(19, y + 23, 29, 29, 0x0b1422).setStrokeStyle(1, accent, 0.44);
+      const crest = skinCrestKey(skinId);
+      const iconKey = skill.slot === "ultimate" && skin.signature && hasTex(this, crest) ? crest : `${hero.id}_icon_${skill.slot}`;
+      const icon = addImg(this, 19, y + 23, iconKey).setDisplaySize(27, 27);
+      const name = text(this, 40, y + 3, skill.name, 13, hex(accent), "800");
+      const key = text(this, 273, y + 3, skill.key, 11, hex(accent), "800").setOrigin(1, 0);
+      const description = text(this, 40, y + 18, skill.desc, 10.7, MUTED, "500").setWordWrapWidth(235).setLineSpacing(-2);
+      detail.add([row, bezel, icon, name, key, description]);
     });
-    if (twoPlayer) {
-      const p2 = unlocked[this.picks[1]] ?? unlocked[0];
-      const botLabel = modeId === "pk" && this.pkBotLevel !== "none" ? ` (Bot ${this.pkBotLevel.toUpperCase()})` : "";
-      this.p2Label.setText(`P2: ${p2.name}${botLabel}`).setVisible(true);
-    } else {
-      this.p2Label.setVisible(false);
+    if (skin.signature) {
+      detail.add(text(this, 0, 342, `Tuyệt kỹ skin · ${skin.signature.name}`, 11.5, hex(skin.light), "800").setWordWrapWidth(282));
     }
+  }
+
+  private renderRiftDetails(hero: HeroDef) {
+    const detail = this.detail;
+    detail.add(text(this, 0, 0, "KHE NỨT", 36, INK, "900"));
+    detail.add(text(this, 0, 49, `Thử thách 1 người · ${RIFT_WAVES.length} đợt`, 14, hex(RIFT), "700"));
+    const steps = [
+      { name: "KHẾ ƯỚC", hint: "Chọn một khế ước sau đợt 1 và đợt 3." },
+      { name: "VÙNG AN TOÀN", hint: "Biên đấu trường thu hẹp dần." },
+      { name: "TRẬN CUỐI", hint: `Đối đầu Archon Zero ở đợt ${RIFT_WAVES.length}.` },
+    ];
+    steps.forEach(({ name, hint }, index) => {
+      const y = 92 + index * 64;
+      detail.add([
+        this.add.rectangle(0, y, 282, 55, 0x141122, 0.88).setOrigin(0).setStrokeStyle(1, RIFT, 0.27),
+        this.add.rectangle(0, y + 8, 2, 38, RIFT, 0.66).setOrigin(0),
+        sectionLabel(this, 13, y + 7, name, hex(RIFT)),
+        text(this, 13, y + 28, hint, 12, MUTED, "600").setWordWrapWidth(256),
+      ]);
+    });
+    detail.add(sectionLabel(this, 0, 303, "CHIẾN BINH ĐÃ CHỌN"));
+    detail.add(text(this, 0, 327, hero.name, 23, INK, "800"));
   }
 
   private closeModal() {
@@ -577,42 +600,83 @@ export class MenuScene extends Phaser.Scene {
       this.modal.destroy();
       this.modal = undefined;
     }
+    this.skinChoices = [];
+  }
+
+  private openSkinChooser() {
+    const hero = this.focusedHero();
+    const root = this.openMenuDialog(`SKIN · ${hero.name.toUpperCase()}`);
+    const skins = getHeroSkins(hero.id);
+    const selected = getSelectedSkin(hero.id);
+    const width = skins.length === 3 ? 282 : 318;
+    this.skinChoices = skins.map(({ id }, index) => {
+      const skin = getHeroSkinDisplay(hero, id);
+      const x = GAME_WIDTH / 2 + (index - (skins.length - 1) / 2) * (width + 23);
+      const button = new Button(this, x, 365, width, 374, "", () => {
+        setSelectedSkin(hero.id, id);
+        this.refresh();
+      }, skin.color, true);
+      const portrait = addImg(this, 0, 55, hasTex(this, skin.artKey) ? skin.artKey : `${hero.id}_art`).setOrigin(0.5, 1);
+      portrait.setScale(Math.min(184 / portrait.height, (width - 58) / portrait.width));
+      const signatureLabel = skin.signature
+        ? sectionLabel(this, 0, 68, "TUYỆT KỸ SKIN", hex(skin.light)).setOrigin(0.5)
+        : sectionLabel(this, 0, 68, "TUYỆT KỸ GỐC", hex(skin.light)).setOrigin(0.5);
+      const signatureName = text(this, 0, 90, skin.signature?.name ?? hero.skills.ultimate.name, 15, INK, "800").setOrigin(0.5);
+      const description = text(this, 0, 117, skin.signature?.description ?? hero.skills.ultimate.desc, 11.5, MUTED, "500")
+        .setWordWrapWidth(width - 30).setAlign("center").setOrigin(0.5, 0);
+      const name = text(this, 0, -161, skin.name, 18, hex(skin.light), "800").setOrigin(0.5);
+      button.add([name, portrait, signatureLabel, signatureName, description]);
+      const crest = skinCrestKey(id);
+      if (skin.signature && hasTex(this, crest)) button.add(addImg(this, 25 - width / 2, 89, crest).setDisplaySize(26, 26));
+      button.setSelected(id === selected);
+      root.add(button);
+      return { id, button };
+    });
+    root.add(text(this, 178, 574, `Kỹ năng U · ${hero.skills.ultimate.name}`, 13, MUTED, "700"));
+    root.add(new Button(this, 278, 619, 200, 42, "Thử ở Võ đường", () => this.startTraining(hero), CYAN, true));
+    root.add(text(this, 640, 619, "Chọn thẻ · C đổi nhanh", 13, MUTED, "600").setOrigin(0.5));
+  }
+
+  private openMenuDialog(title: string) {
+    this.closeModal();
+    sfx.select();
+    const root = this.add.container(0, 0).setDepth(20);
+    root.add(this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x050810, 0.82).setOrigin(0)
+      .setInteractive().on("pointerdown", () => this.closeModal()));
+    root.add(this.add.rectangle(140, 60, 1000, 600, 0x101927, 0.99).setOrigin(0).setStrokeStyle(1, 0x557085, 0.85));
+    root.add(this.add.rectangle(140, 60, 82, 2, CYAN).setOrigin(0));
+    root.add(text(this, 178, 90, title, 36, INK, "900"));
+    root.add(this.add.rectangle(178, 148, 924, 1, 0x456274, 0.72).setOrigin(0));
+    root.add(new Button(this, 1015, 619, 173, 42, "Đóng · Esc", () => this.closeModal(), CYAN, true));
+    this.modal = root;
+    return root;
   }
 
   private openEndlessLeaderboard() {
-    this.closeModal();
-    sfx.select();
-    const root = this.add.container(0, 0).setDepth(15);
-    root.add(this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.94).setOrigin(0).setInteractive().on("pointerdown", () => this.closeModal()));
-    root.add(text(this, GAME_WIDTH / 2, 70, "BẢNG XẾP HẠNG VÔ TẬN", 38, "#18e6ff", "900").setOrigin(0.5));
-    root.add(text(this, GAME_WIDTH / 2, 110, "Top 10 Chiến Binh Trụ Vững Lâu Nhất", 17, "#9fb8cc", "700").setOrigin(0.5));
-
+    const root = this.openMenuDialog("BẢNG XẾP HẠNG VÔ TẬN");
     const board = getEndlessLeaderboard();
+    const columns = [
+      { x: 194, label: "HẠNG" },
+      { x: 296, label: "CHIẾN BINH" },
+      { x: 572, label: "ĐỢT ĐẠT" },
+      { x: 737, label: "ĐIỂM SỐ" },
+      { x: 912, label: "NGÀY" },
+    ];
+    columns.forEach(({ x, label }) => root.add(sectionLabel(this, x, 170, label)));
     if (board.length === 0) {
-      root.add(text(this, GAME_WIDTH / 2, 280, "Chưa có kỷ lục nào. Hãy tham gia Chế độ Vô Tận ngay!", 20, "#ffffff", "700").setOrigin(0.5));
-    } else {
-      // Table Header
-      const y0 = 160;
-      root.add(text(this, 240, y0, "HẠNG", 16, "#ffe45c", "900"));
-      root.add(text(this, 350, y0, "ANH HÙNG", 16, "#ffe45c", "900"));
-      root.add(text(this, 560, y0, "ĐỢT ĐẠT", 16, "#ffe45c", "900"));
-      root.add(text(this, 730, y0, "ĐIỂM SỐ", 16, "#ffe45c", "900"));
-      root.add(text(this, 930, y0, "NGÀY", 16, "#ffe45c", "900"));
-
-      board.forEach((item, idx) => {
-        const rowY = y0 + 36 + idx * 34;
-        const color = idx === 0 ? "#ffe45c" : idx === 1 ? "#18e6ff" : idx === 2 ? "#7dffb0" : "#c8dcea";
-        root.add(text(this, 240, rowY, `#${idx + 1}`, 16, color, "800"));
-        root.add(text(this, 350, rowY, item.hero.toUpperCase(), 16, color, "700"));
-        root.add(text(this, 560, rowY, `Đợt ${item.wave}`, 16, color, "700"));
-        root.add(text(this, 730, rowY, `${item.score}`, 16, color, "800"));
-        root.add(text(this, 930, rowY, item.date, 15, "#7f95a8", "600"));
-      });
+      root.add(text(this, 640, 352, "Chưa có kỷ lục Vô Tận.", 20, MUTED, "600").setOrigin(0.5));
+      return;
     }
 
-    const closeBtn = new Button(this, GAME_WIDTH / 2, 630, 200, 48, "Đóng (Esc)", () => this.closeModal(), 0x18e6ff);
-    root.add(closeBtn);
-    this.modal = root;
+    board.forEach((item, index) => {
+      const rowY = 197 + index * 37;
+      const first = index === 0;
+      root.add(this.add.rectangle(178, rowY, 924, 31, first ? 0x28241e : 0x0d1521, 0.94).setOrigin(0)
+        .setStrokeStyle(1, first ? AMBER : 0x456274, first ? 0.45 : 0.25));
+      [`#${index + 1}`, item.hero, `Đợt ${item.wave}`, SCORE_FORMAT.format(item.score), item.date].forEach((value, col) => {
+        root.add(text(this, columns[col].x, rowY + 6, value, 14, first ? hex(AMBER) : INK, col === 0 || col === 3 ? "800" : "600"));
+      });
+    });
   }
 
   private toggleHelp() {
@@ -620,26 +684,33 @@ export class MenuScene extends Phaser.Scene {
       this.closeModal();
       return;
     }
-    sfx.select();
-    const root = this.add.container(0, 0).setDepth(10);
-    root.add(this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.92).setOrigin(0).setInteractive().on("pointerdown", () => this.closeModal()));
-    root.add(text(this, GAME_WIDTH / 2, 70, "HƯỚNG DẪN", 44, "#18e6ff", "900").setOrigin(0.5));
-    const col = (x: number, title: string, lines: string[], color: string) => {
-      root.add(text(this, x, 130, title, 24, color, "900"));
-      lines.forEach((l, i) => root.add(text(this, x, 172 + i * 32, l, 18, "#eaf8ff", "700")));
-    };
-    col(110, "P1 / 1 NGƯỜI", ["A / D — di chuyển", "W / Space — nhảy (nhảy kép)", "Shift / F — lướt né (bất tử ngắn)", "J — đánh thường (combo 3)", "K / L — kỹ năng 1 / 2", "U hoặc I — tuyệt kỹ (100 năng lượng)", "P / Esc — tạm dừng"], "#18e6ff");
-    col(700, "P2", ["← / → — di chuyển", "↑ — nhảy", "↓ hoặc Numpad 0 — lướt", "Numpad 1 hoặc , — đánh thường", "Numpad 2/3 hoặc . / — kỹ năng", "Numpad 4 hoặc ' — tuyệt kỹ"], "#ff6a8a");
-    const tips = [
-      "• Đánh trúng và nhận đòn đều nạp năng lượng. Kỹ năng tiêu năng lượng.",
-      "• Kẻ địch nháy đỏ và hiện dấu ! trước khi tấn công — hãy lướt hoặc nhảy né.",
-      "• Né hoàn hảo đúng thời điểm đòn đánh sẽ kích hoạt làm chậm thời gian và hồi lướt.",
-      "• Chế độ Vô Tận: thử thách sống sót với các điều kiện khắc nghiệt thay đổi mỗi 5 đợt.",
-      "• Boss Rush: chiến đấu 3 trận trùm liên tiếp, chỉ hồi 30% HP sau mỗi trận.",
+    const root = this.openMenuDialog("HƯỚNG DẪN");
+    const columns = [
+      {
+        x: 178, title: "NGƯỜI CHƠI 1", color: hex(CYAN), keys: ["A / D", "W / Space", "Shift / F", "J", "K / L", "U / I", "P / Esc"],
+      },
+      {
+        x: 658, title: "NGƯỜI CHƠI 2", color: hex(ROSE),
+        keys: ["← / →", "↑", "↓ hoặc Numpad 0", "Numpad 1 hoặc ,", "Numpad 2/3 hoặc . /", "Numpad 4 hoặc '"],
+      },
     ];
-    tips.forEach((t, i) => root.add(text(this, 110, 430 + i * 30, t, 17, "#c8dcea", "600")));
-    root.add(text(this, GAME_WIDTH / 2, 680, "Nhấn H / Esc hoặc chạm để đóng", 15, "#7f95a8", "700").setOrigin(0.5));
-    this.modal = root;
+    const actions = ["Di chuyển", "Nhảy", "Lướt né", "Đánh thường", "Kỹ năng 1 / 2", "Tuyệt kỹ", "Tạm dừng"];
+    columns.forEach(({ x, title, color, keys }) => {
+      root.add(sectionLabel(this, x, 175, title, color));
+      keys.forEach((key, index) => {
+        const y = 203 + index * 32;
+        root.add(text(this, x, y, actions[index], 15, INK, "600"));
+        root.add(text(this, x + 402, y, key, 14, MUTED, "700").setOrigin(1, 0));
+        root.add(this.add.rectangle(x, y + 24, 402, 1, 0x456274, 0.34).setOrigin(0));
+      });
+    });
+    root.add(sectionLabel(this, 178, 449, "TRONG TRẬN", hex(AMBER)));
+    [
+      "Đánh trúng hoặc nhận đòn để nạp năng lượng. Tuyệt kỹ cần 100 năng lượng.",
+      "Kẻ địch phát tín hiệu trước khi ra đòn. Quan sát để chọn lúc né hoặc nhảy.",
+      "Né đúng lúc hồi lượt lướt và cường hóa đòn đánh thường kế tiếp.",
+    ].forEach((tip, index) => root.add(text(this, 178, 475 + index * 30, tip, 15, MUTED, "600")));
+    root.add(text(this, 178, 566, "Khe Nứt: Chọn khế ước sau đợt 1 và 3. Ở trong vùng an toàn khi đấu trường thu hẹp.", 15, hex(RIFT), "600"));
   }
 
   private start() {
@@ -657,8 +728,7 @@ export class MenuScene extends Phaser.Scene {
       const alt = unlocked.find((h) => h.id !== h1) ?? unlocked[0];
       h2 = alt.id;
     }
-    const isSingle = mode === "solo" || mode === "endless" || mode === "bossrush" || mode === "daily";
-    const heroes = isSingle ? [h1] : [h1, h2];
+    const heroes = this.isTwoPlayerOrPk() ? [h1, h2] : [h1];
 
     this.cameras.main.fadeOut(250, 2, 7, 13);
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {

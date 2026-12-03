@@ -16,7 +16,7 @@ type PropDef = {
   hp: number;
   shadowW: number;
   shadowH: number;
-  coreColor?: number;
+  coreColor: number;
   shardsColor: { main: number; light: number; dark: number };
 };
 
@@ -96,9 +96,11 @@ const PROP_CONFIGS: Record<PropType, PropDef> = {
 export class EnvironmentProp {
   readonly sprite: Phaser.GameObjects.Image;
   readonly shadow: Phaser.GameObjects.Image;
-  readonly coreGlow?: Phaser.GameObjects.Image;
-  private hpBarBg?: Phaser.GameObjects.Rectangle;
-  private hpBarFill?: Phaser.GameObjects.Rectangle;
+  private readonly coreGlow: Phaser.GameObjects.Image;
+  private readonly floorLight: Phaser.GameObjects.Image;
+  private readonly restScale: number;
+  private readonly surfaceTint: number;
+  private hpMarker?: Phaser.GameObjects.Graphics;
   readonly cfg: PropDef;
   readonly maxHp: number;
   hp: number;
@@ -121,32 +123,33 @@ export class EnvironmentProp {
       .setDepth(DEPTH.shadow);
 
     this.sprite = addImg(scene, x, GROUND_Y, this.cfg.texture)
-      .setDisplaySize(this.cfg.w, this.cfg.h)
       .setOrigin(0.5, 1)
       .setDepth(DEPTH.shadow + 2);
-    if (type === "crate_health") this.sprite.setTint(0xa7f3d0);
-    else if (type === "crate_gold") this.sprite.setTint(0xfde68a);
+    this.restScale = Math.min(this.cfg.w / this.sprite.width, this.cfg.h / this.sprite.height);
+    this.surfaceTint = type === "crate_health" ? 0xa7f3d0 : type === "crate_gold" ? 0xfde68a : 0xffffff;
+    this.sprite.setScale(this.restScale).setTint(this.surfaceTint);
 
-    if (this.cfg.coreColor) {
-      this.coreGlow = scene.add
-        .image(x, this.cy, "core")
-        .setScale(type === "pylon" ? 0.85 : 0.55)
-        .setTint(this.cfg.coreColor)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(type === "pylon" ? 0.9 : 0.75)
-        .setDepth(DEPTH.shadow + 3);
+    this.floorLight = scene.add.image(x, GROUND_Y + 3, "glow")
+      .setDisplaySize(this.cfg.w * 1.65, 24)
+      .setTint(this.cfg.coreColor)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(type === "pylon" ? 0.24 : 0.12)
+      .setDepth(DEPTH.floor + 3);
 
-      scene.tweens.add({
-        targets: this.coreGlow,
-        scaleX: type === "pylon" ? 1.15 : 0.68,
-        scaleY: type === "pylon" ? 1.15 : 0.68,
-        alpha: 0.45,
-        duration: 850 + Math.random() * 350,
-        yoyo: true,
-        repeat: -1,
-        ease: "Sine.easeInOut",
-      });
-    }
+    this.coreGlow = scene.add.image(x, this.cy, "glow")
+      .setDisplaySize(this.cfg.w * 1.5, this.cfg.h * 1.05)
+      .setTint(this.cfg.coreColor)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.10)
+      .setDepth(DEPTH.shadow + 1);
+    scene.tweens.add({
+      targets: this.coreGlow,
+      alpha: type === "pylon" ? 0.32 : 0.21,
+      duration: 820 + x % 320,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
   }
 
   get y() {
@@ -168,15 +171,23 @@ export class EnvironmentProp {
     this.lastHitAt = now;
     this.hp -= 1;
 
-    this.sprite.setTintFill(0xffffff);
-    this.scene.time.delayedCall(80, () => {
-      if (!this.dead) this.sprite.clearTint();
-    });
-
     sfx.hit();
-    this.scene.fx.sparks(this.x, this.cy, this.cfg.coreColor ?? 0x18e6ff, 0.9, 8, 450);
+    this.scene.fx.sparks(this.x, this.cy, this.cfg.coreColor, 0.85, 8, 380);
 
     if (this.hp > 0) {
+      this.sprite.setTintFill(0xffffff);
+      this.scene.tweens.add({
+        targets: this.sprite,
+        scaleX: this.restScale * 1.07,
+        scaleY: this.restScale * 0.94,
+        angle: (Math.sign(this.x - hero.x) || hero.facing) * 6,
+        duration: 70,
+        yoyo: true,
+        ease: "Quad.easeOut",
+      });
+      this.scene.time.delayedCall(65, () => {
+        if (!this.dead) this.sprite.setTint(this.surfaceTint);
+      });
       this.updateHpBar();
     } else {
       this.breakProp(hero);
@@ -186,25 +197,17 @@ export class EnvironmentProp {
   }
 
   private updateHpBar() {
-    const barW = Math.min(48, this.cfg.w * 0.7);
-    const barH = 4;
-    const barY = GROUND_Y - this.cfg.h - 10;
-
-    if (!this.hpBarBg) {
-      this.hpBarBg = this.scene.add
-        .rectangle(this.x, barY, barW, barH, 0x02070d, 0.8)
-        .setStrokeStyle(1, 0x475569)
+    const width = this.maxHp * 14 + 5;
+    if (!this.hpMarker) {
+      this.hpMarker = this.scene.add.graphics({ x: this.x, y: GROUND_Y - this.cfg.h - 14 })
         .setDepth(DEPTH.shadow + 4);
     }
-    if (!this.hpBarFill) {
-      this.hpBarFill = this.scene.add
-        .rectangle(this.x - barW / 2, barY, barW, barH - 1, this.cfg.coreColor ?? 0x18e6ff)
-        .setOrigin(0, 0.5)
-        .setDepth(DEPTH.shadow + 5);
+    const graphics = this.hpMarker.clear();
+    graphics.fillStyle(0x080d17, 0.95).fillRoundedRect(-width / 2, -5, width, 10, 3);
+    graphics.lineStyle(1, 0x456274, 0.88).strokeRoundedRect(-width / 2, -5, width, 10, 3);
+    for (let i = 0; i < this.maxHp; i++) {
+      graphics.fillStyle(i < this.hp ? this.cfg.coreColor : 0x293846).fillRect(-width / 2 + 4 + i * 14, -1.5, 11, 3);
     }
-
-    const pct = Phaser.Math.Clamp(this.hp / this.maxHp, 0, 1);
-    this.hpBarFill.width = (barW - 2) * pct;
   }
 
   breakProp(hero?: Hero) {
@@ -213,7 +216,8 @@ export class EnvironmentProp {
 
     this.scene.fx.shards(this.x, this.cy, this.cfg.shardsColor, 18, 650);
     this.scene.fx.smoke(this.x, this.cy, 8, 70);
-    this.scene.fx.ring(this.x, this.cy, this.cfg.coreColor ?? 0x18e6ff, 80, 240, 0.25);
+    this.scene.fx.ring(this.x, this.cy, this.cfg.coreColor, 80, 240, 0.25);
+    this.scene.fx.glow(this.x, GROUND_Y - 6, this.cfg.coreColor, 1.1, 220, DEPTH.floor + 3, 0.22);
 
     if (this.type === "pylon") {
       // Tactical Arcane Overcharge Pylon: shock up to 4 nearby enemies + grant 5s Overdrive + 20 Energy
@@ -248,10 +252,11 @@ export class EnvironmentProp {
 
   destroy() {
     this.dead = true;
+    this.scene.tweens.killTweensOf([this.sprite, this.coreGlow]);
     this.sprite.destroy();
     this.shadow.destroy();
-    this.coreGlow?.destroy();
-    this.hpBarBg?.destroy();
-    this.hpBarFill?.destroy();
+    this.coreGlow.destroy();
+    this.floorLight.destroy();
+    this.hpMarker?.destroy();
   }
 }

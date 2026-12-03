@@ -12,6 +12,16 @@ export type ProjectileStyle = "plasma" | "fire" | "volt" | "wind" | "earth" | "c
 
 export type ProjectileBehavior = "normal" | "boomerang" | "gravity_well";
 
+const RIBBON: Record<Exclude<ProjectileStyle, "enemy">, { width: number; alpha: number }> = {
+  plasma: { width: 0.83, alpha: 0.82 },
+  fire: { width: 1.18, alpha: 0.72 },
+  volt: { width: 0.51, alpha: 0.85 },
+  wind: { width: 0.79, alpha: 0.66 },
+  earth: { width: 0.97, alpha: 0.6 },
+  cryo: { width: 0.53, alpha: 0.8 },
+  void: { width: 1.23, alpha: 0.68 },
+};
+
 export type ProjectileSpec = {
   owner: Actor;
   x: number;
@@ -78,7 +88,7 @@ export class ProjectileSystem {
             p.hoverLeft = p.hoverTime ?? 0.36;
             p.rehitTick = 0.08;
             p.hitSet.clear();
-            this.scene.fx.ring(p.x, p.y, PALETTE.wind.light, 95, 220);
+            this.scene.fx.spell({ phase: "impact", element: "wind", kind: "boomerang", x: p.x, y: p.y, facing: Math.sign(p.vx), radius: 84, palette: this.scene.paletteFor(p.owner) });
           }
         } else if (p.phase === "hover") {
           p.hoverLeft -= dt;
@@ -147,8 +157,9 @@ export class ProjectileSystem {
       }
       if (p.ribbon && p.style !== "enemy") {
         const pal = this.scene.paletteFor(p.owner);
+        const look = RIBBON[p.style];
         p.ribbon.push(p.x, p.y);
-        p.ribbon.draw(pal.main, pal.light, Math.max(12, p.size * 0.72), 0.72);
+        p.ribbon.draw(pal.main, pal.light, Math.max(7, p.size * look.width), look.alpha);
       }
       if (p.animKeys?.length && p.parts[0]) {
         const idx = Math.floor(p.age * (p.animFps ?? 20)) % p.animKeys.length;
@@ -215,7 +226,12 @@ export class ProjectileSystem {
           this.explode(p.owner, p.x, p.y, p.explodeRadius, p.hit);
           p.pierce = 0;
         } else {
-          if (p.style !== "enemy") sfx.elementImpact(p.style, false);
+          if (p.style !== "enemy") {
+            sfx.elementImpact(p.style, false);
+            if (beh !== "gravity_well") {
+              this.scene.fx.spell({ phase: "impact", element: p.style, kind: "projectile", x: p.x, y: p.y, facing: dir, radius: 36 + p.size * 0.44, duration: 310, palette: this.scene.paletteFor(p.owner) });
+            }
+          }
           this.scene.dealDamage(p.owner, t, { ...p.hit, dir });
         }
         if (p.chain) this.chainFrom(p.owner, t, p.chain, p.hit, p.color);
@@ -278,7 +294,7 @@ export class ProjectileSystem {
   }
 
   spawnProjectile(spec: ProjectileSpec) {
-    const isSkin = spec.owner instanceof Hero && spec.owner.skinId === "legendary";
+    const isSkin = spec.owner instanceof Hero && spec.owner.skinId !== "default";
     const pal = spec.owner instanceof Hero ? spec.owner.activePal : PALETTE.enemy;
     const add = (tex: string, tint: number | undefined, sx: number, sy: number, depth = DEPTH.projectile, bm = Phaser.BlendModes.ADD, alpha = 1) => {
       const img = addImg(this.scene, spec.x, spec.y, tex).setBlendMode(bm).setAlpha(alpha).setScale(sx, sy).setDepth(depth);
@@ -291,7 +307,9 @@ export class ProjectileSystem {
     let animKeys: string[] | undefined;
     let animFps = 24;
     let trail: Phaser.GameObjects.Particles.ParticleEmitter | undefined;
-    const ribbon = spec.style !== "enemy" ? new RibbonTrail(this.scene, 14, DEPTH.projectile - 1) : undefined;
+    const ribbon = spec.style !== "enemy"
+      ? new RibbonTrail(this.scene, this.scene.framePacer.particleBudgetScale >= 0.9 ? 14 : 8, DEPTH.projectile - 1)
+      : undefined;
     ribbon?.push(spec.x, spec.y);
     const crackle =
       spec.style === "volt"
@@ -436,7 +454,10 @@ export class ProjectileSystem {
 
   explode(attacker: Actor, x: number, y: number, radius: number, hit: Hit) {
     const pal = this.scene.paletteFor(attacker);
-    if (attacker instanceof Hero) sfx.elementImpact(attacker.def.element, true);
+    if (attacker instanceof Hero) {
+      sfx.elementImpact(attacker.def.element, true);
+      this.scene.fx.spell({ phase: "impact", element: attacker.def.element, x, y, facing: attacker.facing, radius: Math.min(164, radius), duration: 515, palette: pal });
+    }
     this.scene.fx.explosion(x, y, pal, radius * 1.6);
     this.scene.fx.impactBurst(x, y, pal, Math.max(0.85, radius / 115));
     this.scene.fx.ring(x, y, pal.main, radius * 1.4, 340);

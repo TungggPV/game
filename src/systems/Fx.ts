@@ -3,6 +3,7 @@ import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/c
 import { addImg, hasTex, setTex, texRef } from "./assets";
 import { loadSettings } from "./settings";
 import { COMBAT_POST_FX_KEY, CombatPostFXPipeline, isWebGLScene } from "./shaders";
+import { SpellFx, type SpellRequest } from "./SpellFx";
 
 export type HeroElement = "plasma" | "fire" | "volt" | "wind" | "earth" | "cryo" | "void";
 export type Element = HeroElement | "enemy" | "boss";
@@ -39,8 +40,10 @@ export class Fx {
   private dim?: Phaser.GameObjects.Image;
   private textPool: Phaser.GameObjects.Text[] = [];
   private lastImpactFrameAt = -1000;
+  private spellFx: SpellFx;
 
   constructor(private scene: Phaser.Scene) {
+    this.spellFx = new SpellFx(scene);
     for (let i = 0; i < 40; i += 1) {
       const t = this.scene.add
         .text(0, 0, "", {
@@ -56,6 +59,10 @@ export class Fx {
         .setVisible(false);
       this.textPool.push(t);
     }
+  }
+
+  spell(request: SpellRequest) {
+    this.spellFx.spawn(request);
   }
 
   private postFx(): CombatPostFXPipeline | undefined {
@@ -99,7 +106,10 @@ export class Fx {
     const [tKey, fName] = this.resolveParticleTex(texture);
     const cfg: EmitterConfig = fName !== undefined ? { ...config, frame: fName, emitting: false } : { ...config, emitting: false };
     const em = this.scene.add.particles(x, y, tKey, cfg).setDepth(depth);
-    em.explode(count);
+    const pacer = (this.scene as Phaser.Scene & { framePacer?: { particleBudgetScale: number } }).framePacer;
+    const reduced = this.scene.scale.displaySize.width < 720 || loadSettings().graphicsQuality === "balanced";
+    const budget = Math.min(pacer?.particleBudgetScale ?? 1, reduced ? 0.66 : 1);
+    em.explode(Math.max(1, Math.round(count * budget)));
     this.scene.time.delayedCall(maxLife + 60, () => em.destroy());
     return em;
   }
@@ -630,10 +640,10 @@ export class Fx {
       depth: DEPTH.fx + 3,
       alpha: 0.94,
     });
-    this.glow(x, y, palette.main, heavy ? 1.9 : 1.1, 165);
-    this.sparks(x, y, palette.light, dir, heavy ? 16 : 8, heavy ? 960 : 660, 56);
+    this.glow(x, y, palette.main, heavy ? 1.75 : 0.85, heavy ? 165 : 110, DEPTH.fx, heavy ? 0.58 : 0.36);
+    this.sparks(x, y, palette.light, dir, heavy ? 14 : 7, heavy ? 850 : 560, heavy ? 56 : 40);
     if (heavy) {
-      this.ring(x, y, palette.light, 105, 240, 1, this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring");
+      this.ring(x, y, palette.main, 108, 215, 0.78, this.scene.textures.exists("shock_wave") ? "shock_wave" : "ring", 0.72);
     }
   }
 

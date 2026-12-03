@@ -2,14 +2,43 @@ import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH } from "./config/constants";
 import { BootScene } from "./scenes/BootScene";
 import { CodexScene } from "./scenes/CodexScene";
+import { DispatchScene } from "./scenes/DispatchScene";
+import { FrontierScene } from "./scenes/FrontierScene";
 import { GameScene } from "./scenes/GameScene";
 import { MenuScene } from "./scenes/MenuScene";
 import { UIScene } from "./scenes/UIScene";
 import { WorkshopScene } from "./scenes/WorkshopScene";
 import { TrainingScene } from "./scenes/TrainingScene";
 import { bindTouchControls } from "./systems/controls";
+import { getGameAudioContext } from "./systems/music";
 
 bindTouchControls();
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("mobile") === "1") {
+  document.body.classList.add("force-mobile");
+}
+
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
+  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isNative = Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+if (isIOS || isNative || !document.documentElement.requestFullscreen) {
+  document.body.classList.add("no-fullscreen");
+}
+
+// Unlock WebAudio on first iOS Safari / WKWebView touch or click gesture.
+const unlockIosAudio = () => {
+  const ctx = getGameAudioContext();
+  if (ctx && ctx.state === "suspended") {
+    ctx.resume().catch(() => {});
+  }
+  window.removeEventListener("pointerdown", unlockIosAudio);
+  window.removeEventListener("touchstart", unlockIosAudio);
+  window.removeEventListener("keydown", unlockIosAudio);
+};
+window.addEventListener("pointerdown", unlockIosAudio, { passive: true });
+window.addEventListener("touchstart", unlockIosAudio, { passive: true });
+window.addEventListener("keydown", unlockIosAudio, { passive: true });
 
 const fsBtn = document.getElementById("fullscreenBtn");
 if (fsBtn) {
@@ -31,8 +60,8 @@ const game = new Phaser.Game({
   fps: { target: 240, min: 30, limit: 0, forceSetTimeOut: false, smoothStep: false },
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   render: { antialias: true, antialiasGL: true, powerPreference: "high-performance", roundPixels: false, batchSize: 4096 },
-  input: { activePointers: 4 },
-  scene: [BootScene, MenuScene, GameScene, UIScene, WorkshopScene, CodexScene, TrainingScene],
+  input: { activePointers: 6 },
+  scene: [BootScene, MenuScene, GameScene, UIScene, WorkshopScene, CodexScene, TrainingScene, DispatchScene, FrontierScene],
 });
 
 // Exposed for automated smoke tests.

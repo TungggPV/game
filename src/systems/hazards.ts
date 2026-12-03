@@ -7,6 +7,7 @@ import type { GameScene } from "../scenes/GameScene";
 import { addImg, hasTex, setTex } from "./assets";
 import { fxSeq, PALETTE } from "./Fx";
 import { sfx } from "./sfx";
+import { skinUltimateFor } from "./SkinUltimateFx";
 import { spawnPlasmaBeamImage } from "./shaders";
 
 export type Hazard = {
@@ -180,34 +181,52 @@ export class HazardSystem {
   }
 
   spawnMeteor(owner: Hero, x: number, radius: number, hit: Hit) {
-    const pal = PALETTE[owner.def.element];
+    const pal = owner.activePal;
+    const skinId = owner.skinId;
+    const tideforge = skinUltimateFor(owner.def.element, skinId) === "tideforge";
+    const groundY = GROUND_Y - 40;
+    const cue = { element: owner.def.element, kind: "strikes", palette: pal, facing: owner.facing, skinId, ultimate: tideforge } as const;
     sfx.meteorWhoosh();
+    this.scene.fx.spell({
+      ...cue, phase: "gather", x, y: GROUND_Y - 23, radius: Math.min(radius, 170), duration: 450,
+    });
     const runeKey = hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "glyph";
-    const mark = addImg(this.scene, x, GROUND_Y - 4, runeKey)
-      .setTint(pal.main)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(radius / 115, (radius / 115) * 0.25)
-      .setAlpha(0)
-      .setDepth(DEPTH.shadow + 1);
-    this.scene.tweens.add({ targets: mark, alpha: 0.92, rotation: 2.8, duration: 420 });
+    const mark = tideforge ? undefined
+      : addImg(this.scene, x, GROUND_Y - 4, runeKey)
+        .setTint(pal.main)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(radius / 115, (radius / 115) * 0.25)
+        .setAlpha(0)
+        .setDepth(DEPTH.shadow + 1);
+    if (mark) this.scene.tweens.add({ targets: mark, alpha: 0.92, rotation: 2.8, duration: 420 });
     const startX = x - 340;
     const startY = this.scene.cameras.main.worldView.y - 120;
     const rock = { x: startX, y: startY };
     const meteorKeys = fxSeq("fx_meteor", 8);
-    const head = this.scene.add
-      .image(startX, startY, "glow")
-      .setTint(pal.main)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.32)
-      .setScale(2.1)
-      .setDepth(DEPTH.projectile);
-    const core = addImg(this.scene, startX, startY, hasTex(this.scene, meteorKeys[0]) ? meteorKeys[0] : "core")
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(hasTex(this.scene, meteorKeys[0]) ? 0.78 : 1.3)
-      .setDepth(DEPTH.projectile + 1);
-    const angle = Math.atan2(GROUND_Y - 40 - startY, x - startX) * (180 / Math.PI);
-    core.setRotation(Phaser.Math.DegToRad(angle - 45));
-    const tail = this.scene.fx.trail(rock, "dot", {
+    const head = tideforge ? undefined
+      : this.scene.add.image(startX, startY, "glow")
+        .setTint(pal.main)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.32)
+        .setScale(2.1)
+        .setDepth(DEPTH.projectile);
+    const core = tideforge ? undefined
+      : addImg(this.scene, startX, startY, hasTex(this.scene, meteorKeys[0]) ? meteorKeys[0] : "core")
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(hasTex(this.scene, meteorKeys[0]) ? 0.78 : 1.3)
+        .setDepth(DEPTH.projectile + 1);
+    const tint = skinId !== "default" ? pal.main : undefined;
+    if (core && tint !== undefined) core.setTint(tint);
+    core?.setRotation(Math.atan2(groundY - startY, x - startX) - Math.PI * 0.25);
+
+    if (tideforge) {
+      this.scene.fx.spell({
+        ...cue, phase: "release", x: startX, y: startY, endX: x, endY: groundY,
+        radius: Math.min(185, radius), duration: 450, follow: rock,
+      });
+    }
+
+    const tail = tideforge ? undefined : this.scene.fx.trail(rock, "dot", {
       speed: { min: 30, max: 110 },
       lifespan: { min: 260, max: 460 },
       frequency: 12,
@@ -217,36 +236,42 @@ export class HazardSystem {
       color: [0xffffff, pal.light, pal.main, pal.dark],
       blendMode: Phaser.BlendModes.ADD,
     });
-    const smoke = this.scene.fx.trail(
+    const smoke = tideforge ? undefined : this.scene.fx.trail(
       rock,
       "fx_smoke_plume",
       { speed: 25, lifespan: 620, frequency: 34, scale: { start: 0.36, end: 1.05 }, alpha: { start: 0.45, end: 0 }, tint: 0x30262a },
       DEPTH.projectile - 2,
     );
     this.scene.tweens.add({
-      targets: [head, core, rock],
+      targets: head && core ? [head, core, rock] : [rock],
       x,
-      y: GROUND_Y - 40,
+      y: groundY,
       delay: 110,
       duration: 340,
       ease: "Quad.easeIn",
       onUpdate: (tw) => {
+        if (!core) return;
         const mk = meteorKeys[Math.floor(tw.progress * 16) % meteorKeys.length];
         if (hasTex(this.scene, mk)) setTex(core, mk);
       },
       onComplete: () => {
-        head.destroy();
-        core.destroy();
-        mark.destroy();
+        head?.destroy();
+        core?.destroy();
+        mark?.destroy();
         this.scene.fx.stopTrail(tail, 500);
         this.scene.fx.stopTrail(smoke, 700);
-        this.scene.fx.playAnim(x, GROUND_Y + 8, fxSeq("fx_fire_vortex", 8), {
-          originY: 1,
-          scale: Math.max(0.8, radius / 140),
-          endScale: Math.max(1.02, radius / 112),
-          alpha: 0.9,
-          duration: 460,
-        });
+        if (tideforge) {
+          this.scene.fx.spell({ ...cue, phase: "impact", x, y: groundY, radius: Math.min(185, radius), duration: 540 });
+        } else {
+          this.scene.fx.playAnim(x, GROUND_Y + 8, fxSeq("fx_fire_vortex", 8), {
+            originY: 1,
+            scale: Math.max(0.8, radius / 140),
+            endScale: Math.max(1.02, radius / 112),
+            alpha: 0.9,
+            duration: 460,
+            tint,
+          });
+        }
         this.scene.fx.groundCrack(x, radius / 110, pal.main, 1100);
         this.scene.fx.embers(x, GROUND_Y - 24, pal, 14, radius * 0.5);
         sfx.elementImpact(owner.def.element, true);

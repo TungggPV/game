@@ -30,6 +30,7 @@ const STYLE_TIERS = [
 
 export class CombatSystem {
   combo = 0;
+  peakCombo = 0;
   comboTimer = 0;
   hitstop = 0;
   styleMeter = 0;
@@ -152,7 +153,7 @@ export class CombatSystem {
 
     // 1. Quá Tải (Pyro + Electro)
     if ((prev === "pyro" && element === "electro") || (prev === "electro" && element === "pyro")) {
-      this.scene.explode(attacker, target.cx, target.cy, 140, { damage: 70, dir: 1, knock: 450, color: 0xff6a1a });
+      this.scene.explode(attacker, target.cx, target.cy, 140, { damage: 70 * attacker.coreEffects.reactionDamage, dir: 1, knock: 450, color: 0xff6a1a });
       this.scene.fx.label(target.cx, target.y - target.bodyH - 45, "QUÁ TẢI!", "#ff6a1a");
       sfx.reaction();
       voice.playAnnouncer("reaction");
@@ -162,7 +163,7 @@ export class CombatSystem {
     // 2. Siêu Dẫn (Cryo + Electro)
     if ((prev === "cryo" && element === "electro") || (prev === "electro" && element === "cryo")) {
       target.applyStatus({ kind: "slow", time: 6 });
-      this.scene.dealDamage(attacker, target, { damage: 50, dir: 1, color: 0x9fe8ff });
+      this.scene.dealDamage(attacker, target, { damage: 50 * attacker.coreEffects.reactionDamage, dir: 1, color: 0x9fe8ff });
       this.scene.fx.shockRing(target.cx, target.cy, 140, 0x9fe8ff);
       this.scene.fx.label(target.cx, target.y - target.bodyH - 45, "SIÊU DẪN!", "#9fe8ff");
       sfx.reaction();
@@ -173,7 +174,7 @@ export class CombatSystem {
     // 3. Tan Chảy (Pyro + Cryo)
     if ((prev === "pyro" && element === "cryo") || (prev === "cryo" && element === "pyro")) {
       this.scene.fx.flashCore(target.cx, target.cy, 1.8, 220);
-      this.scene.dealDamage(attacker, target, { damage: 95, dir: 1, color: 0xffe45c });
+      this.scene.dealDamage(attacker, target, { damage: 95 * attacker.coreEffects.reactionDamage, dir: 1, color: 0xffe45c });
       this.scene.fx.label(target.cx, target.y - target.bodyH - 45, "TAN CHẢY!", "#ffe45c");
       sfx.reaction();
       voice.playAnnouncer("reaction");
@@ -194,7 +195,7 @@ export class CombatSystem {
   }
 
   dealDamage(attacker: Actor | undefined, target: Actor, hit: Hit): number {
-    if (target instanceof Hero && target.invuln > 0 && target.dodging && attacker instanceof Enemy) {
+    if (target instanceof Hero && target.invuln > 0 && attacker instanceof Enemy && target.registerPerfectDodge()) {
       this.scene.onPerfectDodge(target);
     }
     if (target.dead || target.invuln > 0) return 0;
@@ -202,14 +203,14 @@ export class CombatSystem {
     let crit = false;
     if (attacker instanceof Hero) {
       damage *= attacker.def.power * attacker.mods.damage;
-      if (attacker.overdriveTimer > 0) damage *= 1.25;
+      damage *= attacker.coreEffects.outgoingDamage(this.combo);
       if (hit.shatterBonus && (target.isSlowed() || target.isStunned())) {
         damage *= 1.5;
         this.scene.fx.shards(target.cx, target.cy, PALETTE.cryo, 12, 560);
         this.scene.fx.label(target.cx, target.y - target.bodyH - 28, "PHÁ BĂNG x1.5!", "#7dd3fc");
       }
       if (Math.random() < attacker.mods.crit) {
-        damage *= 2;
+        damage *= attacker.coreEffects.critDamage;
         crit = true;
       }
       if (this.scene.mode === "pk") damage *= hit.heavy ? 0.6 : 0.65;
@@ -246,6 +247,7 @@ export class CombatSystem {
       }
     }
 
+    const bossWasBroken = target instanceof Enemy && target.isBoss && target.isBroken();
     const dealt = target.takeHit({ ...hit, damage, knock, source: attacker });
     if (dealt <= 0) return 0;
 
@@ -253,7 +255,8 @@ export class CombatSystem {
     if (attacker instanceof Hero) {
       const basePostureDmg = (hit.heavy ? 45 : 10) * (hit.postureMult ?? 1);
       const isEarth = attacker.def.element === "earth";
-      this.damagePosture(target, isEarth ? basePostureDmg * 2.2 : basePostureDmg);
+      this.damagePosture(target, basePostureDmg * (isEarth ? 2.2 : 1) * attacker.coreEffects.postureDamage);
+      attacker.coreEffects.healFromHit(dealt, bossWasBroken);
 
       if (hit.lifesteal && hit.lifesteal > 0 && attacker.alive) {
         attacker.heal(hit.lifesteal);
@@ -276,7 +279,7 @@ export class CombatSystem {
       const heroElem = attacker.def.element;
       const mappedElem: "pyro" | "cryo" | "electro" | "geo" | "void" =
         heroElem === "fire" ? "pyro" : heroElem === "volt" ? "electro" : heroElem === "earth" ? "geo" : heroElem === "void" ? "void" : "cryo";
-      this.handleElementalReaction(attacker, target, mappedElem);
+      this.handleElementalReaction(attacker, target, hit.element ?? mappedElem);
     }
 
     const heavy = crit || !!hit.heavy;
@@ -284,15 +287,12 @@ export class CombatSystem {
       const hx = target.cx - hit.dir * target.bodyW * 0.12;
       const hy = target.cy - 8;
       this.scene.fx.hit(hx, hy, hit.dir, this.paletteFor(attacker), heavy);
-      if (target instanceof Enemy) {
-        this.scene.fx.sparks(hx, hy, this.paletteFor(attacker).light, hit.dir, heavy ? 14 : 7, heavy ? 640 : 410);
-      }
     }
     if (target instanceof Enemy || this.scene.mode === "pk") this.scene.fx.number(target.cx, target.y - target.bodyH - 10, dealt, 0xffffff, crit);
     if (crit) sfx.crit();
     else if (attacker instanceof Hero && heavy) sfx.elementImpact(attacker.def.element, true);
     else sfx.hit();
-    this.hitstop = Math.max(this.hitstop, crit ? 0.088 : heavy ? 0.068 : 0.032);
+    this.hitstop = Math.max(this.hitstop, crit ? 0.075 : heavy ? 0.056 : 0.023);
     if (heavy) {
       this.scene.fx.shake(crit ? 0.011 : 0.009, 145);
       this.scene.fx.zoomPunch(crit ? 0.042 : 0.032, 185);
@@ -301,7 +301,7 @@ export class CombatSystem {
         this.scene.fx.impactFrame(this.paletteFor(attacker).light, 50);
       }
     } else if (attacker instanceof Hero && target instanceof Enemy) {
-      this.scene.fx.shake(0.0036, 70);
+      this.scene.fx.shake(0.0021, 65);
     }
 
     if (attacker instanceof Hero) {
@@ -309,6 +309,7 @@ export class CombatSystem {
       const tag = hit.heavy ? `${attacker.def.element}_heavy` : `${attacker.def.element}_light`;
       this.addStyle(hit.heavy ? 52 : crit ? 34 : 20, tag);
       this.combo += 1;
+      this.peakCombo = Math.max(this.peakCombo, this.combo);
       this.comboTimer = 2.2;
       attacker.gainEnergy(Math.max(1, Math.round(1 * (1 + styleRank.energyBonus))));
       if (this.combo >= 30) {
@@ -364,6 +365,7 @@ export class CombatSystem {
           this.damagePosture(enemy, 140);
           this.addStyle(145, "parry");
           h.gainEnergy(25);
+          h.coreEffects.parry();
           this.scene.score += 250;
           this.scene.fx.label(h.cx, h.y - h.bodyH - 25, "PARRY!", "#ffe45c");
           if (unlockEntry("achievements", "parry_master")) {

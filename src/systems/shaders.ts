@@ -204,6 +204,8 @@ export const VOID_VORTEX_TEX_KEY = "vfx_tex_void_vortex";
 export const isWebGLScene = (scene: Phaser.Scene): boolean => scene.game.renderer.type === Phaser.WEBGL;
 
 export class CombatPostFXPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline {
+  private camera?: Phaser.Cameras.Scene2D.Camera;
+  private allowPostFX = true;
   private elapsed = 0;
   private shockCenterX = 0.5;
   private shockCenterY = 0.5;
@@ -229,18 +231,30 @@ export class CombatPostFXPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFX
     });
   }
 
+  attach(camera: Phaser.Cameras.Scene2D.Camera) {
+    this.camera = camera;
+    this.syncActive();
+  }
+
+  private syncActive() {
+    this.active = this.allowPostFX && (this.shockDuration > 0 || this.chromaDuration > 0 || this.gradeDuration > 0);
+    if (this.camera) this.camera.hasPostPipeline = this.active || this.camera.postPipelines.some((pipeline) => pipeline !== this && pipeline.active);
+  }
+
   triggerShockwave(uvX: number, uvY: number, strength = 0.024, duration = 0.36) {
     this.shockCenterX = Phaser.Math.Clamp(uvX, 0.05, 0.95);
     this.shockCenterY = Phaser.Math.Clamp(uvY, 0.05, 0.95);
     this.shockStrength = Math.max(this.shockStrength, strength);
     this.shockElapsed = 0;
     this.shockDuration = Math.max(0.08, duration);
+    this.syncActive();
   }
 
   triggerChroma(strength = 0.007, duration = 0.14) {
     this.chromaStrength = Math.max(this.chromaStrength, strength);
     this.chromaElapsed = 0;
     this.chromaDuration = Math.max(0.05, duration);
+    this.syncActive();
   }
 
   triggerCinemaGrade(darken = 0.36, tintHex = 0x0b1636, duration = 0.85) {
@@ -251,9 +265,11 @@ export class CombatPostFXPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFX
     this.gradeB = 0.38 + (col.blue / 255) * 0.48;
     this.gradeElapsed = 0;
     this.gradeDuration = Math.max(0.15, duration);
+    this.syncActive();
   }
 
-  step(dt: number) {
+  step(dt: number, highQuality = true) {
+    this.allowPostFX = highQuality;
     this.elapsed += dt;
     if (this.shockDuration > 0) {
       this.shockElapsed += dt;
@@ -276,6 +292,7 @@ export class CombatPostFXPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFX
         this.gradeDuration = 0;
       }
     }
+    this.syncActive();
   }
 
   onPreRender() {
@@ -315,8 +332,21 @@ export const installCombatPostFX = (scene: Phaser.Scene): CombatPostFXPipeline |
     cam.setPostPipeline(COMBAT_POST_FX_KEY);
   }
   const res = cam.getPostPipeline(COMBAT_POST_FX_KEY);
-  return (Array.isArray(res) ? res[0] : res) as CombatPostFXPipeline | undefined;
+  const pipeline = (Array.isArray(res) ? res[0] : res) as CombatPostFXPipeline | undefined;
+  pipeline?.attach(cam);
+  return pipeline;
 };
+
+const shaderUsage = new WeakMap<Phaser.Scene, { beam: number; vortex: number }>();
+
+function useShader(scene: Phaser.Scene, image: Phaser.GameObjects.Image, kind: "beam" | "vortex") {
+  const usage = shaderUsage.get(scene);
+  if (usage) {
+    usage[kind] += 1;
+    image.once(Phaser.GameObjects.Events.DESTROY, () => { usage[kind] -= 1; });
+  }
+  return image;
+}
 
 /**
  * Registers offscreen WebGL RenderTexture shaders (`vfx_tex_plasma_beam` & `vfx_tex_void_vortex`)
@@ -343,19 +373,26 @@ export const registerVfxShaders = (scene: Phaser.Scene) => {
   const voidRt = scene.make.shader({ key: VOID_VORTEX_SHADER_KEY, x: 0, y: 0, width: 256, height: 256 }, false);
   voidRt.setRenderToTexture(VOID_VORTEX_TEX_KEY, false);
 
+  const usage = { beam: 0, vortex: 0 };
+  shaderUsage.set(scene, usage);
   const renderer = scene.game.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
   const onPreRender = () => {
-    if (!scene.sys.isActive() || renderer.contextLost) return;
+    if (!scene.sys.isActive() || renderer.contextLost || (!usage.beam && !usage.vortex)) return;
     renderer.pipelines.clear();
-    beamRt.load();
-    beamRt.flush();
-    voidRt.load();
-    voidRt.flush();
+    if (usage.beam) {
+      beamRt.load();
+      beamRt.flush();
+    }
+    if (usage.vortex) {
+      voidRt.load();
+      voidRt.flush();
+    }
     renderer.pipelines.rebind();
   };
 
   scene.game.events.on(Phaser.Core.Events.PRE_RENDER, onPreRender);
   scene.events.once("shutdown", () => {
+    shaderUsage.delete(scene);
     scene.game.events.off(Phaser.Core.Events.PRE_RENDER, onPreRender);
     beamRt.destroy();
     voidRt.destroy();
@@ -376,12 +413,13 @@ export const spawnPlasmaBeamImage = (
     : scene.textures.exists("beam")
     ? "beam"
     : "streak";
-  return scene.add
+  const image = scene.add
     .image(x, y, key)
     .setTint(colorMain)
     .setBlendMode(Phaser.BlendModes.ADD)
     .setDisplaySize(width, height)
     .setDepth(depth);
+  return key === PLASMA_BEAM_TEX_KEY ? useShader(scene, image, "beam") : image;
 };
 
 export const spawnVoidVortexImage = (
@@ -392,9 +430,10 @@ export const spawnVoidVortexImage = (
   depth = 23,
 ): Phaser.GameObjects.Image | undefined => {
   if (!scene.textures.exists(VOID_VORTEX_TEX_KEY)) return undefined;
-  return scene.add
+  const image = scene.add
     .image(x, y, VOID_VORTEX_TEX_KEY)
     .setBlendMode(Phaser.BlendModes.NORMAL)
     .setDisplaySize(size, size)
     .setDepth(depth);
+  return useShader(scene, image, "vortex");
 };

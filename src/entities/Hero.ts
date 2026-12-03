@@ -1,20 +1,21 @@
 import Phaser from "phaser";
 import { DEPTH, GROUND_Y, type SkillSlot } from "../config/constants";
 import { baseMods, type HeroMods } from "../config/content";
-import { getHeroSkinDisplay, getSelectedSkin, type ArmorSkinId, type HeroDef, type SkillDef } from "../config/heroes";
+import { getHeroSkinDisplay, getSelectedSkin, resolveHeroSkin, type ArmorSkinId, type HeroDef, type SkillDef } from "../config/heroes";
 import { addImg, anchorX, artFacesLeft, hasTex, heroKey, setTex, textureHeight, type HeroPose } from "../systems/assets";
 import { ACTIONS, type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
 import { fxSeq, PALETTE, type Palette } from "../systems/Fx";
+import { actionFrame, jumpFrame, readHeroMotion, unit, type HeroMotionState as State } from "../systems/heroMotion";
+import { HeroRig, heroRigAnchor } from "../systems/heroRig";
 import { AfterimageRingBuffer, expDecay, ProceduralSmearArc } from "../systems/motionSynth";
 import type { ArmorCore } from "../systems/armorCores";
+import { HeroCoreEffects } from "../systems/HeroCoreEffects";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { castSkill } from "../systems/skills";
 import type { GameScene } from "../scenes/GameScene";
 import { Actor, type Hit } from "./Actor";
-
-type State = "free" | "attack" | "cast" | "dash" | "hurt" | "sweep" | "down";
 
 const HERO_HEIGHT_BY_ID: Record<string, number> = {
   obsidian_warden: 202,
@@ -40,6 +41,15 @@ const BUFFER = 0.22;
 const DASH_TIME = 0.18;
 const DASH_SPEED = 1150;
 const JUMP_SPEED = 1000;
+const TRAIL_SPACING = 28;
+const POSE_FRAME_COUNTS: Readonly<Record<string, readonly number[]>> = {
+  idle: [16, 8], walk: [24, 16, 12, 4], jump: [8, 6, 4], dash: [6, 4],
+  attack_c1: [6, 4], attack_c2: [6, 4], attack_c3: [6, 4],
+  cast_ult: [8, 4], attack_blast: [8, 4], hit_reaction: [4, 2],
+};
+
+const skinBody = (scene: GameScene, skin: ReturnType<typeof getHeroSkinDisplay>) =>
+  skin.signature && hasTex(scene, skin.artKey) ? skin.artKey : undefined;
 
 export class Hero extends Actor {
   readonly team = "hero" as const;
@@ -49,30 +59,42 @@ export class Hero extends Actor {
   mods: HeroMods = baseMods();
   cooldowns: Record<SkillSlot | "dash", number> = { basic: 0, skill1: 0, skill2: 0, ultimate: 0, dash: 0 };
   equippedCores: ArmorCore[] = [];
+  readonly coreEffects = new HeroCoreEffects(this, this.scene);
   state: State = "free";
   locked = false;
   reviveTimer = 0;
   private stateTime = 0;
   private stateDuration = 0;
-  private castPose: HeroPose = "attack_blast";
+  private motionReleaseAt = 0;
   private castAnim: "blast" | "ult" = "blast";
-  private pendingCast?: { slot: SkillSlot; skill: SkillDef; at: number };
+  private castUltimate = false;
+  private pendingCast?: { slot: Exclude<SkillSlot, "basic">; skill: SkillDef; at: number };
   private comboStep = 0;
   private comboWindow = 0;
   private queuedBasic = false;
   private meleeAt = -1;
   private jumpsLeft: number;
+  private readonly baseHp: number;
   private buffer = new Map<Action, number>();
   private scaleFactor: number;
-  private ghostTimer = 0;
+  private trailDistance = 0;
+  private dodgeRegistered = false;
+  private counterWindow = 0;
   skinId: ArmorSkinId;
   private skinPal: Palette;
+  private rigSkinKey?: string;
+  private skinRig?: HeroRig;
   private readonly hasWalk: boolean;
-  // Procedural animation state: spring-driven squash/stretch, smoothed lean, bob and turn.
-  private anim = { sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, stride: 0, lastStepHalf: 0, bob: 0, stretchY: 1, dust: 0, wasGround: true, lastKey: "" };
+  private readonly poseKeys: Partial<Record<HeroPose, string>> = {};
+  private readonly poseCounts = new Map<string, number>();
+  private walking = false;
+  private anim = {
+    sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, offset: 0, runWeight: 0,
+    stride: 0, lastStepHalf: 0, stretchY: 1, wasGround: true, lastKey: "",
+    clock: 0, airAge: 0, launchAge: 10, landingAge: 10, landingPower: 0, prePhysicsVy: 0,
+  };
   readonly afterimages: AfterimageRingBuffer;
   readonly smearArc: ProceduralSmearArc;
-  private subFrameSprite: Phaser.GameObjects.Image;
   private blendSprite: Phaser.GameObjects.Image;
   private comboAura?: Phaser.GameObjects.Image;
   private hexShield?: Phaser.GameObjects.Image;
@@ -90,23 +112,29 @@ export class Hero extends Actor {
     readonly index: 0 | 1,
     readonly controls: Controls,
     hpOverride?: number,
+    skinOverride?: ArmorSkinId,
   ) {
-    const initSkin = getSelectedSkin();
-    const initKey = hasTex(scene, heroKey(def.id, "idle", initSkin)) ? heroKey(def.id, "idle", initSkin) : heroKey(def.id, "idle");
+    const initSkin = resolveHeroSkin(def.id, skinOverride ?? getSelectedSkin(def.id));
+    const display = getHeroSkinDisplay(def, initSkin);
+    const rigKey = skinBody(scene, display);
+    const idleKey = heroKey(def.id, "idle", initSkin);
+    const initKey = rigKey ?? (hasTex(scene, idleKey) ? idleKey : heroKey(def.id, "idle"));
     super(scene, x, initKey, hpOverride ?? def.hp, HERO_BODY_BY_ID[def.id] ?? { w: 84, h: 168 }, DEPTH.hero + index);
-    this.skinId = initSkin;
-    this.skinPal = getHeroSkinDisplay(def, initSkin).palette;
+    this.skinId = display.skinId;
+    this.baseHp = hpOverride ?? def.hp;
+    this.skinPal = display.palette;
+    this.rigSkinKey = rigKey;
     const targetH = HERO_HEIGHT_BY_ID[def.id] ?? 178;
-    this.scaleFactor = targetH / textureHeight(initKey);
+    this.scaleFactor = targetH / (rigKey ? this.sprite.height : textureHeight(initKey));
     this.jumpsLeft = def.jumps;
     this.hasWalk = hasTex(scene, heroKey(def.id, "walk_1", initSkin)) || hasTex(scene, heroKey(def.id, "walk_1"));
     this.facing = index === 0 ? 1 : -1;
+    this.anim.turn = this.facing;
     this.applyMods();
     const upEnergy = (this.mods.energyGain - 1) * 100;
     this.energy = 30 + Math.max(0, Math.round(upEnergy));
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.hero - 1);
     this.smearArc = new ProceduralSmearArc(scene);
-    this.subFrameSprite = addImg(scene, x, this.y, initKey).setDepth(DEPTH.hero + index).setVisible(false);
     this.blendSprite = addImg(scene, x, this.y, initKey).setDepth(DEPTH.hero + index).setVisible(false);
     this.comboAura = scene.add.image(0, 0, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero - 1).setVisible(false);
     this.energyScarf = scene.add.graphics().setDepth(DEPTH.hero + index - 1);
@@ -114,6 +142,7 @@ export class Hero extends Actor {
     this.armorOverlayGfx = scene.add.graphics().setDepth(DEPTH.hero + index + 1);
     this.armorOverlayGfx.setBlendMode(Phaser.BlendModes.ADD);
     this.weaponGlow = scene.add.image(0, 0, "core").setScale(0.45).setTint(this.skinPal.main).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero + index + 2).setVisible(false);
+    this.installSkinRig();
   }
 
   get pal(): Palette {
@@ -125,20 +154,40 @@ export class Hero extends Actor {
   }
 
   setSkin(id: ArmorSkinId) {
-    this.skinId = id;
-    this.skinPal = getHeroSkinDisplay(this.def, id).palette;
+    this.skinId = resolveHeroSkin(this.def.id, id);
+    const display = getHeroSkinDisplay(this.def, this.skinId);
+    this.skinRig?.destroy();
+    this.skinRig = undefined;
+    this.rigSkinKey = skinBody(this.scene, display);
+    for (const pose of Object.keys(this.poseKeys) as HeroPose[]) delete this.poseKeys[pose];
+    this.poseCounts.clear();
+    this.anim.stride = 0;
+    this.anim.lastStepHalf = 0;
+    this.skinPal = display.palette;
     const idleK = this.poseKey("idle");
+    setTex(this.sprite, idleK);
     const targetH = HERO_HEIGHT_BY_ID[this.def.id] ?? 178;
-    this.scaleFactor = targetH / textureHeight(idleK);
+    this.scaleFactor = targetH / (this.rigSkinKey ? this.sprite.height : textureHeight(idleK));
     this.anim.lastKey = "";
+    this.installSkinRig();
     this.weaponGlow?.setTint(this.skinPal.main);
     this.scene.fx.ring(this.x, this.cy, this.skinPal.light, 145, 300);
     this.scene.fx.impactBurst(this.x, this.cy, this.skinPal, 0.95);
   }
 
   private poseKey(pose: HeroPose): string {
+    if (this.rigSkinKey) return this.rigSkinKey;
+    const cached = this.poseKeys[pose];
+    if (cached) return cached;
     const sk = heroKey(this.def.id, pose, this.skinId);
-    return hasTex(this.scene, sk) ? sk : heroKey(this.def.id, pose);
+    const key = hasTex(this.scene, sk) ? sk : heroKey(this.def.id, pose);
+    this.poseKeys[pose] = key;
+    return key;
+  }
+
+  private installSkinRig() {
+    if (!this.rigSkinKey || this.scene.game.renderer.type !== Phaser.WEBGL) return;
+    this.skinRig = new HeroRig(this.scene, this.sprite, this.rigSkinKey);
   }
 
   get speed() {
@@ -150,7 +199,7 @@ export class Hero extends Actor {
   }
 
   maxHpTotal() {
-    return this.def.hp + this.mods.maxHp;
+    return this.baseHp + this.mods.maxHp;
   }
 
   applyMods() {
@@ -164,6 +213,17 @@ export class Hero extends Actor {
     return this.state === "dash";
   }
 
+  get counterReady() {
+    return this.counterWindow > 0;
+  }
+
+  registerPerfectDodge() {
+    if (!this.dodging || this.dodgeRegistered) return false;
+    this.dodgeRegistered = true;
+    this.counterWindow = 1.25;
+    return true;
+  }
+
   gainEnergy(amount: number) {
     this.energy = Math.min(100, this.energy + amount * this.mods.energyGain);
   }
@@ -174,7 +234,7 @@ export class Hero extends Actor {
   }
 
   skill(slot: Exclude<SkillSlot, "basic">) {
-    return this.def.skills[slot];
+    return this.coreEffects.skill(slot);
   }
 
   canUse(slot: Exclude<SkillSlot, "basic">) {
@@ -193,9 +253,11 @@ export class Hero extends Actor {
     this.capturePrevTransform();
     this.afterimages.update(dt);
     this.smearArc.update(dt);
+    this.coreEffects.update(dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
     if (this.superArmor > 0) this.superArmor = Math.max(0, this.superArmor - dt);
     if (this.guardTimer > 0) this.guardTimer = Math.max(0, this.guardTimer - dt);
+    this.counterWindow = Math.max(0, this.counterWindow - dt);
 
     this.tickTimers(dt);
     this.stateTime += dt;
@@ -217,41 +279,43 @@ export class Hero extends Actor {
 
     if (this.isStunned() || this.locked) {
       this.pendingCast = undefined;
+      this.coreEffects.cancelSlam();
       if (this.state !== "hurt") this.setState("free", 0);
-      this.vx *= 0.8;
+      this.vx = expDecay(this.vx, 0, 13, dt);
     } else {
       this.think();
     }
 
-    if (this.onGround) this.jumpsLeft = this.def.jumps;
+    const airborne = !this.onGround;
+    if (!airborne) this.jumpsLeft = this.def.jumps + this.coreEffects.jumpBonus;
     const friction = this.state === "free" ? 0 : 7;
-    this.physics(dt, this.state === "dash" || this.state === "sweep" ? 0 : friction);
-
-    const disp = Math.hypot(this.x - this.prevX, this.y - this.prevY);
-    if (disp > 10 && (this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0)) {
-      this.afterimages.emitIntermediate(
-        this.prevX,
-        this.prevY,
-        this.x,
-        this.y,
-        this.sprite.texture.key,
-        this.sprite.frame?.name,
-        this.pal.main,
-        this.sprite.scaleX,
-        this.sprite.scaleY,
-        this.sprite.rotation,
-        3,
-        this.sprite.flipX,
-        this.sprite.originX,
-        this.sprite.originY,
-        0.42,
-        0.19,
-      );
-    } else {
-      this.ghostTimer = 0;
-    }
-
+    const dashing = this.state === "dash";
+    this.anim.prePhysicsVy = this.vy;
+    this.physics(dt, dashing || this.state === "sweep" ? 0 : friction, dashing ? 0 : 1);
+    if (dashing) this.coreEffects.dashStep(this.prevX);
+    if (airborne && this.onGround && !this.locked) this.coreEffects.land(this.anim.prePhysicsVy);
+    this.updateTrail();
     this.render(dt);
+  }
+
+  private updateTrail() {
+    if (!this.dodging && this.state !== "sweep" && this.overdriveTimer <= 0) {
+      this.trailDistance = 0;
+      return;
+    }
+    const dx = this.x - this.prevX;
+    const dy = this.y - this.prevY;
+    const distance = Math.hypot(dx, dy);
+    const sprite = this.sprite;
+    for (let step = TRAIL_SPACING - this.trailDistance; step <= distance; step += TRAIL_SPACING) {
+      const progress = step / distance;
+      this.afterimages.push(
+        this.prevX + dx * progress, this.prevY + dy * progress,
+        sprite.texture.key, sprite.frame.name, this.pal.main, sprite.scaleX, sprite.scaleY, sprite.rotation,
+        this.dodging ? 0.36 : 0.25, sprite.flipX, sprite.originX, sprite.originY, 0.18,
+      );
+    }
+    this.trailDistance = (this.trailDistance + distance) % TRAIL_SPACING;
   }
 
   private take(a: Action) {
@@ -264,6 +328,7 @@ export class Hero extends Actor {
     this.state = state;
     this.stateTime = 0;
     this.stateDuration = duration;
+    this.motionReleaseAt = 0;
   }
 
   private think() {
@@ -278,8 +343,11 @@ export class Hero extends Actor {
       case "dash":
         this.vy = 0;
         if (done) {
-          this.vx *= 0.3;
+          this.vx = this.facing * this.speed * 0.78;
           this.setState("free", 0);
+          this.freeMove();
+        } else {
+          this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed * (1 - 0.29 * (this.stateTime / this.stateDuration) ** 2);
         }
         return;
       case "sweep":
@@ -290,11 +358,11 @@ export class Hero extends Actor {
           this.doMelee();
         }
         if (this.meleeAt < 0 && this.stateTime >= 0.09) {
-          if (this.take("skill1")) {
+          if (this.canUse("skill1") && this.take("skill1")) {
             this.tryCast("skill1");
             return;
           }
-          if (this.take("skill2")) {
+          if (this.canUse("skill2") && this.take("skill2")) {
             this.tryCast("skill2");
             return;
           }
@@ -303,21 +371,29 @@ export class Hero extends Actor {
         if (this.tryDash()) return;
         if (done) {
           if (this.queuedBasic && this.comboStep < this.def.basic.combo.length) this.startBasic();
-          else this.setState("free", 0);
+          else {
+            this.setState("free", 0);
+            this.freeMove();
+          }
         }
         return;
       case "cast":
         if (this.pendingCast && this.stateTime >= this.pendingCast.at) {
           const { slot, skill } = this.pendingCast;
           this.pendingCast = undefined;
+          this.impulse(slot === "ultimate" ? 1.13 : 1.07, slot === "ultimate" ? 0.91 : 0.96);
           castSkill(this.scene, this, slot, skill);
+          this.coreEffects.releaseSkill(slot);
         }
         if (!this.pendingCast && this.stateTime >= 0.14 && this.take("ultimate")) {
           this.tryCast("ultimate");
           return;
         }
         if (this.stateTime >= 0.15 && this.tryDash()) return;
-        if (done) this.setState("free", 0);
+        if (done) {
+          this.setState("free", 0);
+          this.freeMove();
+        }
         return;
       case "free":
         this.freeMove();
@@ -327,7 +403,7 @@ export class Hero extends Actor {
   private freeMove() {
     const dir = (this.controls.down("right") ? 1 : 0) - (this.controls.down("left") ? 1 : 0);
     const target = dir * this.speed;
-    const accel = this.onGround ? (dir === 0 ? 15 : 21) : 12;
+    const accel = this.onGround ? (dir === 0 ? 20 : 25) : 15;
     if (dir !== 0 && dir !== this.facing && this.onGround && Math.abs(this.vx) > 165) {
       // Natural physical foot-skid dust kick on sharp direction reversal
       this.scene.fx.dust(this.x - dir * 10, -dir, 0.95);
@@ -336,12 +412,14 @@ export class Hero extends Actor {
     this.vx = expDecay(this.vx, target, accel, this.scene.dt);
     if (dir !== 0) this.facing = dir;
 
-    if (this.take("jump") && this.jumpsLeft > 0) {
+    if (this.jumpsLeft > 0 && this.take("jump")) {
       const air = !this.onGround;
       this.jumpsLeft -= 1;
       this.vy = -JUMP_SPEED * (air ? 0.86 : 1);
       this.y = Math.min(this.y, GROUND_Y - 1);
-      this.impulse(0.84, 1.2);
+      this.anim.airAge = 0;
+      this.anim.launchAge = 0;
+      this.impulse(0.91, 1.13);
       sfx.jump();
       this.afterimages.push(
         this.x,
@@ -403,13 +481,17 @@ export class Hero extends Actor {
   }
 
   private tryDash() {
-    if (!this.take("dash") || this.cooldowns.dash > 0) return false;
+    if (this.cooldowns.dash > 0 || !this.take("dash")) return false;
     const dir = (this.controls.down("right") ? 1 : 0) - (this.controls.down("left") ? 1 : 0);
     if (dir !== 0) this.facing = dir;
-    this.cooldowns.dash = 0.55 * this.mods.dashCooldown;
-    this.invuln = Math.max(this.invuln, (DASH_TIME + 0.06) * getDifficultyModifiers().dodgeWindowMult);
-    this.vx = this.facing * DASH_SPEED;
+    this.cooldowns.dash = 0.55 * this.mods.dashCooldown * this.coreEffects.dashRecovery;
+    const dodgeWindow = getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined).dodgeWindowMult;
+    this.invuln = Math.max(this.invuln, (DASH_TIME + 0.06) * dodgeWindow + this.coreEffects.dashImmunity);
+    this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed;
     this.vy = 0;
+    this.dodgeRegistered = false;
+    this.coreEffects.beginDash();
+    this.trailDistance = TRAIL_SPACING * 0.6;
     this.queuedBasic = false;
     this.setState("dash", DASH_TIME);
     this.impulse(1.25, 0.82);
@@ -445,13 +527,6 @@ export class Hero extends Actor {
       duration: 165,
       depth: DEPTH.fx + 1,
     });
-    for (const ms of [25, 65, 110]) {
-      this.scene.time.delayedCall(ms, () => {
-        if (!this.dead && this.state === "dash") {
-          this.scene.fx.afterimage(this.sprite, ms === 65 ? this.pal.light : this.pal.main, 0.42, 200);
-        }
-      });
-    }
     sfx.dash();
     return true;
   }
@@ -463,8 +538,10 @@ export class Hero extends Actor {
     const maxCombo = b.combo.length;
     const finisher = this.comboStep === maxCombo;
     this.comboWindow = 0.56;
-    this.setState("attack", b.interval + (finisher ? 0.14 : 0.05));
-    this.meleeAt = b.archetype === "warhammer" ? 0.075 : 0.045;
+    const speed = this.coreEffects.attackSpeed;
+    this.setState("attack", (b.interval + (finisher ? 0.14 : 0.05)) / speed);
+    this.meleeAt = (b.archetype === "warhammer" ? 0.075 : 0.045) / speed;
+    this.motionReleaseAt = this.meleeAt;
     if (b.archetype === "warhammer" && finisher) {
       this.superArmor = Math.max(this.superArmor, 0.34);
     }
@@ -505,6 +582,7 @@ export class Hero extends Actor {
     const fxY = this.y - 88;
     const tipMidX = this.x + this.facing * range * 0.72;
     const [minX, maxX] = this.scene.arenaBounds();
+    this.impulse(finisher ? 1.12 : 1.055, finisher ? 0.91 : 0.965);
 
     // 60-240Hz Procedural Weapon Smear Arc synchronized with every combo strike!
     const smearR = range * (finisher ? 0.74 : 0.62);
@@ -719,11 +797,27 @@ export class Hero extends Actor {
     if (finisher) {
       this.scene.fx.dust(this.x, this.facing, 1.25);
       this.scene.fx.impactBurst(this.x + this.facing * range * 0.82, fxY, this.pal, 0.84);
-      if (!this.onGround && b.archetype !== "flurry") this.vy = Math.max(this.vy, 760);
+      if (!this.onGround && (b.archetype !== "flurry" || this.coreEffects.hasSlam)) {
+        this.coreEffects.armSlam();
+        this.vy = Math.max(this.vy, 760);
+      }
     }
 
+    if (finisher) hitOpts.damage *= this.coreEffects.finisherDamage;
+    const counter = this.counterWindow > 0;
+    if (counter) {
+      hitOpts.damage *= this.coreEffects.counterDamage;
+      hitOpts.postureMult = (hitOpts.postureMult ?? 1) * 1.65;
+      hitOpts.heavy = true;
+    }
     const hits = this.scene.meleeHit(this, rect, hitOpts);
+    if (counter && hits > 0) {
+      this.counterWindow = 0;
+      this.scene.fx.impactBurst(fxX, fxY, this.pal, 1.05);
+      this.scene.fx.label(this.x, this.y - this.bodyH - 18, "PHẢN KÍCH", "#ffc276");
+    }
     if (hits > 0) this.gainEnergy((b.archetype === "flurry" ? 5 : 4) * hits);
+    this.coreEffects.basic(hits, finisher, !this.onGround);
   }
 
   private tryCast(slot: Exclude<SkillSlot, "basic">) {
@@ -734,7 +828,7 @@ export class Hero extends Actor {
       return;
     }
     this.energy -= skill.cost;
-    this.cooldowns[slot] = skill.cooldown * (slot === "ultimate" ? 1 : this.mods.cooldown);
+    this.cooldowns[slot] = skill.cooldown * (slot === "ultimate" ? 1 : this.mods.cooldown * this.coreEffects.skillRecovery);
     if (slot === "ultimate") this.overdriveTimer = 6.0;
     const isBlastKind =
       skill.kind === "projectile" ||
@@ -742,8 +836,8 @@ export class Hero extends Actor {
       skill.kind === "fan_volley" ||
       skill.kind === "gravity_well" ||
       skill.kind === "boomerang";
-    this.castPose = isBlastKind ? "attack_blast" : "attack_slash";
     this.castAnim = slot === "ultimate" || !isBlastKind ? "ult" : "blast";
+    this.castUltimate = slot === "ultimate";
     const windup = slot === "ultimate" ? 0.32 : 0.085;
     if (
       skill.kind === "charge" ||
@@ -756,15 +850,19 @@ export class Hero extends Actor {
     }
     this.pendingCast = { slot, skill, at: windup };
     this.setState("cast", windup + (slot === "ultimate" ? 0.35 : 0.24));
-    this.impulse(0.86, 1.14);
+    this.motionReleaseAt = windup;
+    this.impulse(0.96, 1.045);
+    this.scene.fx.spell({
+      phase: "gather", element: this.def.element, kind: skill.kind, skinId: this.skinId,
+      x: this.cx, y: this.cy, facing: this.facing, palette: this.activePal, ultimate: slot === "ultimate",
+      duration: slot === "ultimate" ? 520 : 148,
+    });
     if (slot === "ultimate") {
       this.invuln = Math.max(this.invuln, 0.9);
       this.scene.ultimateIntro(this, skill);
     } else {
-      sfx.skillCast(this.def.element, slot);
+      sfx.skillWindup(this.def.element, slot);
       voice.playSkill(this.def.id);
-      this.scene.fx.castSigil(this.x, this.cy, this.pal, 0.85, 240, false);
-      this.scene.fx.flashCore(this.x + this.facing * 26, this.y - 84, 0.72, 110);
       this.scene.events.emit("skillCast", this, slot, skill);
     }
     if (this.onGround) this.vx = 0;
@@ -782,7 +880,12 @@ export class Hero extends Actor {
     this.vx = 0;
   }
 
+  protected override capDamage(damage: number) {
+    return this.coreEffects.incomingDamage(damage);
+  }
+
   protected onHurt(hit: Hit, dealt: number) {
+    this.coreEffects.afterHurt();
     if (this.guardTimer > 0 || this.superArmor > 0) {
       sfx.parry();
       this.scene.fx.clashSpark(this.cx + this.facing * 24, this.cy, this.facing);
@@ -794,6 +897,7 @@ export class Hero extends Actor {
     voice.playHurt(this.def.id);
     this.scene.fx.number(this.cx, this.y - 160, dealt, 0xff5a6a);
     this.gainEnergy(3);
+    this.coreEffects.cancelSlam();
     this.facing = -hit.dir || this.facing;
     if (this.state !== "cast" || dealt > 20) {
       this.pendingCast = undefined;
@@ -807,7 +911,8 @@ export class Hero extends Actor {
   protected die() {
     this.dead = true;
     this.hp = 0;
-    this.state = "down";
+    this.setState("down", 0.34);
+    this.counterWindow = 0;
     this.reviveTimer = 8;
     this.vy = -500;
     this.status = {};
@@ -831,72 +936,58 @@ export class Hero extends Actor {
     }
   }
 
-  private walkFrameCount(): number {
-    if (hasTex(this.scene, this.poseKey("walk_24" as HeroPose))) return 24;
-    if (hasTex(this.scene, this.poseKey("walk_16" as HeroPose))) return 16;
-    return 12;
-  }
-
-  private resolveFrame(): { pose: HeroPose; nextPose: HeroPose; frac: number } {
-    const pState = Phaser.Math.Clamp(this.stateTime / Math.max(0.05, this.stateDuration), 0, 0.999);
-    const hasSkinPose = (p: string) => hasTex(this.scene, heroKey(this.def.id, p as HeroPose, this.skinId));
-    const checkCount = (prefix: string, candidates: number[]) => {
-      for (const n of candidates) {
-        const probe = `${prefix}_${n}`;
-        if (this.skinId === "legendary" ? hasSkinPose(probe) : hasTex(this.scene, this.poseKey(probe as HeroPose))) {
-          return n;
+  private animationFrames(prefix: string) {
+    const cached = this.poseCounts.get(prefix);
+    if (cached !== undefined) return cached;
+    for (const count of POSE_FRAME_COUNTS[prefix]) {
+      const key = heroKey(this.def.id, `${prefix}_${count}` as HeroPose, this.skinId);
+      if (hasTex(this.scene, key)) {
+        this.poseCounts.set(prefix, count);
+        return count;
+      }
+    }
+    if (this.skinId !== "default") {
+      for (const count of POSE_FRAME_COUNTS[prefix]) {
+        if (hasTex(this.scene, heroKey(this.def.id, `${prefix}_${count}` as HeroPose))) {
+          this.poseCounts.set(prefix, count);
+          return count;
         }
       }
-      return candidates[candidates.length - 1];
-    };
-    const stepFrac = (prefix: string, count: number, u: number) => {
-      const f = u * Math.max(1, count - 1);
-      const i = Math.min(count - 1, Math.floor(f));
-      const j = Math.min(count - 1, i + 1);
-      return {
-        pose: `${prefix}_${i + 1}` as HeroPose,
-        nextPose: `${prefix}_${j + 1}` as HeroPose,
-        frac: f - i,
-      };
-    };
-    const loopFrac = (prefix: string, count: number, phase: number) => {
-      const i = ((Math.floor(phase) % count) + count) % count;
-      const j = (i + 1) % count;
-      return {
-        pose: `${prefix}_${i + 1}` as HeroPose,
-        nextPose: `${prefix}_${j + 1}` as HeroPose,
-        frac: phase - Math.floor(phase),
-      };
-    };
-
-    if (this.dead || this.state === "hurt") return stepFrac("hit_reaction", checkCount("hit_reaction", [4, 2]), pState);
-    if (this.state === "dash") return stepFrac("dash", checkCount("dash", [6, 4]), pState);
-    if (this.state === "sweep") {
-      const dFrames = checkCount("dash", [6, 4]);
-      return loopFrac("dash", dFrames, (this.stateTime / 0.24) * dFrames);
     }
+    this.poseCounts.set(prefix, 1);
+    return 1;
+  }
+
+  private resolvePose(walkFrames: number, touchdown: boolean): HeroPose {
+    if (this.rigSkinKey) return "idle";
+    const progress = Phaser.Math.Clamp(this.stateTime / Math.max(0.05, this.stateDuration), 0, 0.999);
+    const step = (prefix: string, count: number, t = progress): HeroPose =>
+      `${prefix}_${1 + Math.min(count - 1, Math.floor(t * count))}` as HeroPose;
+
+    if (this.dead || this.state === "hurt") return step("hit_reaction", this.animationFrames("hit_reaction"));
+    if (this.state === "dash") return step("dash", this.animationFrames("dash"), Math.pow(progress, 0.8));
+    if (this.state === "sweep") return step("dash", this.animationFrames("dash"), (this.stateTime % 0.24) / 0.24);
     if (this.state === "attack") {
-      const c = Math.min(3, Math.max(1, this.comboStep));
-      return stepFrac(`attack_c${c}`, checkCount(`attack_c${c}`, [6, 4]), pState);
+      const prefix = `attack_c${Math.min(3, Math.max(1, this.comboStep))}`;
+      const count = this.animationFrames(prefix);
+      const impact = count >= 6 ? 3 : 2;
+      const hold = this.comboStep === this.def.basic.combo.length ? 0.055 : 0.032;
+      return `${prefix}_${actionFrame(this.stateTime, this.stateDuration, this.motionReleaseAt, count, impact, hold)}` as HeroPose;
     }
     if (this.state === "cast") {
       const prefix = this.castAnim === "ult" ? "cast_ult" : "attack_blast";
-      return stepFrac(prefix, checkCount(prefix, [8, 4]), pState);
+      const count = this.animationFrames(prefix);
+      const impact = count >= 8 ? this.castAnim === "ult" ? 5 : 4 : this.castAnim === "ult" ? 3 : 2;
+      return `${prefix}_${actionFrame(this.stateTime, this.stateDuration, this.motionReleaseAt, count, impact, this.castUltimate ? 0.072 : 0.042)}` as HeroPose;
     }
-    if (!this.onGround) {
-      const u = Phaser.Math.Clamp((this.vy + 700) / 1450, 0, 0.999);
-      return stepFrac("jump", checkCount("jump", [8, 6, 4]), u);
+    if (!this.onGround || touchdown) {
+      const frame = jumpFrame(this.animationFrames("jump"), this.anim.airAge, this.vy, GROUND_Y - this.y, this.onGround);
+      return `jump_${frame}` as HeroPose;
     }
-    if (this.hasWalk && Math.abs(this.vx) > 22) {
-      const wFrames = checkCount("walk", [24, 16, 12]);
-      return loopFrac("walk", wFrames, this.anim.stride);
-    }
-    const iFrames = checkCount("idle", [16, 8]);
-    return loopFrac("idle", iFrames, this.scene.time.now / (iFrames === 8 ? 115 : 72));
-  }
-
-  private pose(): HeroPose {
-    return this.resolveFrame().pose;
+    if (this.walking) return step("walk", walkFrames, this.anim.stride);
+    const idleFrames = this.animationFrames("idle");
+    const cycle = idleFrames * (idleFrames === 8 ? 0.115 : 0.072);
+    return step("idle", idleFrames, (this.anim.clock % cycle) / cycle);
   }
 
   /** Kick the squash/stretch spring; it settles back to 1 on its own. */
@@ -907,106 +998,110 @@ export class Hero extends Actor {
     this.anim.vy = 0;
   }
 
+  override applyHitstopShake(dt: number) {
+    const shaking = this.hitShake > 0 && !this.dead;
+    super.applyHitstopShake(dt);
+    if (shaking) this.sprite.x += this.anim.offset;
+    this.skinRig?.syncTransform();
+  }
+
   private render(dt: number) {
     const a = this.anim;
     const grounded = this.onGround;
     const speed = Math.abs(this.vx);
-    const running = grounded && speed > 22 && (this.state === "free" || this.state === "hurt");
+    const running = Boolean(this.rigSkinKey || this.hasWalk) && grounded && this.state === "free" && speed > (this.walking ? 14 : 29);
+    this.walking = running;
+    a.clock += dt;
+    a.launchAge += dt;
+    a.landingAge += dt;
+    if (grounded) a.airAge = 0;
+    else a.airAge += dt;
 
-    // Landing squash + dust.
     if (grounded && !a.wasGround && !this.dead) {
-      this.impulse(1.22, 0.78);
-      this.scene.fx.dust(this.x, 1, 0.7);
-      this.scene.fx.dust(this.x, -1, 0.7);
-      this.scene.fx.ring(this.x, GROUND_Y - 4, this.pal.main, 100, 260, 0.25);
+      a.landingPower = unit((a.prePhysicsVy - 100) / 850);
+      a.landingAge = 0;
+      this.impulse(1 + 0.13 * a.landingPower, 1 - 0.13 * a.landingPower);
+      if (a.landingPower >= 0.18) {
+        const power = 0.37 + 0.5 * a.landingPower;
+        this.scene.fx.dust(this.x, 1, power);
+        this.scene.fx.dust(this.x, -1, power);
+      }
+      if (a.landingPower > 0.78) this.scene.fx.ring(this.x, GROUND_Y - 4, this.pal.main, 85, 220, 0.22);
     }
     a.wasGround = grounded;
 
-    // Critically damped-ish spring toward scale 1.
-    const k = 520;
-    const c = 26;
-    a.vx += ((1 - a.sx) * k - a.vx * c) * dt;
-    a.vy += ((1 - a.sy) * k - a.vy * c) * dt;
+    const spring = 520;
+    const damping = 26;
+    a.vx += ((1 - a.sx) * spring - a.vx * damping) * dt;
+    a.vy += ((1 - a.sy) * spring - a.vy * damping) * dt;
     a.sx += a.vx * dt;
     a.sy += a.vy * dt;
 
-    // Natural athletic step cadence (~2.5 steps/sec) with realistic ground-dust kick & foley footstep
-    const wFrames = this.skinId === "legendary" && hasTex(this.scene, heroKey(this.def.id, "walk_12" as HeroPose, "legendary"))
-      ? 12
-      : this.walkFrameCount();
+    // Advance the stride by distance traveled, so both a hard stop and the arena edge hold the boots still.
+    const strideLength = this.bodyH * (this.def.basic.archetype === "warhammer" ? 1.22 : 1.34);
     if (running) {
-      a.stride += (speed / (wFrames <= 12 ? 44.0 : 22.0)) * dt;
-      const stepHalf = Math.floor(a.stride / Math.max(1, wFrames / 2));
+      const traveled = Math.abs(this.x - this.prevX);
+      a.stride = (a.stride + traveled / strideLength) % 1;
+      const stepHalf = Math.floor(a.stride * 2);
       if (stepHalf !== a.lastStepHalf) {
         a.lastStepHalf = stepHalf;
-        const bootX = this.x + this.facing * 20;
-        this.impulse(1.02, 0.98);
-        this.scene.fx.dust(bootX, this.facing, 0.72);
-        if (this.index === 0 || this.scene.mode !== "pk") {
-          sfx.step(this.def.id === "obsidian_warden");
-        }
+        const bootX = this.x + this.facing * (stepHalf === 0 ? 21 : 12);
+        const power = unit(speed / this.speed);
+        if (power > 0.36) this.scene.fx.dust(bootX, this.facing, 0.42 + 0.24 * power);
+        if (this.index === 0 || this.scene.mode !== "pk") sfx.step(this.def.id === "obsidian_warden");
       }
     } else if (speed < 12) {
       a.stride = 0;
       a.lastStepHalf = 0;
     }
+    a.runWeight = expDecay(a.runWeight, running ? unit(speed / this.speed) : 0, 22, dt);
 
-    const { pose, nextPose, frac } = this.resolveFrame();
-    const key = this.poseKey(pose);
+    const touchdown = this.state === "free" && a.landingAge < 0.056 && a.landingPower > 0.46;
+    const frames = this.rigSkinKey ? 1 : this.animationFrames("walk");
+    const key = this.poseKey(this.resolvePose(frames, touchdown));
     if (key !== a.lastKey) {
       if (hasTex(this.scene, key)) setTex(this.sprite, key);
-      const prevGroup = a.lastKey.replace(/_\d+$/, "");
-      const curGroup = key.replace(/_\d+$/, "");
-      if (prevGroup !== curGroup && !pose.startsWith("walk") && !pose.startsWith("idle")) {
-        this.impulse(a.sx * 1.04, a.sy * 0.97);
-      }
       a.lastKey = key;
     }
 
-    // Crisp turn transition without squashing weapons into paper-thin sticks.
     a.turn = expDecay(a.turn, this.facing, 34, dt);
-    const sign = a.turn >= 0 ? 1 : -1;
-    const turnScale = Math.max(0.82, Math.abs(a.turn));
-
-    const ax = anchorX(key);
+    const sign = this.state === "free" ? Math.sign(a.turn) : this.facing;
+    const turnScale = 0.86 + 0.14 * Math.abs(a.turn);
+    const ax = this.rigSkinKey ? heroRigAnchor(key) : anchorX(key);
     const flip = (sign < 0) !== artFacesLeft(key);
     this.sprite.setFlipX(flip).setOrigin(flip ? 1 - ax : ax, 1);
 
-    const t = this.scene.time.now / 1000;
-    const walkCycle = (a.stride / wFrames) * Math.PI * 2;
-    // Planted stance boot sole is already IK-locked to GROUND_Y inside walk_1..24 with natural hip vault; keep yOff=0 so boots never float!
-    const targetBob = 0;
-    a.bob = expDecay(a.bob, targetBob, 24, dt);
-    const yOff = a.bob;
-
-    let leanTarget = 0;
-    let breathe = 0;
-    if (running) {
-      // Subtle athletic forward poise (2-leg articulated sprites already carry upright running form!)
-      leanTarget = (this.vx / (this.def.speed * 1.15)) * 0.028;
-      breathe = Math.cos(walkCycle * 2) * 0.012;
-    } else if (!grounded && !this.dead) {
-      // Heroic upright jump posture: gaze slightly UPWARD on ascent, stay proud & level on descent (NEVER bow head down!)
-      leanTarget = this.vy < -60 ? -0.045 * this.facing : 0.012 * this.facing;
-    } else if (pose.startsWith("idle")) {
-      breathe = Math.sin(t * 3) * 0.015;
-    } else if (this.state === "dash" || this.state === "sweep") {
-      leanTarget = this.facing * 0.08;
-    } else if (this.state === "hurt") {
-      leanTarget = -this.facing * 0.14;
-    }
-    if (this.dead) leanTarget = -this.facing * 0.28;
-    a.lean = expDecay(a.lean, leanTarget, 16, dt);
-
-    const base = this.scaleFactor;
-    // Silky smoothed vertical velocity stretch without sudden jump snaps
-    const targetStretchY = 1 + Math.min(0.075, Math.abs(this.vy) * 0.000065);
-    a.stretchY = expDecay(a.stretchY, targetStretchY, 20, dt);
-    const stretchY = a.stretchY;
-    const squashX = 1 / Math.sqrt(stretchY);
-    const sx = base * a.sx * squashX * (1 - breathe * 0.5) * turnScale;
-    const sy = base * a.sy * stretchY * (1 + breathe) * (this.dead ? 0.9 : 1);
-    this.sprite.setPosition(this.x, this.y + yOff).setScale(sx, sy).setRotation(a.lean);
+    const t = a.clock;
+    const motion = readHeroMotion({
+      state: this.state,
+      time: this.stateTime,
+      length: this.stateDuration,
+      releaseAt: this.motionReleaseAt,
+      combo: this.comboStep,
+      finisher: this.comboStep === this.def.basic.combo.length,
+      facing: this.facing,
+      run: a.runWeight,
+      vxFraction: Phaser.Math.Clamp(this.vx / this.speed, -1.4, 1.4),
+      vy: this.vy,
+      grounded,
+      launch: grounded ? 0 : Math.exp(-a.launchAge * 19),
+      landing: grounded ? Math.exp(-a.landingAge * 16) * a.landingPower : 0,
+      rigged: Boolean(this.rigSkinKey),
+      ultimate: this.castUltimate,
+    });
+    const striking = motion.attack || motion.cast;
+    a.lean = expDecay(a.lean, motion.lean, striking ? 33 : 18, dt);
+    a.offset = expDecay(a.offset, motion.offset, striking ? 38 : 20, dt);
+    a.stretchY = expDecay(a.stretchY, 1 + Math.min(0.058, Math.abs(this.vy) * 0.000063), 23, dt);
+    const breathe = (running ? Math.cos(a.stride * Math.PI * 4) : Math.sin(t * 3)) * 0.012;
+    const yOff = motion.apex > 0 ? -motion.apex * 1.4 : 0;
+    const sx = this.scaleFactor * a.sx * motion.width * (1 - breathe * 0.5) * turnScale / Math.sqrt(a.stretchY);
+    const sy = this.scaleFactor * a.sy * motion.height * (1 + breathe) * a.stretchY;
+    const groundedTilt = grounded && !this.dead ? this.skinRig ? 0.34 : 0.65 : 1;
+    this.sprite
+      .setPosition(this.x + a.offset, this.y + yOff)
+      .setScale(sx, sy)
+      .setRotation(a.lean * groundedTilt);
     this.renderCommon();
 
     const baseAlpha =
@@ -1016,35 +1111,16 @@ export class Hero extends Actor {
         ? 0.55
         : 1;
 
-    // Keep articulated hero body 100% solid & crisp, plus sub-frame 60-240Hz optical pose blending during idle!
     this.sprite.setAlpha(baseAlpha);
     if (this.flashTime <= 0 && !this.isStunned() && !this.isSlowed()) {
       this.sprite.clearTint();
     }
 
-    const nextKey = this.poseKey(nextPose);
-    const canSubBlend =
-      !this.dead &&
-      this.flashTime <= 0 &&
-      nextKey !== key &&
-      frac > 0.04 &&
-      pose.startsWith("idle") &&
-      hasTex(this.scene, nextKey);
-    if (canSubBlend) {
-      setTex(this.subFrameSprite, nextKey);
-      const axNext = anchorX(nextKey);
-      this.subFrameSprite
-        .setVisible(true)
-        .setFlipX(flip)
-        .setOrigin(flip ? 1 - axNext : axNext, 1)
-        .setPosition(this.x, this.y + yOff)
-        .setScale(sx, sy)
-        .setRotation(a.lean)
-        .setAlpha(baseAlpha * frac * 0.38);
-      this.subFrameSprite.clearTint();
-    } else if (this.subFrameSprite.visible) {
-      this.subFrameSprite.setVisible(false);
+    if (this.skinRig) {
+      const camera = this.scene.cameras.main.worldView;
+      this.skinRig.update(motion, a.stride, strideLength, t, this.x >= camera.x - 180 && this.x <= camera.right + 180);
     }
+
     if (this.skinId === "legendary" && !this.dead && this.flashTime <= 0) {
       if (hasTex(this.scene, key)) setTex(this.blendSprite, key);
       const pulseSheen = 0.08 + 0.05 * Math.sin(this.scene.time.now / 180);
@@ -1052,9 +1128,9 @@ export class Hero extends Actor {
         .setVisible(true)
         .setFlipX(flip)
         .setOrigin(flip ? 1 - ax : ax, 1)
-        .setPosition(this.x, this.y + yOff)
+        .setPosition(this.sprite.x, this.sprite.y)
         .setScale(sx, sy)
-        .setRotation(a.lean)
+        .setRotation(this.sprite.rotation)
         .setTint(this.pal.light)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setAlpha(pulseSheen * baseAlpha);
@@ -1065,11 +1141,11 @@ export class Hero extends Actor {
     // 60FPS Procedural Energy Cape + Front/Back Armor Sub-Rig (Sprint Streaks, Thrusters, Visor Glint, Orbiting Motes)
     this.drawProceduralRig(t, yOff, running, grounded);
 
-    // 2. Weapon Glow streak at hand during attack
-    if (this.state === "attack" && !this.dead) {
-      const wx = this.x + this.facing * 38;
-      const wy = this.y - 70;
-      this.weaponGlow?.setVisible(true).setPosition(wx, wy).setScale(0.5 + Math.sin(this.scene.time.now / 80) * 0.15);
+    const activeLight = motion.impact * 0.75 + motion.anticipation * 0.35;
+    if (striking && !this.dead && activeLight > 0.12) {
+      const wx = this.sprite.x + this.facing * (32 + 11 * motion.impact);
+      const wy = this.sprite.y - this.bodyH * (0.43 + 0.09 * motion.anticipation);
+      this.weaponGlow?.setVisible(true).setPosition(wx, wy).setScale(0.28 + 0.29 * activeLight).setAlpha(activeLight);
     } else {
       this.weaponGlow?.setVisible(false);
     }
@@ -1111,9 +1187,12 @@ export class Hero extends Actor {
 
     // 1. Subtle Ambient Ground Rim-Light under boots (softened so wet deck reflection leads cleanly)
     const hRatio = Math.max(0.2, 1 - Math.max(0, GROUND_Y - this.y) / 380);
-    const rimPulse = (0.06 + 0.02 * Math.sin(t * 4.2)) * hRatio;
-    back.fillStyle(main, rimPulse);
-    back.fillEllipse(this.x, GROUND_Y + 2, 56 * hRatio, 7 * hRatio);
+    const accent = this.counterWindow > 0 ? 0xffc276 : main;
+    const rimPulse = (0.16 + 0.04 * Math.sin(t * 4.2)) * hRatio;
+    back.fillStyle(accent, rimPulse * 0.38);
+    back.fillEllipse(this.x, GROUND_Y + 2, this.bodyW * hRatio, 13 * hRatio);
+    back.fillStyle(accent, rimPulse);
+    back.fillEllipse(this.x, GROUND_Y + 2, this.bodyW * 0.72 * hRatio, 4 * hRatio);
 
     // 2. Aerodynamic Slipstream Wisps ONLY during high-speed Dash / Sweep / Overdrive (keeps normal walk grounded & natural!)
     if (this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0) {
@@ -1133,9 +1212,11 @@ export class Hero extends Actor {
     }
 
     // 0. Guard / Super-Armor hexagonal shield shimmer
-    if (this.superArmor > 0 || this.guardTimer > 0) {
-      front.lineStyle(2.6, this.guardTimer > 0 ? 0xffd07a : main, 0.72);
-      front.strokeCircle(this.cx, this.cy, this.guardTimer > 0 ? 64 : 56);
+    const coreShield = this.coreEffects.shieldTime > 0;
+    if (this.superArmor > 0 || this.guardTimer > 0 || coreShield) {
+      front.lineStyle(2.6, coreShield ? 0x9cf0b7 : this.guardTimer > 0 ? 0xffd07a : main, 0.72);
+      front.strokeCircle(this.cx, this.cy, this.guardTimer > 0 || coreShield ? 64 : 56);
+      if (coreShield) front.lineStyle(1, 0xe3ffef, 0.48).strokeCircle(this.cx, this.cy, 69);
     }
 
     // 4. Subtle Periodic Diagonal Visor Glint Streak once every ~2.4s
@@ -1175,7 +1256,7 @@ export class Hero extends Actor {
   }
 
   override destroy() {
-    this.subFrameSprite.destroy();
+    this.skinRig?.destroy();
     this.blendSprite.destroy();
     this.hexShield?.destroy();
     this.energyScarf.destroy();

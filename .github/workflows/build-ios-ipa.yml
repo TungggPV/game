@@ -1,0 +1,86 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "ios-ipa"
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies & sync Capacitor iOS
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      - name: Install CocoaPods if Podfile exists
+        run: |
+          if [ -f "ios/App/Podfile" ]; then
+            cd ios/App && pod install
+          fi
+
+      - name: Build unsigned iOS Release app
+        run: |
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            TARGET_ARGS="-workspace ios/App/App.xcworkspace"
+          else
+            TARGET_ARGS="-project ios/App/App.xcodeproj"
+          fi
+          xcodebuild \
+            $TARGET_ARGS \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH=$(find "$PWD/build/DerivedData/Build/Products/Release-iphoneos" -maxdepth 2 -name "*.app" | head -n 1)
+          echo "Found app bundle: $APP_PATH"
+          rm -rf Payload HaoQuangGiap-iOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/App.app
+          zip -r -y HaoQuangGiap-iOS-unsigned.ipa Payload
+          ls -lh HaoQuangGiap-iOS-unsigned.ipa
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaoQuangGiap-iOS-unsigned
+          path: HaoQuangGiap-iOS-unsigned.ipa
+          retention-days: 90
+
+      - name: Publish unsigned IPA to GitHub Release (ios-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest HaoQuangGiap-iOS-unsigned.ipa --clobber
+          else
+            gh release create ios-latest HaoQuangGiap-iOS-unsigned.ipa \
+              --title "Hào Quang Giáp iOS (Unsigned IPA)" \
+              --notes "File cài đặt iOS (.ipa chưa ký) cho Element Armor · Hào Quang Giáp. Cài qua Sideloadly / AltStore / SideStore / TrollStore / ESign."
+          fi

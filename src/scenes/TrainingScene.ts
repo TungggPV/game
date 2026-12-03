@@ -1,20 +1,34 @@
 import Phaser from "phaser";
 import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/constants";
 import { ENEMIES, type EnemyType } from "../config/content";
-import { ARMOR_CORES, type ArmorCore, calculateSynergies, RARITY_COLORS } from "../systems/armorCores";
-import { cycleSelectedSkin, getHeroSkinDisplay, getSelectedSkin, heroById } from "../config/heroes";
+import { getHeroSkinDisplay, getHeroSkins, setSelectedSkin, SIGNATURE_SKINS } from "../config/heroes";
+import type { Actor, Hit } from "../entities/Actor";
+import { ARMOR_CORES, type CoreLoadoutEntry, CORE_FAMILIES, CORE_RANK_LABEL, coreArtKey, coreRankText, heroCores, nextCoreRank, RARITY_COLORS } from "../systems/armorCores";
 import { Enemy } from "../entities/Enemy";
-import { Hero } from "../entities/Hero";
-import { PlayerControls, setSceneFlag } from "../systems/controls";
-import { music } from "../systems/music";
+import { setSceneFlag, setTouchOverlayHidden } from "../systems/controls";
 import { sfx } from "../systems/sfx";
+import { voice } from "../systems/voice";
 import { Button, text } from "../ui/widgets";
-import { GameScene } from "./GameScene";
+import { DojoPanel, DOJO_DRILLS, type DojoDrill } from "../ui/dojoPanel";
+import { GameScene, type GameData } from "./GameScene";
 
 type HitRecord = { time: number; damage: number };
+type TrainingData = Partial<GameData> & {
+  heroId?: string;
+  training?: {
+    drill: DojoDrill;
+    dummyType: EnemyType;
+    dummyAttack: boolean;
+    infiniteEnergy: boolean;
+    cores: CoreLoadoutEntry[];
+    records: Map<string, number>;
+  };
+};
+
+const STRIKE_DELAY = 0.72;
 
 export class TrainingScene extends GameScene {
-  private dummy!: Enemy;
+  private dummy?: Enemy;
   private dummyType: EnemyType = "mutant";
   private dummyTypes: EnemyType[] = ["crawler", "mutant", "aegis", "archon_zero"];
   private dummyTypeIndex = 1;
@@ -24,6 +38,15 @@ export class TrainingScene extends GameScene {
   private dummyAttackTimer = 2.4;
   private infiniteEnergy = false;
   private coreSelectorOpen = false;
+  private corePage = 0;
+  private switchingKit = false;
+  private enteringPractice = true;
+  private drillId: DojoDrill = "combo";
+  private trainingCores: CoreLoadoutEntry[] = [];
+  private records = new Map<string, number>();
+  private warning!: Phaser.GameObjects.Graphics;
+  private strike?: { direction: number; remaining: number };
+  private dojoPanel!: DojoPanel;
 
   // Metrics
   private recentHits: HitRecord[] = [];
@@ -36,22 +59,37 @@ export class TrainingScene extends GameScene {
   private dpsText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
   private shortcutBar!: Phaser.GameObjects.Container;
+  private skinButton!: Button;
+  private ultimatePreview!: Phaser.GameObjects.Text;
   private coreModal?: Phaser.GameObjects.Container;
 
   constructor() {
     super("training");
   }
 
-  override init(data?: Partial<import("./GameScene").GameData> & { heroId?: string }) {
-    this.mode = "training";
-    const pickedHero = data?.heroes?.[0] ?? data?.heroId ?? "nova_blade";
-    this.heroIds = [pickedHero];
-    this.heroes = [];
-    this.enemies = [];
-    this.stageIndex = 0;
-    this.waveIndex = 0;
-    this.score = 0;
+  override init(data?: TrainingData) {
+    super.init({ ...data, mode: "training" });
+    const training = data?.training;
+    this.dummy = undefined;
+    this.dummyType = training?.dummyType ?? "mutant";
+    this.dummyTypeIndex = this.dummyTypes.indexOf(this.dummyType);
+    this.drillId = training?.drill ?? "combo";
+    this.dummyAttack = training?.dummyAttack ?? false;
+    this.dummyAttackTimer = 1.8;
+    this.infiniteEnergy = training?.infiniteEnergy ?? false;
+    this.trainingCores = training?.cores ?? [];
+    this.records = training?.records ?? new Map();
+    this.switchingKit = false;
+    this.enteringPractice = !training;
+    this.strike = undefined;
+    this.coreSelectorOpen = false;
+    this.corePage = 0;
+    this.coreModal = undefined;
     this.recentHits = [];
+    this.rollingDPS = 0;
+    this.currentComboDamage = 0;
+    this.maxComboDamage = 0;
+    this.lastCombo = 0;
   }
 
   override create() {
@@ -63,18 +101,37 @@ export class TrainingScene extends GameScene {
     this.enemies = [];
 
     this.setupDojoArena();
+    this.warning = this.add.graphics().setDepth(DEPTH.shadow + 2);
     this.spawnTrainingDummy();
+    this.drawDrillMarkers();
+    for (const { core, rank } of this.trainingCores) this.heroes[0].coreEffects.equip(core, rank);
     this.setupTrainingUI();
+    this.updateShortcutText();
     this.bindShortcuts();
+    this.unlockTrainingAudio();
     this.setPhase("fight", 0);
     this.lockHeroes(false);
-    this.cameras.main.fadeIn(180, 2, 7, 13);
+    if (this.enteringPractice) this.cameras.main.fadeIn(155, 2, 7, 13);
 
-    music.start("menu");
     this.events.once("shutdown", () => {
+      setTouchOverlayHidden(false);
       if (this.scene.isActive("ui")) this.scene.setVisible(true, "ui");
-      music.stop();
     });
+  }
+
+  private unlockTrainingAudio() {
+    const remove = () => {
+      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("pointerdown", unlock);
+    };
+    const unlock = () => {
+      remove();
+      sfx.unlock();
+      voice.unlock();
+    };
+    window.addEventListener("keydown", unlock, { once: true });
+    window.addEventListener("pointerdown", unlock, { once: true });
+    this.events.once("shutdown", remove);
   }
 
   private setupDojoArena() {
@@ -86,7 +143,7 @@ export class TrainingScene extends GameScene {
     // Reset Hero position
     const hero = this.heroes[0];
     if (hero) {
-      hero.x = 280;
+      hero.x = this.drill.heroX;
       hero.y = GROUND_Y;
       hero.vx = hero.vy = 0;
       hero.facing = 1;
@@ -95,10 +152,13 @@ export class TrainingScene extends GameScene {
 
   private spawnTrainingDummy() {
     if (this.dummy) {
+      this.enemies = this.enemies.filter((enemy) => enemy !== this.dummy);
       this.dummy.destroy();
     }
-    const def = ENEMIES[this.dummyType];
-    this.dummy = new Enemy(this, this.dummyType, 780, 1);
+    this.strike = undefined;
+    this.warning.clear();
+    this.dummy = new Enemy(this, this.dummyType, this.drill.dummyX, 1);
+    this.dummy.practiceTarget = true;
     this.dummy.facing = -1;
     // Immortal Dummy stats
     this.dummy.maxHp = 99999;
@@ -108,14 +168,34 @@ export class TrainingScene extends GameScene {
     this.enemies.push(this.dummy);
   }
 
+  private get drill() {
+    return DOJO_DRILLS.find((drill) => drill.id === this.drillId) ?? DOJO_DRILLS[0];
+  }
+
+  private drawDrillMarkers() {
+    const g = this.add.graphics().setDepth(DEPTH.floor + 3);
+    const { heroX, dummyX, accent } = this.drill;
+    g.fillStyle(accent, 0.09).fillRect(heroX, GROUND_Y + 36, dummyX - heroX, 4);
+    g.lineStyle(1, accent, 0.58).lineBetween(heroX, GROUND_Y + 38, dummyX, GROUND_Y + 38);
+    for (let x = heroX; x <= dummyX; x += 24) {
+      g.lineBetween(x, GROUND_Y + 35, x, GROUND_Y + 41);
+    }
+    for (const x of [heroX, dummyX]) {
+      g.fillStyle(accent, 0.14).fillEllipse(x, GROUND_Y + 3, 84, 24);
+      g.lineStyle(1.4, accent, 0.72).strokeEllipse(x, GROUND_Y + 3, 84, 24);
+      g.lineBetween(x, GROUND_Y + 16, x, GROUND_Y + 38);
+    }
+  }
+
   private setupTrainingUI() {
     // Bottom Left: Back Button (clear of Hero HUD and fighting area)
-    new Button(this, 88, 684, 128, 34, "← Menu", () => this.toMenu()).setDepth(150);
+    new Button(this, 88, 684, 128, 34, "← Về sảnh", () => this.toMenu()).setDepth(150);
 
     // Top Center Header: clear of Hero HUD (24..394) and DPS Box (955..1175)
-    text(this, 670, 22, "VÕ ĐƯỜNG HUẤN LUYỆN", 20, "#18e6ff", "900").setOrigin(0.5);
+    this.add.rectangle(670, 57, 465, 84, 0x090f19, 0.92).setStrokeStyle(1, 0x354552);
+    text(this, 670, 33, "VÕ ĐƯỜNG", 22, "#eaf5f7", "900").setOrigin(0.5);
 
-    this.shortcutBar = this.add.container(670, 48);
+    this.shortcutBar = this.add.container(670, 57);
     const guide1 = text(
       this,
       0,
@@ -125,24 +205,31 @@ export class TrainingScene extends GameScene {
       "#9fb8cc",
       "700",
     ).setOrigin(0.5);
-    const initHeroDef = this.heroes[0]?.def ?? heroById("nova_blade");
-    const initSkinDisp = getHeroSkinDisplay(initHeroDef, getSelectedSkin());
     const guide2 = text(
       this,
       0,
       20,
-      `[F3] Lắp Lõi · [F4] Đổi Quái · [F5] Skin: ${initSkinDisp.isSkin ? initSkinDisp.name : "Nguyên Bản"} · [Esc] Menu`,
+      "[F3] Lắp lõi · [F4] Đổi quái · [Esc] Về sảnh",
       12,
       "#9fb8cc",
       "700",
     ).setOrigin(0.5);
     this.shortcutBar.add([guide1, guide2]);
+    this.skinButton = new Button(this, 548, 126, 220, 38, "", () => this.cycleTrainingSkin(), 0x7af3f1, true);
+    new Button(this, 734, 126, 140, 38, "Nạp tuyệt kỹ", () => this.primeUltimate(), 0xffc276, true);
+    new Button(this, 864, 126, 108, 38, "Lắp lõi", () => this.openQuickCoreSelector(), 0x9cf0b7, true);
+    this.add.rectangle(670, 169, 461, 34, 0x090f19, 0.84).setStrokeStyle(1, 0x354552, 0.7);
+    this.ultimatePreview = text(this, 670, 169, "", 12, "#eaf5f7", "700")
+      .setWordWrapWidth(440).setAlign("center").setOrigin(0.5);
+    this.dojoPanel = new DojoPanel(this, (index) => this.selectKit(index), (drill) => this.selectDrill(drill), () => this.restartPractice());
+    this.refreshTrainingSkin();
+    this.maxComboDamage = this.records.get(this.recordKey()) ?? 0;
 
     // DPS & Combo metrics box at top right (clear of DOM fullscreen button at x=1220..1268)
     const box = this.add.container(1065, 52);
-    const bg = this.add.rectangle(0, 0, 220, 84, 0x061424, 0.85).setStrokeStyle(1.5, 0x18e6ff, 0.6);
-    this.dpsText = text(this, -96, -30, "DPS: 0", 18, "#ffe45c", "900");
-    this.statusText = text(this, -96, 0, "Combo Dmg: 0\nMax: 0", 13, "#7dffb0", "700");
+    const bg = this.add.rectangle(0, 4, 220, 84, 0x090f19, 0.92).setStrokeStyle(1, 0x354552);
+    this.dpsText = text(this, -96, -24, "DPS  0", 18, "#7af3f1", "900");
+    this.statusText = text(this, -96, 0, "Sát thương combo  0\nKỷ lục bộ này  0", 12, "#afc0cb", "700");
     box.add([bg, this.dpsText, this.statusText]);
   }
 
@@ -154,6 +241,11 @@ export class TrainingScene extends GameScene {
       f3: K.F3,
       f4: K.F4,
       f5: K.F5,
+      c: K.C,
+      one: K.ONE,
+      two: K.TWO,
+      three: K.THREE,
+      reset: K.R,
       esc: K.ESC,
     }) as Record<string, Phaser.Input.Keyboard.Key>;
 
@@ -162,6 +254,9 @@ export class TrainingScene extends GameScene {
     keys.f3.on("down", () => this.openQuickCoreSelector());
     keys.f4.on("down", () => this.cycleDummyType());
     keys.f5.on("down", () => this.cycleTrainingSkin());
+    keys.c.on("down", () => this.cycleTrainingSkin());
+    [keys.one, keys.two, keys.three].forEach((key, index) => key.on("down", () => this.selectKit(index)));
+    keys.reset.on("down", () => this.restartPractice());
     keys.esc.on("down", () => {
       if (this.coreSelectorOpen) this.closeCoreSelector();
       else this.toMenu();
@@ -170,6 +265,8 @@ export class TrainingScene extends GameScene {
 
   private toggleDummyAttack() {
     this.dummyAttack = !this.dummyAttack;
+    this.strike = undefined;
+    this.warning.clear();
     this.dummyAttackTimer = 1.0;
     sfx.select();
     this.updateShortcutText();
@@ -192,16 +289,67 @@ export class TrainingScene extends GameScene {
   }
 
   private cycleTrainingSkin() {
-    const next = cycleSelectedSkin();
-    const h = this.heroes[0];
-    if (h) h.setSkin(next.id);
-    const disp = h ? getHeroSkinDisplay(h.def, next.id) : { isSkin: false, name: next.name };
-    const skinLabel = disp.isSkin ? `★ ${disp.name}` : "Nguyên Bản";
-    this.events.emit("skinChanged");
+    const hero = this.heroes[0];
+    if (!hero || this.coreSelectorOpen || this.switchingKit) return;
+    const choices = getHeroSkins(hero.def.id);
+    const current = choices.findIndex((choice) => choice.id === hero.skinId);
+    const skin = setSelectedSkin(hero.def.id, choices[(current + 1) % choices.length].id);
     sfx.confirm();
-    const g2 = this.shortcutBar.getAt(1) as Phaser.GameObjects.Text;
-    if (g2) g2.setText(`[F3] Lắp Lõi · [F4] Đổi Quái · [F5] Skin: ${skinLabel} · [Esc] Menu`);
-    this.events.emit("toast", `Đã đổi Skin: ${skinLabel}`);
+    this.restartPractice(hero.def.id, skin);
+  }
+
+  private selectKit(index: number) {
+    const kit = SIGNATURE_SKINS[index];
+    const hero = this.heroes[0];
+    if (!kit || (hero?.def.id === kit.heroId && hero.skinId === kit.id)) return;
+    this.restartPractice(kit.heroId, kit.id);
+  }
+
+  private selectDrill(id: DojoDrill) {
+    if (this.coreSelectorOpen || this.switchingKit) return;
+    const drill = DOJO_DRILLS.find((entry) => entry.id === id);
+    if (!drill) return;
+    this.drillId = id;
+    this.dummyAttack = drill.attacks;
+    this.restartPractice();
+  }
+
+  private restartPractice(heroId = this.heroes[0]?.def.id, skin = this.heroes[0]?.skinId) {
+    if (!heroId || this.coreSelectorOpen || this.switchingKit) return;
+    this.switchingKit = true;
+    const data: TrainingData = {
+      heroes: [heroId],
+      trialSkin: skin,
+      training: {
+        drill: this.drillId,
+        dummyType: this.dummyType,
+        dummyAttack: this.dummyAttack,
+        infiniteEnergy: this.infiniteEnergy,
+        cores: this.heroes[0]?.coreEffects.loadout ?? [],
+        records: this.records,
+      },
+    };
+    this.scene.restart(data);
+  }
+
+  private refreshTrainingSkin() {
+    const hero = this.heroes[0];
+    if (!hero) return;
+    const skin = getHeroSkinDisplay(hero.def, hero.skinId);
+    this.dojoPanel.select(hero.def.id, hero.skinId, this.drillId);
+    const skins = getHeroSkins(hero.def.id);
+    const number = skins.findIndex((choice) => choice.id === skin.skinId) + 1;
+    this.skinButton.setCaption(`SKIN ${number}/${skins.length} · ${skin.name} [F5]`).setAccent(skin.color);
+    const ultimate = `U / I · ${hero.def.skills.ultimate.name}`;
+    const signature = skin.signature ? `  ·  Tuyệt kỹ skin: ${skin.signature.name}` : "";
+    this.ultimatePreview.setText(`${ultimate}${signature}`).setColor(hex(skin.light));
+  }
+
+  private primeUltimate() {
+    const hero = this.heroes[0];
+    if (!hero || hero.dead || this.coreSelectorOpen) return;
+    hero.energy = 100;
+    hero.cooldowns.ultimate = 0;
   }
 
   private updateShortcutText() {
@@ -219,25 +367,29 @@ export class TrainingScene extends GameScene {
       return;
     }
     this.coreSelectorOpen = true;
+    setTouchOverlayHidden(true);
     this.scene.setVisible(false, "ui");
     sfx.confirm();
 
     const root = this.add.container(0, 0).setDepth(200);
     root.add(this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.88).setInteractive());
     root.add(text(this, GAME_WIDTH / 2, 30, "CHỌN LÕI GIÁP THỬ NGHIỆM", 28, "#ffe45c", "900").setOrigin(0.5));
-    root.add(text(this, GAME_WIDTH / 2, 58, "Nhấp vào lõi để lắp cho nhân vật ngay lập tức", 14, "#9fb8cc", "700").setOrigin(0.5));
+    root.add(text(this, GAME_WIDTH / 2, 58, "Chạm thẻ để lắp hoặc tháo   ·   Dùng nút Tăng để thử cấp II và III", 14, "#9fb8cc", "700").setOrigin(0.5));
 
     const hero = this.heroes[0];
-    const equippedIds = new Set((hero?.equippedCores || []).map((c) => c.id));
+    const choices = [...heroCores(hero.def.id), ...ARMOR_CORES];
 
-    // Render 18 cores in 3 rows of 6 cards (row 0 top = 80, clear of subtitle at y=58)
-    ARMOR_CORES.forEach((core, i) => {
+    const perPage = 18;
+    const pages = Math.ceil(choices.length / perPage);
+    choices.slice(this.corePage * perPage, (this.corePage + 1) * perPage).forEach((core, i) => {
       const col = i % 6;
       const row = Math.floor(i / 6);
       const x = 127 + col * 205;
       const y = 152 + row * 158;
       const rColor = RARITY_COLORS[core.rarity];
-      const isEquipped = equippedIds.has(core.id);
+      const rank = hero.coreEffects.rank(core.id);
+      const isEquipped = rank !== undefined;
+      const next = rank && nextCoreRank(rank);
 
       const card = this.add.container(x, y);
       const bg = this.add
@@ -245,10 +397,13 @@ export class TrainingScene extends GameScene {
         .setStrokeStyle(isEquipped ? 3 : 1.5, rColor.main, isEquipped ? 1 : 0.6)
         .setInteractive({ useHandCursor: true });
 
-      const name = text(this, 0, -50, core.name, 14, "#ffffff", "900").setOrigin(0.5);
-      const tags = text(this, 0, -30, core.tags.join(" • "), 12, "#7dffb0", "800").setOrigin(0.5);
+      const icon = this.add.image(-63, -45, coreArtKey(core)).setDisplaySize(49, 49);
+      const family = CORE_FAMILIES[core.tags[0]];
+      const name = text(this, -34, -53, core.name, 12, "#ffffff", "900").setOrigin(0, 0.5).setWordWrapWidth(119);
+      const tag = core.signature ? `Lõi riêng · ${core.signature.slot === "skill1" ? "K" : "L"}` : family.name;
+      const tags = text(this, -34, -29, tag, 11, hex(family.color), "800").setOrigin(0, 0.5);
       const desc = this.add
-        .text(0, 12, core.desc, {
+        .text(0, 10, coreRankText(core, rank ?? 1), {
           fontFamily: FONT,
           fontSize: "11px",
           color: "#c8dcea",
@@ -257,30 +412,43 @@ export class TrainingScene extends GameScene {
           lineSpacing: 2,
         })
         .setOrigin(0.5);
-      const status = text(this, 0, 56, isEquipped ? "ĐÃ LẮP ✓" : "+ LẮP VÀO", 12, isEquipped ? "#ffe45c" : "#18e6ff", "900").setOrigin(0.5);
-
       bg.on("pointerdown", () => {
-        if (!hero) return;
-        if (isEquipped) {
-          hero.equippedCores = hero.equippedCores.filter((c) => c.id !== core.id);
-          sfx.select();
-        } else {
-          hero.equippedCores.push(core);
-          core.apply(hero);
-          hero.applyMods();
-          sfx.confirm();
+        if (isEquipped) hero.coreEffects.replaceLoadout(hero.coreEffects.loadout.filter((entry) => entry.core !== core));
+        else {
+          hero.coreEffects.equip(core);
+          hero.coreEffects.showInstall(core);
+          sfx.coreInstall();
         }
         this.closeCoreSelector();
         this.openQuickCoreSelector();
       });
 
-      card.add([bg, name, tags, desc, status]);
+      card.add([bg, icon, name, tags, desc]);
+      if (rank && next) {
+        card.add(new Button(this, 0, 54, 154, 26, `Cấp ${CORE_RANK_LABEL[rank]}  →  Tăng ${CORE_RANK_LABEL[next]}`, () => {
+          if (!hero.coreEffects.upgrade(core)) return;
+          hero.coreEffects.showInstall(core, next);
+          sfx.coreInstall(next);
+          this.closeCoreSelector();
+          this.openQuickCoreSelector();
+        }, 0xffd58d, true));
+      } else {
+        card.add(text(this, 0, 55, rank ? "ĐÃ THỨC TỈNH · CẤP III" : "+ LẮP VÀO", 11, rank ? "#ffe45c" : "#18e6ff", "900").setOrigin(0.5));
+      }
       root.add(card);
     });
 
-    // Close button
-    const closeBtn = new Button(this, GAME_WIDTH / 2, 668, 180, 44, "Đóng (Esc)", () => this.closeCoreSelector());
-    root.add(closeBtn);
+    const changePage = (offset: number) => {
+      this.corePage = (this.corePage + offset + pages) % pages;
+      this.closeCoreSelector();
+      this.openQuickCoreSelector();
+    };
+    root.add([
+      new Button(this, 420, 668, 180, 44, "‹ Trang trước", () => changePage(-1)),
+      new Button(this, 860, 668, 180, 44, "Trang sau ›", () => changePage(1)),
+      new Button(this, GAME_WIDTH / 2, 668, 180, 44, "Đóng (Esc)", () => this.closeCoreSelector()),
+      text(this, 76, 666, `Trang ${this.corePage + 1}/${pages}  ·  ${hero.equippedCores.length} lõi đã lắp`, 14, "#a9bed0", "700").setOrigin(0, 0.5),
+    ]);
 
     this.coreModal = root;
   }
@@ -289,17 +457,26 @@ export class TrainingScene extends GameScene {
     this.coreModal?.destroy();
     this.coreModal = undefined;
     this.coreSelectorOpen = false;
+    setTouchOverlayHidden(false);
     this.scene.setVisible(true, "ui");
   }
 
-  override dealDamage(attacker: import("../entities/Actor").Actor | undefined, target: import("../entities/Actor").Actor, hit: import("../entities/Actor").Hit): number {
+  private recordKey() {
+    const hero = this.heroes[0];
+    return `${hero.def.id}/${hero.skinId}`;
+  }
+
+  override dealDamage(attacker: Actor | undefined, target: Actor, hit: Hit): number {
+    const startsCombo = this.combo === 0;
     const dealt = super.dealDamage(attacker, target, hit);
     if (dealt > 0 && target === this.dummy) {
+      if (startsCombo) this.currentComboDamage = 0;
       const now = this.time.now;
       this.recentHits.push({ time: now, damage: dealt });
       this.currentComboDamage += dealt;
       if (this.currentComboDamage > this.maxComboDamage) {
         this.maxComboDamage = this.currentComboDamage;
+        this.records.set(this.recordKey(), this.maxComboDamage);
       }
     }
     return dealt;
@@ -327,23 +504,10 @@ export class TrainingScene extends GameScene {
         this.dummy.posture = this.dummy.maxPosture;
       }
 
-      // Dummy Attack Mode
-      if (this.dummyAttack) {
-        this.dummyAttackTimer -= real;
-        if (this.dummyAttackTimer <= 0) {
-          this.dummyAttackTimer = 2.6;
-          // Trigger melee punch attack on hero
-          if (hero) {
-            this.fx.ring(this.dummy.x, this.dummy.y - 40, 0xff3355, 60, 600);
-            sfx.warn();
-            this.time.delayedCall(600, () => {
-              if (this.dummy && !this.dummy.dead) {
-                const rect = new Phaser.Geom.Rectangle(this.dummy.x - 140, this.dummy.y - 120, 160, 120);
-                this.enemyAttack(this.dummy, rect, { damage: 15, dir: -1, knock: 300, color: 0xff3355 });
-              }
-            });
-          }
-        }
+      if (this.dummyAttack && hero && !hero.dead) this.updateDummyAttack(this.dummy, hero.x, real);
+      else if (this.strike) {
+        this.strike = undefined;
+        this.warning.clear();
       }
     }
 
@@ -360,14 +524,45 @@ export class TrainingScene extends GameScene {
     this.lastCombo = this.combo;
 
     // 4. Update HUD only when text changes (avoids 60Hz Canvas re-rasterization)
-    const dpsStr = `DPS: ${this.rollingDPS}`;
+    const dpsStr = `DPS  ${this.rollingDPS}`;
     if (this.dpsText && this.dpsText.text !== dpsStr) {
       this.dpsText.setText(dpsStr);
     }
-    const statusStr = `Combo Dmg: ${Math.round(this.currentComboDamage)}\nMax: ${Math.round(this.maxComboDamage)}`;
+    const statusStr = `Sát thương combo  ${Math.round(this.currentComboDamage)}\nKỷ lục bộ này  ${Math.round(this.maxComboDamage)}`;
     if (this.statusText && this.statusText.text !== statusStr) {
       this.statusText.setText(statusStr);
     }
+  }
+
+  private updateDummyAttack(dummy: Enemy, heroX: number, dt: number) {
+    if (!this.strike) {
+      this.dummyAttackTimer -= dt;
+      if (this.dummyAttackTimer > 0) return;
+      const direction = Math.sign(heroX - dummy.x) || 1;
+      this.strike = { direction, remaining: STRIKE_DELAY };
+      dummy.facing = direction;
+      sfx.warn();
+    }
+    const { direction } = this.strike;
+    this.strike.remaining -= dt;
+    const progress = Phaser.Math.Clamp(1 - this.strike.remaining / STRIKE_DELAY, 0, 1);
+    const width = 160;
+    const height = 120;
+    const x = dummy.x - (direction > 0 ? 20 : 140);
+    const y = dummy.y - height;
+    const g = this.warning.clear();
+    if (progress < 1) {
+      g.fillStyle(0xe8574e, 0.09 + progress * 0.16).fillRect(x, y, width, height);
+      g.lineStyle(1.4, 0xffae86, 0.52 + 0.4 * progress).strokeRect(x, y, width, height);
+      g.fillStyle(0xffae86, 0.88).fillRect(x, y + height + 4, progress * width, 3);
+      return;
+    }
+    this.strike = undefined;
+    this.dummyAttackTimer = 2.05;
+    this.fx.shockRing(x + width / 2, y + height / 2, 62, 0xff9972, 245);
+    this.enemyAttack(dummy, new Phaser.Geom.Rectangle(x, y, width, height), {
+      damage: 15, dir: direction, knock: 300, color: 0xff846a,
+    });
   }
 
   private toMenu() {

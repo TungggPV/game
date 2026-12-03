@@ -2,7 +2,11 @@ import Phaser from "phaser";
 import { ARENA_WIDTH } from "../config/constants";
 import { STAGES, type EnemyType } from "../config/content";
 import { getDailySeed, mulberry32 } from "../config/daily";
+import { EXPEDITION_BOSS } from "../config/expedition";
+import { OPERATION_BOSSES } from "../config/operationBosses";
+import { RIFT_ACCENT, RIFT_WAVES } from "../config/rift";
 import { Enemy } from "../entities/Enemy";
+import { OperationBoss } from "../entities/OperationBoss";
 import type { GameScene } from "../scenes/GameScene";
 import { getDifficultyModifiers } from "./difficulty";
 import { unlockEntry } from "./progress";
@@ -81,6 +85,26 @@ export class SpawnDirector {
     this.spawnTimer = 0.3;
     if (this.scene.waveIndex === 0 && this.scene.mode !== "bossrush") {
       voice.playAnnouncer("fight");
+    }
+
+    if (this.scene.operation) {
+      const operation = this.scene.operation.definition;
+      const wave = operation.waves[this.scene.waveIndex];
+      this.spawnQueue = [...wave.enemies];
+      this.scene.events.emit("banner", `ĐỢT ${this.scene.waveIndex + 1} / ${operation.waves.length}`, wave.title, operation.color);
+      return;
+    }
+
+    if (this.scene.expedition) {
+      this.spawnQueue = [...this.scene.expedition.sector.enemies];
+      return;
+    }
+
+    if (this.scene.mode === "rift") {
+      const wave = RIFT_WAVES[this.scene.waveIndex];
+      this.spawnQueue = [...wave.enemies];
+      this.scene.events.emit("banner", `ĐỢT ${this.scene.waveIndex + 1} / ${RIFT_WAVES.length}`, wave.title, RIFT_ACCENT);
+      return;
     }
 
     // 1. Boss Rush Mode
@@ -183,14 +207,26 @@ export class SpawnDirector {
     const s = side ? (side === "left" ? -1 : 1) : (this.spawnSide *= -1);
     const x = s > 0 ? this.scene.arenaMax - 70 : this.scene.arenaMin + 70;
     const isBoss = type === "boss" || type === "aegis_prime" || type === "archon_zero";
-    const stageScale = isBoss ? 1 : 1 + this.scene.stageIndex * 0.3;
+    const operation = this.scene.operation?.definition;
+    const expedition = this.scene.expedition?.sector;
+    const stageScale = expedition ? expedition.hpScale : operation
+      ? operation.waves[this.scene.waveIndex].hpScale
+      : this.scene.mode === "rift"
+      ? RIFT_WAVES[this.scene.waveIndex].hpScale
+      : isBoss ? 1 : 1 + this.scene.stageIndex * 0.3;
     const coopScale = this.scene.mode === "coop" ? 1.35 : 1;
-    const e = new Enemy(this.scene, type, x, stageScale * coopScale);
+    const encounter = type === "boss" ? expedition?.id === "crown" ? EXPEDITION_BOSS : operation && OPERATION_BOSSES[operation.id] : undefined;
+    const startX = encounter ? this.customBossSpawnX() : x;
+    const e = encounter
+      ? new OperationBoss(this.scene, encounter, startX, stageScale, this.scene.operation?.difficulty ?? "normal")
+      : new Enemy(this.scene, type, x, stageScale * coopScale);
     e.facing = s > 0 ? -1 : 1;
     this.scene.enemies.push(e);
-    unlockEntry("codex", type);
+    if (!encounter) unlockEntry("codex", type);
 
-    const canBeElite = !isBoss && (this.scene.stageIndex >= 1 || (this.scene.mode === "endless" && this.scene.waveIndex >= 3));
+    const canBeElite = !isBoss && (this.scene.stageIndex >= 1
+      || (this.scene.mode === "endless" && this.scene.waveIndex >= 3)
+      || (this.scene.mode === "rift" && this.scene.waveIndex === 3));
     if (canBeElite && Math.random() < 0.22) {
       e.makeElite();
       this.scene.fx.label(e.x, e.y - e.bodyH - 30, `ELITE`, "#ffbb00");
@@ -199,16 +235,33 @@ export class SpawnDirector {
     if (isBoss) {
       this.scene.boss = e;
       this.scene.bossStartTime = Date.now();
-      e.x = this.scene.arenaMax - 260;
+      if (encounter) {
+        e.facing = (this.scene.heroes[0]?.x ?? 0) < e.x ? -1 : 1;
+        this.scene.fx.pillar(e.x, encounter.palette.main, 1.65, 1.05, 550);
+        this.scene.fx.rimGlow(encounter.palette.main, 680, 0.19);
+      } else {
+        e.x = this.scene.arenaMax - 260;
+      }
       this.scene.fx.shake(type === "archon_zero" ? 0.03 : 0.02, 700);
       this.scene.events.emit("boss", e);
-      sfx.warn();
+      if (encounter) sfx.operationBoss(encounter.id, "shift");
+      else sfx.warn();
       voice.playAnnouncer("boss");
-      if (type === "archon_zero") {
+      if (type === "archon_zero" && this.scene.mode !== "rift") {
         this.scene.events.emit("banner", "CẢNH BÁO TỐI CAO", "CỔ THẦN ARCHON ZERO ĐÃ THỨC TỈNH!", 0xd946ef);
       }
     }
-    this.scene.fx.glow(e.x, e.cy, type === "archon_zero" ? 0xd946ef : 0xff3355, 3, 400);
+    const glow = encounter?.palette.main ?? operation?.color ?? expedition?.color ?? (type === "archon_zero" ? 0xd946ef : 0xff3355);
+    this.scene.fx.glow(e.x, e.cy, glow, 3, 400);
+    if ((operation || expedition) && !encounter) {
+      this.scene.fx.ring(e.x, e.y - 4, glow, 105, 440, e.flying ? 0.55 : 0.25);
+      this.scene.fx.sparks(e.x, e.cy, glow, e.facing, 8, 450);
+    }
     return e;
+  }
+
+  private customBossSpawnX() {
+    const { arenaMin, arenaMax, heroes } = this.scene;
+    return (heroes[0]?.x ?? arenaMin) < (arenaMin + arenaMax) / 2 ? arenaMax - 355 : arenaMin + 260;
   }
 }

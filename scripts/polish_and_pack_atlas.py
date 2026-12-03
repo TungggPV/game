@@ -1,7 +1,7 @@
 """Clean residual pockets/limb tears in game sprites, polish crispness, and pack WebGL 2048x2048 texture atlases.
 
 Outputs:
-  public/assets/atlases/game_atlas_0.png .. game_atlas_N.png
+  public/assets/atlases/game_atlas_0.webp .. game_atlas_N.webp
   public/assets/atlases/game_atlas_0.json .. game_atlas_N.json  (Phaser 3 JSON Hash)
   src/config/atlasMap.json  (spriteKey -> { "atlas": "game_atlas_N", "frame": "<filename>" })
 """
@@ -184,13 +184,56 @@ HERO_PREFIXES = (
     "void_reaper_",
 )
 
+ENEMY_LIGHTS = {
+    "crawler": (0.20, 0.83, 0.87),
+    "mutant": (0.99, 0.38, 0.23),
+    "hunter": (0.29, 0.66, 1.0),
+    "aegis": (1.0, 0.75, 0.31),
+    "boss": (1.0, 0.34, 0.17),
+    "bomber": (1.0, 0.53, 0.14),
+    "sniper": (0.96, 0.40, 0.86),
+    "drone": (0.40, 0.98, 0.57),
+    "aegis_prime": (0.63, 0.84, 1.0),
+    "archon_zero": (0.76, 0.37, 1.0),
+}
+
+ENEMY_VARIANTS = {
+    "bomber": "crawler",
+    "sniper": "hunter",
+    "drone": "hunter",
+    "aegis_prime": "aegis",
+    "archon_zero": "boss",
+}
+
+
+def grade_armor(im: Image.Image, light: tuple[float, float, float] | None = None) -> Image.Image:
+    """Preserve sprite geometry while relighting armor plates and energy channels."""
+    rgba = np.asarray(im, dtype=np.float32) / 255.0
+    rgb = rgba[..., :3]
+    lum = rgb @ np.array((0.28, 0.58, 0.14), dtype=np.float32)
+    alpha = rgba[..., 3]
+    rim = np.maximum(0, alpha - np.pad(alpha[:-1, :], ((1, 0), (0, 0))))
+    rim *= np.clip((0.83 - lum) * 1.5, 0.0, 1.0)
+    if light is None:
+        rgb = rgb * 1.035 + 0.025 * np.sin(lum[..., None] * np.pi) + 0.06 * rim[..., None]
+    else:
+        # Isolate the original blue enamel and cyan cores independently of the neutral metal.
+        accent = np.clip((rgb[..., 2] - rgb[..., 0] - 0.08) * 2.6, 0.0, 1.0)[..., None]
+        intensity = np.clip((rgb.max(axis=-1) - 0.13) / 0.87, 0.0, 1.0)[..., None]
+        light_rgb = np.array(light, dtype=np.float32)
+        alloy = (lum[..., None] ** 1.22) * np.array((0.70, 0.76, 0.84), dtype=np.float32)
+        channel = intensity * light_rgb + intensity ** 5 * (1 - light_rgb) * 0.78
+        rgb = alloy * (1 - accent) + channel * accent + rim[..., None] * light_rgb * 0.14
+    rgba[..., :3] = np.clip(rgb, 0, 1)
+    return Image.fromarray(np.round(rgba * 255.0).astype(np.uint8), "RGBA")
+
 
 def polish_sprite(path: Path, key: str, is_actor: bool) -> Image.Image:
     im = Image.open(path).convert("RGBA")
     if key.startswith("fx_"):
         return im
     if key.startswith(HERO_PREFIXES):
-        return im
+        return im if "_icon_" in key else grade_armor(im)
     if is_actor:
         arr = np.array(im, dtype=np.uint8)
         scrub_grey_pockets(arr)
@@ -201,7 +244,9 @@ def polish_sprite(path: Path, key: str, is_actor: bool) -> Image.Image:
         rgb_arr = np.array(rgb, dtype=np.uint8)
         mask = arr[..., 3] >= 200
         arr[mask, :3] = rgb_arr[mask]
-        return Image.fromarray(arr, "RGBA")
+        im = Image.fromarray(arr, "RGBA")
+        family = next((name for name in ENEMY_LIGHTS if key == name or key.startswith(name + "_")), None)
+        return grade_armor(im, ENEMY_LIGHTS[family]) if family else im
     return im
 
 
@@ -210,16 +255,14 @@ def main() -> None:
         manifest: dict[str, dict] = json.load(f)
 
     ATLAS_DIR.mkdir(parents=True, exist_ok=True)
-    # Remove any stale atlas files first
-    for old in ATLAS_DIR.glob("game_atlas_*"):
-        old.unlink()
+    old_pages = set(ATLAS_DIR.glob("game_atlas_*"))
 
     # Collect unique packable files (skip legacy bg_* maps since HD 3-layer backgrounds replace them)
     unique_items: dict[str, dict] = {}
     key_to_file: dict[str, str] = {}
 
     for key, entry in manifest.items():
-        if key.startswith("bg_"):
+        if key.startswith("bg_") or ("_art_" in key and key.rsplit("_", 1)[-1].isdigit()):
             continue
         fname = entry.get("file", f"{key}.png")
         entry["file"] = fname
@@ -232,11 +275,22 @@ def main() -> None:
             im = polish_sprite(p, key=key, is_actor=is_actor)
             unique_items[fname] = {"img": im, "w": im.width, "h": im.height}
 
+    for variant, base in ENEMY_VARIANTS.items():
+        for key, entry in manifest.items():
+            if key != base and not key.startswith(base + "_"):
+                continue
+            variant_key = variant + key[len(base):]
+            source = Image.open(GAME_DIR / entry["file"]).convert("RGBA")
+            im = grade_armor(source, ENEMY_LIGHTS[variant])
+            frame = f"{variant_key}.png"
+            unique_items[frame] = {"img": im, "w": im.width, "h": im.height}
+            key_to_file[variant_key] = frame
+
     # Sort tallest first (FFD Shelf / MaxRects shelf packing) for tight 2048x2048 packing
     sorted_files = sorted(unique_items.keys(), key=lambda k: (-unique_items[k]["h"], -unique_items[k]["w"]))
 
     # Compute deterministic 8-char content digest across all packed sprites so atlas filenames bust HTTP/CDN cache automatically!
-    hasher = hashlib.sha1()
+    hasher = hashlib.sha1(b"webp-armor-v1")
     for fname in sorted_files:
         it = unique_items[fname]
         hasher.update(fname.encode("utf-8"))
@@ -256,15 +310,17 @@ def main() -> None:
     def flush_page() -> None:
         idx = len(pages)
         name = f"game_atlas_{idx}_{batch_tag}"
-        png_path = ATLAS_DIR / f"{name}.png"
+        image_path = ATLAS_DIR / f"{name}.webp"
         json_path = ATLAS_DIR / f"{name}.json"
-        cur_canvas.save(png_path, optimize=False, compress_level=6)
+        cur_canvas.save(image_path, quality=92, method=4, alpha_quality=100, exact=True)
+        old_pages.discard(image_path)
+        old_pages.discard(json_path)
         meta = {
             "frames": cur_frames,
             "meta": {
                 "app": "ElementArmorAtlasPacker",
                 "version": "1.0",
-                "image": f"{name}.png",
+                "image": image_path.name,
                 "format": "RGBA8888",
                 "size": {"w": ATLAS_SIZE, "h": ATLAS_SIZE},
                 "scale": "1",
@@ -272,7 +328,7 @@ def main() -> None:
         }
         with open(json_path, "w", encoding="utf-8") as jf:
             json.dump(meta, jf, separators=(",", ":"))
-        pages.append({"name": name, "count": len(cur_frames), "size_kb": png_path.stat().st_size // 1024})
+        pages.append({"name": name, "count": len(cur_frames), "size_kb": image_path.stat().st_size // 1024})
 
     file_to_atlas: dict[str, str] = {}
     for fname in sorted_files:
@@ -311,6 +367,8 @@ def main() -> None:
     }
     with open(ATLAS_MAP_JSON, "w", encoding="utf-8") as amf:
         json.dump(atlas_map, amf, separators=(",", ":"))
+    for old in old_pages:
+        old.unlink()
 
     print(f"Packed {len(sorted_files)} unique sprites ({len(atlas_map)} manifest keys) into {len(pages)} atlases:")
     for pg in pages:

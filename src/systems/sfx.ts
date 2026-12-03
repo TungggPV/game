@@ -1,8 +1,10 @@
-// Multi-layer WebAudio elemental SFX synthesizer with compressor, saturation & spatial reverb.
 import type { HeroElement } from "./Fx";
+import type { OperationId } from "../config/operations";
+import type { CoreRank, SynergyTag } from "./armorCores";
+import { getGameAudioContext, music } from "./music";
 import { loadSettings, saveSettings } from "./settings";
 
-type Wave = OscillatorType;
+type SkillSlot = "skill1" | "skill2" | "ultimate";
 
 let ctx: AudioContext | null = null;
 let compressor: DynamicsCompressorNode | null = null;
@@ -10,11 +12,15 @@ let master: GainNode | null = null;
 let reverbSend: GainNode | null = null;
 let shaperCurve: Float32Array<ArrayBuffer> | null = null;
 let noiseBuffer: AudioBuffer | null = null;
+let activeSources = 0;
+let resumePending: Promise<void> | null = null;
 
 const initialSettings = loadSettings();
 let muted = initialSettings.muted;
 let currentVolume = Math.max(0, Math.min(1, initialSettings.volume));
-const BASE_GAIN = 0.42;
+const BASE_GAIN = 0.56;
+const SOURCE_LIMIT = 36;
+const eventTimes = new Map<string, number>();
 
 type SfxDebugState = {
   playCount: number;
@@ -30,7 +36,13 @@ const debugState: SfxDebugState = {
   history: [],
 };
 
-const track = (event: string) => {
+const track = (event: string, cooldown = 0) => {
+  if (muted || currentVolume <= 0 || activeSources >= SOURCE_LIMIT) return false;
+  if (cooldown > 0) {
+    const now = performance.now();
+    if (now - (eventTimes.get(event) ?? -Infinity) < cooldown) return false;
+    eventTimes.set(event, now);
+  }
   debugState.playCount += 1;
   debugState.lastEvent = event;
   debugState.contextState = ctx?.state ?? "uninitialized";
@@ -42,6 +54,7 @@ const track = (event: string) => {
       history: [...debugState.history],
     };
   }
+  return true;
 };
 
 const buildDistortionCurve = (amount = 24): Float32Array<ArrayBuffer> => {
@@ -68,62 +81,94 @@ const buildImpulseResponse = (ac: AudioContext, seconds = 0.28, decay = 3.4) => 
   return ir;
 };
 
-const audio = () => {
+const audio = (forceResume = false) => {
   if (!ctx) {
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    ctx = new Ctor();
+    ctx = getGameAudioContext();
+    if (!ctx) return null;
 
     compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-14, ctx.currentTime);
-    compressor.knee.setValueAtTime(12, ctx.currentTime);
-    compressor.ratio.setValueAtTime(6, ctx.currentTime);
-    compressor.attack.setValueAtTime(0.003, ctx.currentTime);
-    compressor.release.setValueAtTime(0.14, ctx.currentTime);
+    compressor.threshold.setValueAtTime(-11, ctx.currentTime);
+    compressor.knee.setValueAtTime(10, ctx.currentTime);
+    compressor.ratio.setValueAtTime(5, ctx.currentTime);
+    compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+    compressor.release.setValueAtTime(0.095, ctx.currentTime);
 
     master = ctx.createGain();
-    master.gain.value = BASE_GAIN * currentVolume;
+    master.gain.value = muted ? 0 : BASE_GAIN * currentVolume;
 
     reverbSend = ctx.createGain();
-    reverbSend.gain.value = 0.24;
+    reverbSend.gain.value = 0.19;
 
     const convolver = ctx.createConvolver();
-    convolver.buffer = buildImpulseResponse(ctx, 0.28, 3.2);
+    convolver.buffer = buildImpulseResponse(ctx, 0.38, 3.9);
+
+    const subsonic = ctx.createBiquadFilter();
+    subsonic.type = "highpass";
+    subsonic.frequency.value = 27;
+    subsonic.Q.value = 0.7;
 
     reverbSend.connect(convolver).connect(compressor);
-    compressor.connect(master).connect(ctx.destination);
+    compressor.connect(subsonic).connect(master).connect(ctx.destination);
 
-    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.8, ctx.sampleRate);
+    noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 1.3), ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
 
-    shaperCurve = buildDistortionCurve(22);
+    shaperCurve = buildDistortionCurve(15);
   }
-  if (ctx.state === "suspended") void ctx.resume();
+  if (ctx.state === "suspended" && (!resumePending || forceResume)) {
+    const request = ctx.resume().catch(() => {});
+    resumePending = request;
+    void request.then(() => {
+      if (resumePending === request) resumePending = null;
+    });
+  }
   debugState.contextState = ctx.state;
   return ctx;
 };
 
+const updateVolume = () => {
+  if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : BASE_GAIN * currentVolume, ctx.currentTime, 0.025);
+};
+
+const reserve = (...sources: AudioScheduledSourceNode[]) => {
+  activeSources += sources.length;
+  for (const source of sources) {
+    source.onended = () => {
+      activeSources -= 1;
+      source.disconnect();
+    };
+  }
+};
+
+const route = (out: AudioNode, wet: boolean, pan = 0) => {
+  if (!ctx || !compressor) return;
+  let tail = out;
+  if (pan !== 0 && typeof ctx.createStereoPanner === "function") {
+    const stereo = ctx.createStereoPanner();
+    stereo.pan.value = pan;
+    tail = out.connect(stereo);
+  }
+  tail.connect(compressor);
+  if (wet && reverbSend) tail.connect(reverbSend);
+};
+
 type ToneOpts = {
-  wave?: Wave;
+  wave?: OscillatorType;
   vol?: number;
   delay?: number;
   wet?: boolean;
   drive?: boolean;
   detuneCents?: number;
   attack?: number;
+  pan?: number;
 };
 
-const tone = (freq: number, to: number, dur: number, optsOrWave: Wave | ToneOpts = "square", legacyVol = 0.4, legacyDelay = 0) => {
+const tone = (freq: number, to: number, dur: number, opts: ToneOpts = {}) => {
   const ac = audio();
-  if (!ac || !compressor || muted) return;
+  if (!ac || muted || activeSources >= SOURCE_LIMIT) return;
 
-  const opts: ToneOpts =
-    typeof optsOrWave === "string"
-      ? { wave: optsOrWave, vol: legacyVol, delay: legacyDelay }
-      : optsOrWave;
-
-  const wave = opts.wave ?? "square";
+  const wave = opts.wave ?? "sine";
   const vol = opts.vol ?? 0.4;
   const delay = opts.delay ?? 0;
   const attack = Math.min(dur * 0.45, opts.attack ?? 0.006);
@@ -140,7 +185,6 @@ const tone = (freq: number, to: number, dur: number, optsOrWave: Wave | ToneOpts
   gain.gain.linearRampToValueAtTime(vol, t + attack);
   gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
-  let tail: AudioNode = gain;
   if (opts.drive && shaperCurve) {
     const shaper = ac.createWaveShaper();
     shaper.curve = shaperCurve;
@@ -150,16 +194,16 @@ const tone = (freq: number, to: number, dur: number, optsOrWave: Wave | ToneOpts
     osc.connect(gain);
   }
 
-  tail.connect(compressor);
-  if (opts.wet && reverbSend) tail.connect(reverbSend);
+  route(gain, opts.wet ?? false, opts.pan);
 
+  reserve(osc);
   osc.start(t);
   osc.stop(t + dur + 0.03);
 };
 
 const fmTone = (carrier: number, carrierTo: number, modFreq: number, modDepth: number, dur: number, vol = 0.28, delay = 0, wet = true) => {
   const ac = audio();
-  if (!ac || !compressor || muted) return;
+  if (!ac || muted || activeSources + 2 > SOURCE_LIMIT) return;
   const t = ac.currentTime + delay;
   const car = ac.createOscillator();
   const mod = ac.createOscillator();
@@ -179,9 +223,10 @@ const fmTone = (carrier: number, carrierTo: number, modFreq: number, modDepth: n
   outGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
   mod.connect(modGain).connect(car.frequency);
-  car.connect(outGain).connect(compressor);
-  if (wet && reverbSend) outGain.connect(reverbSend);
+  car.connect(outGain);
+  route(outGain, wet);
 
+  reserve(car, mod);
   car.start(t);
   mod.start(t);
   car.stop(t + dur + 0.03);
@@ -197,9 +242,10 @@ const noise = (
   cutoffTo = 90,
   q = 1.0,
   wet = false,
+  pan = 0,
 ) => {
   const ac = audio();
-  if (!ac || !compressor || !noiseBuffer || muted) return;
+  if (!ac || !noiseBuffer || muted || activeSources >= SOURCE_LIMIT) return;
   const t = ac.currentTime + delay;
   const src = ac.createBufferSource();
   src.buffer = noiseBuffer;
@@ -214,14 +260,16 @@ const noise = (
   gain.gain.linearRampToValueAtTime(vol, t + Math.min(0.015, dur * 0.25));
   gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
-  src.connect(filter).connect(gain).connect(compressor);
-  if (wet && reverbSend) gain.connect(reverbSend);
-  src.start(t);
+  src.connect(filter).connect(gain);
+  route(gain, wet, pan);
+  reserve(src);
+  const offset = Math.random() * Math.max(0, noiseBuffer.duration - dur - 0.035);
+  src.start(t, offset);
   src.stop(t + dur + 0.03);
 };
 
 const subDrop = (from = 140, to = 34, dur = 0.36, vol = 0.52, delay = 0) => {
-  tone(from, to, dur, { wave: "sine", vol, delay, wet: true, drive: true, attack: 0.004 });
+  tone(from, to, dur, { wave: "sine", vol, delay, drive: true, attack: 0.004 });
 };
 
 /** Inharmonic anime steel-blade ring + detuned shimmer for visceral sword/armor impacts. */
@@ -240,237 +288,331 @@ const ELEMENT_ROOT: Record<HeroElement, number> = {
   void: 277.18,
 };
 
+const SWING_TEXTURE: Record<HeroElement, { edge: number; heft: number; ring: number }> = {
+  plasma: { edge: 3500, heft: 122, ring: 1.8 },
+  fire: { edge: 1800, heft: 148, ring: 0.92 },
+  volt: { edge: 5100, heft: 114, ring: 2.16 },
+  wind: { edge: 4100, heft: 100, ring: 1.42 },
+  earth: { edge: 1250, heft: 178, ring: 1.04 },
+  cryo: { edge: 4550, heft: 111, ring: 2.3 },
+  void: { edge: 2450, heft: 130, ring: 1.2 },
+};
+
+const chime = (note: number, duration: number, volume: number, delay = 0, pan = 0) => {
+  tone(note, note * 0.998, duration, { wave: "triangle", vol: volume, delay, pan, wet: true, attack: 0.009 });
+  tone(note * 2.004, note * 1.99, duration * 0.48, { vol: volume * 0.28, delay, pan, wet: true });
+};
+
+const PICKUP_INTERVALS = {
+  coin: [1174.66, 1567.98],
+  health: [493.88, 659.25],
+  energy: [783.99, 1174.66],
+} as const;
+
 export const sfx = {
-  unlock: () => audio(),
+  unlock: () => audio(true),
   setVolume: (v: number) => {
     currentVolume = Math.max(0, Math.min(1, v));
-    if (master) master.gain.value = BASE_GAIN * currentVolume;
+    updateVolume();
     saveSettings({ volume: currentVolume });
   },
   toggleMute: () => {
     muted = !muted;
+    updateVolume();
     saveSettings({ muted });
+    music.applyVolume();
     return muted;
   },
   isMuted: () => muted,
 
   swing: () => {
-    track("swing");
-    // Natural physical air-whoosh + subtle steel edge whisper (no synthetic oscillator beep)
-    noise(0.11, 0.34, 3400, 0, "bandpass", 680, 1.8, true);
-    noise(0.06, 0.16, 6200, 0.015, "highpass", 2400, 1.1, false);
+    if (!track("swing", 38)) return;
+    noise(0.098, 0.29, 1550, 0, "bandpass", 485, 1.4, false);
+    noise(0.044, 0.11, 3650, 0.018, "bandpass", 1540, 1.6, false);
   },
 
   comboSwing: (step: number, element: HeroElement) => {
-    track(`comboSwing:${element}:${step}`);
+    if (!track(`comboSwing:${element}:${step}`, 38)) return;
     const root = ELEMENT_ROOT[element];
-    const pitchMul = step === 1 ? 1.0 : step === 2 ? 1.14 : 1.32;
-    const dur = step === 3 ? 0.22 : 0.12;
-    // Layer 1: Realistic aerodynamic blade-cut wind turbulence
-    noise(dur, step === 3 ? 0.48 : 0.34, 3200 * pitchMul, 0, "bandpass", 520, 1.9, true);
-    noise(dur * 0.6, step === 3 ? 0.26 : 0.14, 5800 * pitchMul, 0.012, "highpass", 1900, 1.2, true);
-    // Layer 2: Subtle physical steel ring & chest weight on finisher
-    bladeRing(root * 2.0 * pitchMul, step === 3 ? 0.18 : 0.08, step === 3 ? 0.14 : 0.06);
-    if (step === 3) {
-      subDrop(125, 38, 0.18, 0.36);
+    const texture = SWING_TEXTURE[element];
+    const finisher = step >= 3;
+    const pitch = step === 2 ? 1.16 : finisher ? 0.86 : 1;
+    const pan = step === 2 ? 0.18 : -0.18;
+    noise(finisher ? 0.19 : 0.104, finisher ? 0.43 : 0.27, texture.edge * pitch, 0, "bandpass", 490, 1.6, finisher, pan);
+    if (texture.ring > 1.2) {
+      bladeRing(root * pitch * texture.ring, finisher ? 0.16 : 0.069, finisher ? 0.12 : 0.05);
+    } else {
+      noise(0.078, 0.15, texture.edge * 1.3, 0.014, "lowpass", 350, 0.7);
+    }
+    if (finisher) {
+      subDrop(texture.heft, 43, 0.155, 0.32);
+      noise(0.115, 0.20, texture.edge * 1.35, 0.014, "bandpass", texture.edge * 0.48, 1.6, true, 0.22);
     }
   },
 
   hit: () => {
-    track("hit");
-    // Tight realistic kinetic punch: leather/armor snap + low chest thump + brief grit tail
-    noise(0.024, 0.56, 3600, 0, "bandpass", 1100, 1.3, false);
-    noise(0.11, 0.44, 1400, 0.004, "lowpass", 130, 0.9, false);
-    subDrop(132, 40, 0.1, 0.44);
+    if (!track("hit", 44)) return;
+    const variation = 0.91 + Math.random() * 0.18;
+    noise(0.026, 0.47, 2950 * variation, 0, "bandpass", 925, 1.3);
+    subDrop(156 * variation, 43, 0.115, 0.43);
+    tone(318 * variation, 108, 0.064, { wave: "triangle", vol: 0.18, attack: 0.002 });
   },
 
   crit: () => {
-    track("crit");
-    noise(0.04, 0.62, 5200, 0, "bandpass", 1400, 1.5, true);
-    noise(0.16, 0.5, 2200, 0.008, "lowpass", 140, 1.0, true);
-    bladeRing(1680, 0.22, 0.22);
-    subDrop(165, 38, 0.2, 0.54);
+    if (!track("crit", 65)) return;
+    subDrop(204, 38, 0.215, 0.59);
+    noise(0.039, 0.59, 4400, 0, "bandpass", 1200, 1.4);
+    bladeRing(1319, 0.205, 0.23, 0.006);
+    noise(0.178, 0.27, 1450, 0.018, "lowpass", 108, 0.82, true);
   },
 
   shoot: () => {
-    track("shoot");
-    noise(0.14, 0.32, 3400, 0, "bandpass", 950, 1.6, true);
-    tone(420, 130, 0.13, { wave: "triangle", vol: 0.16, wet: true });
+    if (!track("shoot", 46)) return;
+    noise(0.098, 0.36, 3490, 0, "bandpass", 640, 1.35);
+    fmTone(452, 129, 183, 216, 0.171, 0.19, 0.007, true);
   },
 
   zap: () => {
-    track("zap");
-    fmTone(1450, 420, 190, 900, 0.14, 0.24, 0, true);
-    noise(0.11, 0.26, 6500, 0, "bandpass", 2400, 2.0, true);
+    if (!track("zap", 49)) return;
+    fmTone(1480, 390, 213, 770, 0.135, 0.23, 0, true);
+    noise(0.037, 0.31, 5200, 0.004, "bandpass", 2510, 1.7, false, -0.16);
+    noise(0.06, 0.16, 4900, 0.047, "bandpass", 1950, 2.0, true, 0.19);
   },
 
   boom: () => {
-    track("boom");
-    subDrop(135, 26, 0.48, 0.64);
-    noise(0.52, 0.68, 1350, 0, "lowpass", 55, 1.1, true);
-    noise(0.14, 0.36, 3200, 0, "bandpass", 420, 1.0, true);
+    if (!track("boom", 109)) return;
+    subDrop(154, 35, 0.4, 0.62);
+    noise(0.43, 0.50, 1670, 0, "lowpass", 72, 0.8, true);
+    noise(0.087, 0.4, 3300, 0.009, "bandpass", 435, 1.2);
+    noise(0.185, 0.18, 1400, 0.076, "bandpass", 320, 1.6, true, -0.32);
   },
 
   jump: () => {
-    track("jump");
-    // Realistic boot push-off thud + quick cloth/air rustle (no ascending synth whistle)
-    subDrop(115, 48, 0.075, 0.22);
-    noise(0.1, 0.2, 1800, 0.008, "bandpass", 2800, 1.5, false);
+    if (!track("jump", 38)) return;
+    subDrop(128, 52, 0.062, 0.19);
+    noise(0.086, 0.17, 1050, 0.007, "bandpass", 2480, 1.6);
   },
 
   dash: () => {
-    track("dash");
-    // Realistic burst of displaced air + armored boot push
-    noise(0.17, 0.38, 2800, 0, "bandpass", 620, 1.7, true);
-    subDrop(130, 45, 0.09, 0.24);
+    if (!track("dash", 55)) return;
+    noise(0.15, 0.32, 1080, 0, "bandpass", 2450, 2.3, true, 0.23);
+    noise(0.14, 0.21, 3400, 0.022, "bandpass", 450, 1.9, true, -0.24);
+    subDrop(144, 48, 0.088, 0.24);
   },
 
   dodge: () => {
-    track("dodge");
-    fmTone(1320, 660, 310, 450, 0.18, 0.34);
-    tone(1760, 2200, 0.12, { wave: "sine", vol: 0.2, wet: true, delay: 0.03 });
-    noise(0.09, 0.24, 4800, 0, "highpass", 2200, 1.2, true);
+    if (!track("dodge", 96)) return;
+    noise(0.105, 0.25, 1150, 0, "bandpass", 410, 1.8, true);
+    chime(880, 0.17, 0.18, 0.02, -0.22);
+    chime(1318.51, 0.23, 0.14, 0.063, 0.24);
   },
 
   parry: () => {
-    track("parry");
-    bladeRing(2093, 0.34, 0.36);
-    bladeRing(2637, 0.3, 0.28, 0.015);
-    tone(1320, 1980, 0.24, { wave: "triangle", vol: 0.34, wet: true });
-    noise(0.12, 0.46, 7800, 0, "highpass", 3200, 1.4, true);
-    subDrop(155, 46, 0.18, 0.42);
+    if (!track("parry", 80)) return;
+    music.accent(0.69, 0.12);
+    noise(0.046, 0.32, 5450, 0, "bandpass", 2400, 0.8);
+    subDrop(176, 55, 0.122, 0.38);
+    bladeRing(1498, 0.29, 0.31);
+    chime(1174.66, 0.255, 0.16, 0.04, 0.3);
   },
 
   break: () => {
-    track("break");
-    subDrop(190, 28, 0.52, 0.64);
-    tone(250, 56, 0.4, { wave: "sawtooth", vol: 0.48, drive: true, wet: true });
-    bladeRing(1568, 0.32, 0.3, 0.02);
-    noise(0.46, 0.64, 3600, 0, "bandpass", 340, 1.1, true);
+    if (!track("break", 100)) return;
+    music.accent(0.68, 0.18);
+    subDrop(194, 36, 0.375, 0.56);
+    noise(0.076, 0.49, 4090, 0, "bandpass", 620, 0.9);
+    bladeRing(817, 0.195, 0.21, 0.013);
+    noise(0.27, 0.27, 2130, 0.049, "bandpass", 425, 1.9, true, -0.27);
+    noise(0.18, 0.17, 3115, 0.092, "bandpass", 980, 1.8, true, 0.27);
   },
 
   reaction: () => {
-    track("reaction");
-    [587, 880, 1174, 1760].forEach((f, i) => {
-      tone(f, f * 1.15, 0.2, { wave: i % 2 ? "triangle" : "sine", vol: 0.26, wet: true, delay: i * 0.035 });
-    });
-    fmTone(1174, 1760, 290, 340, 0.24, 0.26, 0.04);
+    if (!track("reaction", 112)) return;
+    fmTone(392, 570, 195, 247, 0.17, 0.19, 0, false);
+    chime(783.99, 0.19, 0.14, 0.031, -0.17);
+    chime(1174.66, 0.246, 0.19, 0.071, 0.19);
+    noise(0.14, 0.21, 3590, 0.052, "bandpass", 890, 1.4, true);
   },
 
-  pickup: () => {
-    track("pickup");
-    tone(880, 1320, 0.07, { wave: "triangle", vol: 0.16, wet: true });
-    tone(1320, 1760, 0.1, { wave: "sine", vol: 0.18, wet: true, delay: 0.05 });
+  pickup: (kind: keyof typeof PICKUP_INTERVALS = "coin") => {
+    if (!track(`pickup:${kind}`, 72)) return;
+    const [base, lift] = PICKUP_INTERVALS[kind];
+    chime(base, 0.082, 0.105, 0, -0.14);
+    chime(lift, kind === "coin" ? 0.124 : 0.2, 0.12, 0.045, 0.18);
   },
 
   hurt: () => {
-    track("hurt");
-    tone(250, 75, 0.22, { wave: "sawtooth", vol: 0.3, drive: true });
-    noise(0.14, 0.34, 1600, 0, "lowpass", 180, 1.0, false);
+    if (!track("hurt", 57)) return;
+    subDrop(192, 58, 0.15, 0.36);
+    fmTone(276, 117, 111, 132, 0.25, 0.265, 0.012, false);
+    noise(0.068, 0.33, 2370, 0.002, "bandpass", 530, 0.8);
   },
 
   enemyShot: () => {
-    track("enemyShot");
-    tone(520, 170, 0.16, { wave: "square", vol: 0.12, wet: false });
+    if (!track("enemyShot", 67)) return;
+    fmTone(476, 128, 157, 92, 0.142, 0.135, 0, false);
+    noise(0.051, 0.19, 2715, 0.002, "bandpass", 885, 1.7);
   },
 
   ultimate: () => {
-    track("ultimate");
+    if (!track("ultimate")) return;
     subDrop(150, 36, 0.55, 0.55);
     tone(140, 960, 0.55, { wave: "sawtooth", vol: 0.28, wet: true, drive: true });
     noise(0.55, 0.36, 3400, 0.08, "bandpass", 700, 1.4, true);
   },
 
   select: () => {
-    track("select");
-    tone(660, 990, 0.08, { wave: "triangle", vol: 0.16, wet: true });
-    tone(1320, 1480, 0.06, { wave: "sine", vol: 0.1, delay: 0.03, wet: true });
+    if (!track("select", 35)) return;
+    tone(776, 630, 0.05, { wave: "triangle", vol: 0.085, attack: 0.002 });
+    noise(0.017, 0.095, 4700, 0.002, "bandpass", 1590, 1.3);
   },
 
   confirm: () => {
-    track("confirm");
-    tone(523.25, 659.25, 0.09, { wave: "triangle", vol: 0.18, wet: true });
-    tone(783.99, 1046.5, 0.16, { wave: "sine", vol: 0.2, delay: 0.06, wet: true });
+    if (!track("confirm", 52)) return;
+    chime(440, 0.125, 0.13);
+    chime(659.25, 0.155, 0.13, 0.041, 0.18);
+    chime(880, 0.19, 0.105, 0.078, -0.18);
   },
 
-  warn: () => {
-    track("warn");
-    for (let i = 0; i < 2; i += 1) {
-      tone(220, 195, 0.2, { wave: "sawtooth", vol: 0.22, delay: i * 0.24, wet: true, drive: true });
-      tone(440, 390, 0.18, { wave: "square", vol: 0.14, delay: i * 0.24, wet: true });
+  objectiveComplete: () => {
+    if (!track("objectiveComplete", 70)) return;
+    chime(523.25, 0.22, 0.12, 0, -0.24);
+    chime(783.99, 0.34, 0.1, 0.07, 0.22);
+  },
+
+  extractionReady: () => {
+    if (!track("extractionReady", 200)) return;
+    subDrop(179, 44, 0.34, 0.21);
+    [392, 587.33, 783.99].forEach((note, i) => chime(note, 0.38, 0.14, i * 0.1, i % 2 ? -0.2 : 0.2));
+  },
+
+  coreInstall: (rank: CoreRank = 1) => {
+    if (!track("coreInstall", 240)) return;
+    subDrop(172, 48, 0.31, 0.26);
+    const notes = rank === 3 ? [440, 587.33, 739.99, 880, 1174.66] : [440, 587.33, 739.99, 880];
+    notes.forEach((note, i) =>
+      chime(note, 0.23 + i * 0.038, 0.13, i * 0.075, i % 2 ? 0.22 : -0.22));
+  },
+
+  coreResonance: (family: SynergyTag) => {
+    if (!track(`coreResonance:${family}`, 150)) return;
+    const note = { Dash: 587.33, Aerial: 196, Elemental: 440, Berserk: 293.66, Fortress: 329.63 }[family];
+    if (family === "Aerial" || family === "Berserk") subDrop(note, 44, 0.19, 0.22);
+    chime(note, 0.17, 0.10, 0, -0.15);
+    chime(note * 1.5, 0.20, 0.095, 0.055, 0.15);
+  },
+
+  operationBoss: (id: OperationId, cue: "warn" | "shift" | "strike" | "signature") => {
+    if (!track(`operationBoss:${id}:${cue}`, 100)) return;
+    const base = { signal: 310, foundry: 108, orbit: 196 }[id];
+    if (cue === "signature") {
+      subDrop(base * 1.1, 43, 0.46, 0.25);
+      [0, 1, 2].forEach((beat) => {
+        const pitch = base * (1.9 + beat * 0.66);
+        chime(pitch, 0.29, 0.15, beat * 0.14, beat === 1 ? 0.25 : -0.25);
+      });
+    } else if (cue === "strike") {
+      const end = id === "foundry" ? 37 : 59;
+      subDrop(base, end, 0.29, 0.32);
+      fmTone(base * 2, base * 0.5, base * 0.62, base * 0.25, 0.26, 0.19, 0, true);
+      noise(0.17, 0.24, id === "signal" ? 3850 : 1870, 0, "bandpass", 690, 1.1);
+    } else {
+      const shift = cue === "shift";
+      tone(base, base * (shift ? 2.3 : 1.36), shift ? 0.62 : 0.39, { wave: "triangle", attack: 0.045, vol: 0.15, wet: true });
+      chime(base * 2, 0.32, 0.105, 0.14, -0.24);
+      chime(base * 3, 0.43, 0.11, 0.25, 0.24);
     }
   },
 
+  warn: () => {
+    if (!track("warn", 430)) return;
+    for (let i = 0; i < 2; i += 1) {
+      const pitch = i === 0 ? 410 : 544;
+      tone(pitch, pitch * 1.04, 0.153, { wave: "triangle", vol: 0.245, delay: i * 0.165, wet: true, attack: 0.014 });
+      tone(pitch * 1.415, pitch * 1.43, 0.139, { wave: "sine", vol: 0.118, delay: i * 0.165, attack: 0.011 });
+    }
+    noise(0.042, 0.15, 2200, 0, "bandpass", 1060, 1.3);
+  },
+
   win: () => {
-    track("win");
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      tone(f, f * 1.01, 0.24, { wave: "triangle", vol: 0.22, delay: i * 0.11, wet: true });
+    if (!track("win", 500)) return;
+    music.accent(0.43, 0.55);
+    subDrop(145, 55, 0.27, 0.28);
+    [293.66, 440, 587.33, 739.99, 880].forEach((note, index) => {
+      chime(note, 0.48 + index * 0.09, 0.17 - index * 0.012, index * 0.08, index % 2 ? -0.24 : 0.24);
     });
   },
 
   lose: () => {
-    track("lose");
-    [392, 349.23, 293.66, 196].forEach((f, i) => {
-      tone(f, f * 0.94, 0.28, { wave: "sawtooth", vol: 0.18, delay: i * 0.16, wet: true });
+    if (!track("lose", 500)) return;
+    music.accent(0.35, 0.65);
+    tone(146.83, 73.42, 0.86, { wave: "sine", vol: 0.25, wet: true, attack: 0.065 });
+    [440, 349.23, 329.63, 293.66].forEach((note, index) => {
+      chime(note, 0.44 + index * 0.045, 0.12, index * 0.13, index % 2 ? 0.15 : -0.15);
     });
   },
 
-  // ---------- AAA Elemental Skill Signatures ----------
+  skillWindup: (element: HeroElement, slot: SkillSlot) => {
+    if (!track(`skillWindup:${element}:${slot}`, 52)) return;
+    const root = ELEMENT_ROOT[element];
+    const edge = SWING_TEXTURE[element].edge;
+    noise(0.075, 0.22, edge * 0.33, 0, "bandpass", edge * 0.7, 1.9);
+    tone(root * 0.64, root * 1.13, 0.092, { wave: "triangle", vol: 0.13, attack: 0.032 });
+  },
 
-  skillCast: (element: HeroElement, slot: "skill1" | "skill2" | "ultimate") => {
-    track(`skillCast:${element}:${slot}`);
+  skillCast: (element: HeroElement, slot: SkillSlot) => {
+    if (!track(`skillCast:${element}:${slot}`, 38)) return;
     const heavy = slot !== "skill1";
     switch (element) {
       case "plasma":
-        tone(340, 1480, 0.14, { wave: "sawtooth", vol: 0.24, wet: true });
-        tone(680, 220, 0.24, { wave: "square", vol: 0.2, delay: 0.04, detuneCents: 14, wet: true });
-        noise(0.18, 0.3, 5200, 0.02, "bandpass", 1400, 2.2, true);
+        fmTone(1268, 281, 331, 510, heavy ? 0.23 : 0.157, 0.28, 0, true);
+        tone(562, 238, 0.16, { wave: "triangle", vol: 0.17, delay: 0.024, detuneCents: 14, wet: true });
+        noise(0.135, 0.27, 5550, 0.01, "bandpass", 1450, 2.2, true, 0.25);
         if (heavy) subDrop(135, 45, 0.22, 0.4, 0.03);
         break;
       case "fire":
-        noise(0.32, heavy ? 0.56 : 0.42, 360, 0, "bandpass", 2200, 1.3, true);
-        noise(0.28, 0.4, 1800, 0.05, "lowpass", 140, 1.0, true);
-        tone(220, 74, 0.26, { wave: "sawtooth", vol: 0.28, drive: true, wet: true });
-        subDrop(150, 38, 0.28, 0.48);
+        subDrop(171, 41, 0.24, 0.43);
+        noise(0.27, heavy ? 0.48 : 0.36, 680, 0, "bandpass", 1850, 0.95, true);
+        noise(0.14, 0.25, 2790, 0.024, "bandpass", 755, 1.15, false, -0.22);
+        noise(0.22, 0.19, 2980, 0.085, "lowpass", 510, 0.87, true, 0.27);
         break;
       case "volt":
-        fmTone(1680, 520, 240, 1200, 0.18, 0.28, 0, true);
-        noise(0.16, 0.38, 7200, 0, "highpass", 2200, 2.0, true);
-        tone(960, 320, 0.14, { wave: "square", vol: 0.18, delay: 0.04, detuneCents: -18, wet: true });
+        fmTone(1715, 520, 279, 970, 0.16, 0.25, 0, true);
+        noise(0.047, 0.42, 6520, 0, "bandpass", 3800, 1.4, false, -0.25);
+        noise(0.075, 0.29, 4700, 0.052, "bandpass", 2200, 2.0, true, 0.26);
         if (heavy) {
           fmTone(2100, 680, 320, 950, 0.24, 0.22, 0.06, true);
           subDrop(130, 42, 0.2, 0.36);
         }
         break;
       case "wind":
-        noise(0.26, 0.44, 1100, 0, "bandpass", 3800, 2.6, true);
-        noise(0.2, 0.26, 3200, 0.06, "bandpass", 900, 2.2, true);
-        tone(760, 1280, 0.16, { wave: "sine", vol: 0.22, wet: true });
-        tone(1140, 540, 0.18, { wave: "triangle", vol: 0.16, delay: 0.05, wet: true });
+        noise(0.224, 0.39, 950, 0, "bandpass", 3420, 2.25, true, -0.36);
+        noise(0.2, 0.32, 3250, 0.038, "bandpass", 820, 2.1, true, 0.39);
+        tone(670, 1330, 0.152, { vol: 0.14, wet: true, attack: 0.045, pan: 0.15 });
         break;
       case "earth":
-        subDrop(125, 26, 0.42, 0.62);
-        tone(140, 38, 0.34, { wave: "sawtooth", vol: 0.42, drive: true, wet: true });
-        noise(0.32, 0.54, 1200, 0, "lowpass", 75, 1.1, true);
-        noise(0.22, 0.36, 2600, 0.06, "bandpass", 520, 1.6, true);
+        subDrop(185, 32, 0.38, 0.62);
+        tone(296, 78, 0.19, { wave: "triangle", vol: 0.31, drive: true, wet: true });
+        noise(0.29, 0.47, 1450, 0, "lowpass", 126, 0.85, true);
+        noise(0.24, 0.30, 2090, 0.062, "bandpass", 480, 1.2, true, 0.22);
         break;
       case "cryo":
-        fmTone(1760, 2349, 640, 480, 0.22, 0.24, 0, true);
-        fmTone(2637, 3520, 920, 360, 0.24, 0.2, 0.04, true);
-        noise(0.28, 0.32, 5400, 0, "highpass", 1800, 1.6, true);
+        chime(1567.98, 0.28, 0.25, 0.003, -0.28);
+        chime(2349.32, 0.21, 0.145, 0.045, 0.28);
+        noise(0.12, 0.34, 5970, 0, "bandpass", 1630, 2.4, true);
         if (heavy) subDrop(110, 44, 0.22, 0.3);
         break;
       case "void":
-        tone(75, 290, 0.24, { wave: "sawtooth", vol: 0.3, attack: 0.12, drive: true, wet: true });
-        fmTone(540, 130, 112, 680, 0.28, 0.26, 0.03, true);
-        noise(0.26, 0.34, 2400, 0.02, "bandpass", 320, 2.8, true);
-        subDrop(95, 28, 0.34, 0.44, 0.06);
+        tone(69, 325, 0.22, { wave: "triangle", vol: 0.27, attack: 0.086, drive: true, wet: true });
+        fmTone(625, 107, 143, 566, 0.28, 0.29, 0.03, true);
+        noise(0.21, 0.32, 2850, 0.016, "bandpass", 315, 2.7, true, -0.24);
+        subDrop(111, 33, 0.325, 0.46, 0.051);
         break;
     }
   },
 
   elementImpact: (element: HeroElement, heavy = false) => {
-    track(`elementImpact:${element}:${heavy ? "heavy" : "light"}`);
+    if (!track(`elementImpact:${element}:${heavy ? "heavy" : "light"}`, 56)) return;
     const v = heavy ? 1.15 : 0.82;
     switch (element) {
       case "plasma":
@@ -509,27 +651,28 @@ export const sfx = {
   },
 
   ultimateCharge: (element: HeroElement) => {
-    track(`ultimateCharge:${element}`);
+    if (!track(`ultimateCharge:${element}`, 260)) return;
     const root = ELEMENT_ROOT[element];
-    subDrop(160, 30, 0.48, 0.58);
-    tone(root * 0.5, root * 1.5, 0.44, { wave: "sawtooth", vol: 0.26, attack: 0.08, drive: true, wet: true });
-    tone(root, root * 2.0, 0.42, { wave: "triangle", vol: 0.2, attack: 0.1, detuneCents: 12, wet: true });
-    fmTone(root * 2, root * 3, root * 0.75, 420, 0.38, 0.18, 0.06, true);
-    noise(0.45, 0.38, 600, 0.02, "bandpass", 4200, 1.5, true);
+    subDrop(111, 43, 0.36, 0.38);
+    tone(root * 0.38, root * 1.32, 0.5, { wave: "triangle", vol: 0.25, attack: 0.21, wet: true, pan: -0.16 });
+    tone(root * 0.75, root * 1.98, 0.53, { wave: "sine", vol: 0.18, attack: 0.24, detuneCents: 9, wet: true, pan: 0.16 });
+    noise(0.46, 0.31, 390, 0.041, "bandpass", SWING_TEXTURE[element].edge, 2.1, true);
   },
 
   ultimateFinisher: (element: HeroElement) => {
-    track(`ultimateFinisher:${element}`);
+    if (!track(`ultimateFinisher:${element}`, 220)) return;
     const root = ELEMENT_ROOT[element];
-    subDrop(175, 24, 0.58, 0.68);
-    noise(0.55, 0.62, 3200, 0, "lowpass", 90, 1.0, true);
-    tone(root, root * 0.5, 0.42, { wave: "sawtooth", vol: 0.3, drive: true, wet: true });
-    tone(root * 1.5, root * 2.0, 0.36, { wave: "triangle", vol: 0.22, wet: true, delay: 0.03 });
-    fmTone(root * 2, root * 0.75, root * 0.5, 860, 0.38, 0.26, 0.02, true);
+    const texture = SWING_TEXTURE[element];
+    music.accent(0.46, 0.24);
+    subDrop(texture.heft * 1.22, 33, 0.51, 0.64);
+    noise(0.42, 0.55, texture.edge, 0, "lowpass", 105, 0.82, true);
+    noise(0.185, 0.39, texture.edge * 1.25, 0.018, "bandpass", 550, 1.25, true, -0.34);
+    fmTone(root * texture.ring, root * 0.48, root * 0.43, 680, 0.265, 0.24, 0.02, true);
+    chime(root * 1.4983, 0.54, 0.13, 0.121, 0.31);
   },
 
   meteorWhoosh: () => {
-    track("meteorWhoosh");
+    if (!track("meteorWhoosh", 62)) return;
     noise(0.32, 0.32, 2400, 0, "bandpass", 360, 2.0, true);
     tone(780, 190, 0.3, { wave: "sine", vol: 0.16, wet: true });
   },

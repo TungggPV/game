@@ -34,6 +34,7 @@ const STATUS_TICK: Record<StatusKind, { every: number; damage: number; color: nu
   slow: { every: 0, damage: 0, color: 0xffe14a },
   stun: { every: 0, damage: 0, color: 0xfff6a0 },
 };
+const IMPACT_TINT_TIME = 0.072;
 
 export abstract class Actor {
   readonly sprite: Phaser.GameObjects.Image;
@@ -55,6 +56,7 @@ export abstract class Actor {
   weight = 1;
   status: Partial<Record<StatusKind, { time: number; acc: number }>> = {};
   protected flashTime = 0;
+  private flashColor = 0xffffff;
   protected baseTint: number | null = null;
   hitShake = 0;
   hitShakeDir = 1;
@@ -146,8 +148,11 @@ export abstract class Actor {
       // 1.5x damage when broken
       dealt = Math.round(dealt * 1.5);
     }
+    dealt = this.capDamage(dealt);
+    if (dealt <= 0) return 0;
     this.hp = Math.max(0, this.hp - dealt);
-    this.flashTime = 0.095;
+    this.flashTime = IMPACT_TINT_TIME;
+    this.flashColor = hit.color;
     this.hitShake = hit.heavy ? 0.16 : 0.09;
     this.hitShakeDir = hit.dir || 1;
     if (hit.pull && hit.source) {
@@ -171,21 +176,28 @@ export abstract class Actor {
     return dealt;
   }
 
+  protected capDamage(damage: number) { return damage; }
   protected abstract onHurt(hit: Hit, dealt: number): void;
   protected abstract die(hit: Hit): void;
 
-  protected physics(dt: number, friction: number) {
+  protected physics(dt: number, friction: number, gravityScale = 1) {
     if (!this.flying) {
       const gMultiplier = !this.onGround && this.hitstun > 0 ? 0.55 : 1;
-      this.vy += GRAVITY * gMultiplier * dt;
-      this.y += this.vy * dt;
+      const gravity = GRAVITY * gMultiplier * gravityScale;
+      this.y += (this.vy + gravity * dt * 0.5) * dt;
+      this.vy += gravity * dt;
       if (this.y >= GROUND_Y) {
         this.y = GROUND_Y;
         this.vy = 0;
       }
     }
-    this.x += this.vx * dt;
-    if (this.onGround || this.flying) this.vx *= Math.max(0, 1 - friction * dt);
+    if (friction > 0 && (this.onGround || this.flying)) {
+      const drag = Math.exp(-friction * dt);
+      this.x += this.vx * (1 - drag) / friction;
+      this.vx *= drag;
+    } else {
+      this.x += this.vx * dt;
+    }
     const [minX, maxX] = this.scene.arenaBounds();
     this.x = Phaser.Math.Clamp(this.x, minX + this.bodyW * 0.3, maxX - this.bodyW * 0.3);
   }
@@ -234,7 +246,7 @@ export abstract class Actor {
       shadowScale * (24 / 64),
     ).setAlpha(shadowAlpha);
 
-    if (this.flashTime > 0) this.sprite.setTintFill(0xffffff);
+    if (this.flashTime > 0) this.tintImpact();
     else if (this.isStunned()) this.sprite.setTint(0xfff6a0);
     else if (this.baseTint !== null) this.sprite.setTint(this.baseTint);
     else this.sprite.clearTint();
@@ -246,7 +258,18 @@ export abstract class Actor {
     const amp = (this.hitShake > 0.08 ? 7.5 : 4.8) * (this.hitShake / 0.1);
     const osc = Math.sin(performance.now() * 0.11) >= 0 ? 1 : -1;
     this.sprite.x = this.x + osc * amp;
-    if (this.flashTime > 0) this.sprite.setTintFill(0xffffff);
+    if (this.flashTime > 0) {
+      this.tintImpact();
+      this.flashTime = Math.max(0, this.flashTime - dt);
+    } else {
+      this.sprite.clearTint();
+    }
+  }
+
+  private tintImpact() {
+    const factor = this.flashTime / IMPACT_TINT_TIME * 0.28;
+    const channel = (shift: number) => Math.round(255 - (255 - ((this.flashColor >> shift) & 0xff)) * factor);
+    this.sprite.setTint(Phaser.Display.Color.GetColor(channel(16), channel(8), channel(0)));
   }
 
   tickTimers(dt: number) {

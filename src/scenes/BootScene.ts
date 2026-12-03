@@ -1,7 +1,15 @@
 import Phaser from "phaser";
 import { FONT, GAME_HEIGHT, GAME_WIDTH } from "../config/constants";
+import { ENEMIES, type EnemyType } from "../config/content";
+import { riftEnemyTexture } from "../config/enemyArt";
+import { SIGNATURE_SKINS } from "../config/heroSkins";
+import { HEROES } from "../config/heroes";
+import { OPERATION_BOSSES } from "../config/operationBosses";
+import { operationById, parseOperationDifficulty } from "../config/operations";
 import { STAGE_THEMES } from "../config/stageThemes";
-import { ATLAS_NAMES } from "../systems/assets";
+import { ATLAS_NAMES, heroArtKey } from "../systems/assets";
+import { CORE_ART } from "../systems/armorCores";
+import { buildSkinCrests } from "../ui/skinCrests";
 
 type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 
@@ -706,21 +714,47 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload() {
-    const bar = this.add.rectangle(GAME_WIDTH / 2 - 240, GAME_HEIGHT / 2, 0, 10, 0x18e6ff).setOrigin(0, 0.5);
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 484, 16).setStrokeStyle(2, 0x18e6ff, 0.5);
-    this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, "ĐANG KHỞI ĐỘNG GIÁP...", { fontFamily: FONT, fontSize: "20px", color: "#9ff8ff", fontStyle: "bold" })
-      .setOrigin(0.5);
-    this.load.on("progress", (p: number) => (bar.width = 480 * p));
+    const cx = GAME_WIDTH / 2;
+    const cy = GAME_HEIGHT / 2;
+    const mark = this.add.graphics();
+    mark.lineStyle(1, 0x7af3f1, 0.4).strokePoints([
+      { x: cx, y: cy - 129 }, { x: cx + 24, y: cy - 104 },
+      { x: cx, y: cy - 79 }, { x: cx - 24, y: cy - 104 },
+    ], true);
+    mark.fillStyle(0x7af3f1, 0.9).fillTriangle(cx, cy - 117, cx + 10, cy - 104, cx, cy - 91);
+    this.add.text(cx, cy - 65, "ELEMENT ARMOR", {
+      fontFamily: FONT, fontStyle: "800", fontSize: "40px", color: "#e7f2f5",
+    }).setOrigin(0.5, 0);
+    this.add.rectangle(cx, cy + 20, 380, 3, 0x253440);
+    const bar = this.add.rectangle(cx - 190, cy + 20, 0, 3, 0x7af3f1).setOrigin(0, 0.5);
+    const label = this.add.text(cx, cy + 48, "Đang chuẩn bị giáp", {
+      fontFamily: FONT, fontSize: "14px", color: "#9baebb",
+    }).setOrigin(0.5);
+    this.load.on("progress", (p: number) => {
+      bar.width = 380 * p;
+      label.setText(`Đang chuẩn bị giáp · ${Math.floor(p * 100)}%`);
+    });
 
-    const atlasTag = ATLAS_NAMES[0]?.split("_").pop() ?? "v2";
+    this.load.image("lobby_hangar", "/assets/revamp/lobby_hangar.webp");
+    this.load.image("rift_lobby_art", "/assets/rift/temple.webp");
+    this.load.image("dispatch_backdrop", "/assets/operations/dispatch.webp");
+    this.load.image("frontier_vista", "/assets/expedition/frontier.webp");
+    this.load.image("expedition_guardian", "/assets/expedition/guardian.webp");
+    for (const art of CORE_ART) this.load.image(`core_card_${art}`, `/assets/cores/${art}.webp`);
+    for (const boss of Object.values(OPERATION_BOSSES)) {
+      this.load.image(boss.enemy.sprite, `/assets/operations/bosses/${boss.id}.webp`);
+    }
+    for (const skin of SIGNATURE_SKINS) {
+      this.load.image(heroArtKey(skin.heroId, skin.id), `/assets/hero-skins/${skin.id}.webp`);
+    }
+    for (const type of Object.keys(ENEMIES) as EnemyType[]) {
+      this.load.image(riftEnemyTexture(type), `/assets/rift/enemies/${type}.webp`);
+    }
     for (const atlas of ATLAS_NAMES) {
-      this.load.atlas(atlas, `/assets/atlases/${atlas}.png`, `/assets/atlases/${atlas}.json`);
+      this.load.atlas(atlas, `/assets/atlases/${atlas}.webp`, `/assets/atlases/${atlas}.json`);
     }
     for (const id of STAGE_THEMES) {
-      this.load.image(`bg_${id}_vista`, `/assets/backgrounds_hd/bg_${id}_vista.png?v=${atlasTag}`);
-      this.load.image(`bg_${id}_mid`, `/assets/backgrounds_hd/bg_${id}_mid.png?v=${atlasTag}`);
-      this.load.image(`bg_${id}_deck`, `/assets/backgrounds_hd/bg_${id}_deck.png?v=${atlasTag}`);
+      this.load.image(`bg_${id}_vista`, `/assets/backgrounds_hd/bg_${id}_vista.png`);
     }
   }
 
@@ -732,350 +766,23 @@ export class BootScene extends Phaser.Scene {
       draw(tex.getContext(), w, h);
       tex.refresh();
     }
-    this.makeFloor();
-    this.makeVoidTextures();
-    this.scene.start("menu");
-  }
-
-  private makeVoidTextures() {
-    // 1. bg_void_singularity — ENHANCED with multi-ring accretion disk, lensing, nebula
-    const bgTex = this.textures.createCanvas("bg_void_singularity", 1280, 720);
-    if (bgTex) {
-      const ctx = bgTex.getContext();
-
-      // Deep space background with nebula colors
-      const bgGrad = ctx.createRadialGradient(640, 360, 30, 640, 360, 900);
-      bgGrad.addColorStop(0, "#1a082b");
-      bgGrad.addColorStop(0.15, "#120620");
-      bgGrad.addColorStop(0.35, "#0b0416");
-      bgGrad.addColorStop(0.6, "#050210");
-      bgGrad.addColorStop(1, "#020108");
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, 1280, 720);
-
-      // Nebula clouds – subtle colored gas regions
-      ctx.globalAlpha = 0.08;
-      const nebula1 = ctx.createRadialGradient(300, 200, 20, 300, 200, 250);
-      nebula1.addColorStop(0, "#7c3aed"); nebula1.addColorStop(1, "transparent");
-      ctx.fillStyle = nebula1; ctx.fillRect(0, 0, 1280, 720);
-      const nebula2 = ctx.createRadialGradient(1000, 500, 20, 1000, 500, 300);
-      nebula2.addColorStop(0, "#6366f1"); nebula2.addColorStop(1, "transparent");
-      ctx.fillStyle = nebula2; ctx.fillRect(0, 0, 1280, 720);
-      const nebula3 = ctx.createRadialGradient(800, 150, 10, 800, 150, 200);
-      nebula3.addColorStop(0, "#ec4899"); nebula3.addColorStop(1, "transparent");
-      ctx.fillStyle = nebula3; ctx.fillRect(0, 0, 1280, 720);
-      ctx.globalAlpha = 1;
-
-      // Dense starfield with varying sizes and brightness
-      ctx.fillStyle = "#ffffff";
-      for (let i = 0; i < 350; i++) {
-        const sx = (Math.sin(i * 997.3 + i * 0.1) * 0.5 + 0.5) * 1280;
-        const sy = (Math.cos(i * 433.7 + i * 0.07) * 0.5 + 0.5) * 720;
-        const sr = (i % 7 === 0) ? 2.2 : (i % 3 === 0) ? 1.4 : 0.7;
-        ctx.globalAlpha = 0.2 + (i % 7) * 0.1;
-        ctx.beginPath();
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // A few colored stars
-      const starColors = ["#a78bfa", "#818cf8", "#f9a8d4", "#67e8f9"];
-      for (let i = 0; i < 20; i++) {
-        const sx = (Math.sin(i * 1337.1) * 0.5 + 0.5) * 1280;
-        const sy = (Math.cos(i * 773.3) * 0.5 + 0.5) * 720;
-        ctx.globalAlpha = 0.5;
-        ctx.fillStyle = starColors[i % starColors.length];
-        ctx.beginPath();
-        ctx.arc(sx, sy, 1.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.globalAlpha = 1;
-
-      // Gravitational lensing effect – distorted ring of light around black hole
-      ctx.globalAlpha = 0.12;
-      for (let r = 180; r < 400; r += 8) {
-        const distortion = 1 + 0.3 * Math.exp(-(r - 180) / 80);
-        ctx.strokeStyle = `rgba(168,85,247,${0.15 * Math.exp(-(r - 180) / 120)})`;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.ellipse(640, 360, r * distortion, r * 0.42 * distortion, -0.15, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-
-      // Outer accretion disk ring (faint)
-      const outerDisk = ctx.createRadialGradient(640, 360, 200, 640, 360, 500);
-      outerDisk.addColorStop(0, "rgba(99,102,241,0)");
-      outerDisk.addColorStop(0.3, "rgba(99,102,241,0.08)");
-      outerDisk.addColorStop(0.5, "rgba(168,85,247,0.15)");
-      outerDisk.addColorStop(0.7, "rgba(139,92,246,0.06)");
-      outerDisk.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = outerDisk;
-      ctx.beginPath();
-      ctx.ellipse(640, 360, 520, 200, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Middle accretion disk ring (medium brightness)
-      const midDisk = ctx.createRadialGradient(640, 360, 80, 640, 360, 350);
-      midDisk.addColorStop(0, "rgba(0,0,0,1)");
-      midDisk.addColorStop(0.15, "rgba(0,0,0,0.95)");
-      midDisk.addColorStop(0.22, "rgba(217,70,239,0.5)");
-      midDisk.addColorStop(0.35, "rgba(192,132,252,0.4)");
-      midDisk.addColorStop(0.5, "rgba(99,102,241,0.2)");
-      midDisk.addColorStop(0.7, "rgba(168,85,247,0.08)");
-      midDisk.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = midDisk;
-      ctx.beginPath();
-      ctx.ellipse(640, 360, 420, 160, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Inner accretion disk (brightest – hot plasma)
-      const innerDisk = ctx.createRadialGradient(640, 360, 40, 640, 360, 200);
-      innerDisk.addColorStop(0, "rgba(0,0,0,1)");
-      innerDisk.addColorStop(0.18, "rgba(0,0,0,1)");
-      innerDisk.addColorStop(0.24, "rgba(255,255,255,0.95)");
-      innerDisk.addColorStop(0.3, "rgba(253,186,116,0.85)");
-      innerDisk.addColorStop(0.4, "rgba(217,70,239,0.7)");
-      innerDisk.addColorStop(0.55, "rgba(139,92,246,0.4)");
-      innerDisk.addColorStop(0.75, "rgba(99,102,241,0.15)");
-      innerDisk.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = innerDisk;
-      ctx.beginPath();
-      ctx.ellipse(640, 360, 300, 110, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Black hole event horizon core
-      ctx.fillStyle = "#000000";
-      ctx.beginPath();
-      ctx.arc(640, 360, 48, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Bright photon ring (innermost stable orbit)
-      ctx.strokeStyle = "rgba(255, 240, 255, 1)";
-      ctx.lineWidth = 3.5;
-      ctx.shadowColor = "#e879f9";
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(640, 360, 50, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Secondary photon ring
-      ctx.strokeStyle = "rgba(232, 121, 249, 0.6)";
-      ctx.lineWidth = 1.5;
-      ctx.shadowBlur = 6;
-      ctx.beginPath();
-      ctx.arc(640, 360, 56, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.shadowBlur = 0;
-
-      // Jet beams (faint relativistic jets above/below)
-      ctx.globalAlpha = 0.06;
-      const jetGrad1 = ctx.createLinearGradient(640, 360, 640, 0);
-      jetGrad1.addColorStop(0, "#a855f7"); jetGrad1.addColorStop(1, "transparent");
-      ctx.fillStyle = jetGrad1;
-      ctx.beginPath();
-      ctx.moveTo(632, 360); ctx.lineTo(620, 0); ctx.lineTo(660, 0); ctx.lineTo(648, 360);
-      ctx.closePath(); ctx.fill();
-      const jetGrad2 = ctx.createLinearGradient(640, 360, 640, 720);
-      jetGrad2.addColorStop(0, "#a855f7"); jetGrad2.addColorStop(1, "transparent");
-      ctx.fillStyle = jetGrad2;
-      ctx.beginPath();
-      ctx.moveTo(632, 360); ctx.lineTo(620, 720); ctx.lineTo(660, 720); ctx.lineTo(648, 360);
-      ctx.closePath(); ctx.fill();
-      ctx.globalAlpha = 1;
-
-      // Obsidian Void Platform Deck (y=564..720 so groundY=568 aligns flush on solid floor)
-      const deckG = ctx.createLinearGradient(0, 564, 0, 720);
-      deckG.addColorStop(0, "#24113d");
-      deckG.addColorStop(0.08, "#160929");
-      deckG.addColorStop(0.4, "#0d041a");
-      deckG.addColorStop(1, "#05010a");
-      ctx.fillStyle = deckG;
-      ctx.fillRect(0, 564, 1280, 156);
-      ctx.fillStyle = "#4c1d95";
-      ctx.fillRect(0, 564, 1280, 5);
-      ctx.fillStyle = "rgba(217, 70, 239, 0.7)";
-      ctx.fillRect(0, 578, 1280, 2);
-      ctx.strokeStyle = "rgba(139, 92, 246, 0.35)";
-      ctx.lineWidth = 2;
-      for (let px = 0; px < 1280; px += 160) {
-        ctx.beginPath();
-        ctx.moveTo(px, 569);
-        ctx.lineTo(px, 720);
-        ctx.stroke();
-        ctx.fillStyle = "rgba(192, 132, 252, 0.35)";
-        ctx.fillRect(px + 24, 608, 112, 10);
-      }
-
-      bgTex.refresh();
+    buildSkinCrests(this);
+    const link = new URLSearchParams(window.location.search);
+    const hero = HEROES.find((entry) => entry.id === link.get("hero"));
+    if (link.get("mode") === "training") {
+      const skin = SIGNATURE_SKINS.find((choice) => choice.id === link.get("skin"));
+      const heroId = skin?.heroId ?? hero?.id;
+      this.scene.start("training", { heroes: heroId ? [heroId] : undefined, trialSkin: skin?.id });
+    } else if (link.get("mode") === "dispatch") {
+      this.scene.start("dispatch", {
+        heroId: hero?.id,
+        difficulty: parseOperationDifficulty(link.get("difficulty")),
+        operationId: operationById(link.get("mission")).id,
+      });
+    } else if (link.get("mode") === "expedition") {
+      this.scene.start("frontier", { heroId: hero?.id });
+    } else {
+      this.scene.start("menu");
     }
-
-    // 1b. bg_void_singularity_mirrored (2560x720) — mirrored tiling version
-    const mirrorSing = this.textures.createCanvas("bg_void_singularity_mirrored", 2560, 720);
-    if (mirrorSing) {
-      const mc = mirrorSing.getContext();
-      // Draw the singularity bg if it exists, then mirror it
-      const srcCanvas = bgTex?.getCanvas();
-      if (srcCanvas) {
-        mc.drawImage(srcCanvas, 0, 0);
-        mc.save();
-        mc.translate(2560, 0);
-        mc.scale(-1, 1);
-        mc.drawImage(srcCanvas, 0, 0);
-        mc.restore();
-      }
-      mirrorSing.refresh();
-    }
-
-    // 1c. bg_orbit (1280x720) & bg_orbit_mirrored (2560x720) — Earth orbit space station deck
-    const singleOrbit = this.textures.createCanvas("bg_orbit", 1280, 720);
-    if (singleOrbit) {
-      const oc = singleOrbit.getContext();
-      const halfW = 1280;
-
-      // Deep space background
-      const spaceG = oc.createLinearGradient(0, 0, 0, 720);
-      spaceG.addColorStop(0, "#020617");
-      spaceG.addColorStop(0.3, "#0f172a");
-      spaceG.addColorStop(0.6, "#1e1b4b");
-      spaceG.addColorStop(1, "#020617");
-      oc.fillStyle = spaceG;
-      oc.fillRect(0, 0, halfW, 720);
-
-      // Stars
-      oc.fillStyle = "#ffffff";
-      for (let i = 0; i < 400; i++) {
-        const sx = (Math.sin(i * 1234.5) * 0.5 + 0.5) * halfW;
-        const sy = (Math.cos(i * 567.8) * 0.5 + 0.5) * 720;
-        const sr = (i % 5 === 0) ? 1.8 : (i % 3 === 0) ? 1.1 : 0.6;
-        oc.globalAlpha = 0.25 + (i % 6) * 0.12;
-        oc.beginPath();
-        oc.arc(sx, sy, sr, 0, Math.PI * 2);
-        oc.fill();
-      }
-      oc.globalAlpha = 1;
-
-      // Earth in the distance (right side)
-      const earthX = 950, earthY = 390, earthR = 110;
-      oc.globalAlpha = 0.15;
-      const atmoG = oc.createRadialGradient(earthX, earthY, earthR, earthX, earthY, earthR + 40);
-      atmoG.addColorStop(0, "#38bdf8"); atmoG.addColorStop(1, "transparent");
-      oc.fillStyle = atmoG;
-      oc.beginPath(); oc.arc(earthX, earthY, earthR + 40, 0, Math.PI * 2); oc.fill();
-      oc.globalAlpha = 1;
-      const earthG = oc.createRadialGradient(earthX - 20, earthY - 20, 10, earthX, earthY, earthR);
-      earthG.addColorStop(0, "#1e40af");
-      earthG.addColorStop(0.3, "#1d4ed8");
-      earthG.addColorStop(0.5, "#166534");
-      earthG.addColorStop(0.65, "#1e40af");
-      earthG.addColorStop(0.8, "#1e3a5f");
-      earthG.addColorStop(1, "#0c1426");
-      oc.fillStyle = earthG;
-      oc.beginPath(); oc.arc(earthX, earthY, earthR, 0, Math.PI * 2); oc.fill();
-      oc.fillStyle = "#166534";
-      oc.globalAlpha = 0.4;
-      oc.beginPath(); oc.ellipse(earthX - 30, earthY - 20, 25, 18, 0.3, 0, Math.PI * 2); oc.fill();
-      oc.beginPath(); oc.ellipse(earthX + 20, earthY + 15, 20, 30, -0.2, 0, Math.PI * 2); oc.fill();
-      oc.globalAlpha = 1;
-      oc.globalAlpha = 0.2;
-      oc.fillStyle = "#e2e8f0";
-      oc.beginPath(); oc.ellipse(earthX - 15, earthY - 35, 30, 6, 0.2, 0, Math.PI * 2); oc.fill();
-      oc.beginPath(); oc.ellipse(earthX + 25, earthY + 5, 25, 5, -0.3, 0, Math.PI * 2); oc.fill();
-      oc.globalAlpha = 1;
-
-      // Satellite debris scattered above the deck
-      const debrisData: [number, number, number, number, number][] = [
-        [200, 150, 20, 8, 0.4],
-        [350, 280, 15, 6, -0.3],
-        [500, 100, 25, 5, 0.7],
-        [700, 340, 18, 7, -0.5],
-        [150, 420, 12, 5, 0.2],
-        [600, 450, 22, 6, -0.6],
-        [1050, 180, 16, 5, 0.8],
-        [820, 490, 14, 4, -0.2],
-      ];
-      for (const [dx, dy, dw, dh, dr] of debrisData) {
-        oc.save();
-        oc.translate(dx, dy);
-        oc.rotate(dr);
-        oc.fillStyle = "#475569";
-        oc.fillRect(-dw / 2, -dh / 2, dw, dh);
-        oc.fillStyle = "#1e3a5f";
-        oc.fillRect(-dw / 2 - 10, -2, 10, 4);
-        oc.fillRect(dw / 2, -2, 10, 4);
-        oc.fillStyle = "rgba(255,255,255,0.4)";
-        oc.fillRect(-dw / 2 + 2, -dh / 2 + 1, 4, 3);
-        oc.restore();
-      }
-
-      // Space Station Catwalk Guardrail + Platform Deck (y=564..720 matching GROUND_Y=568)
-      oc.strokeStyle = "rgba(100, 116, 139, 0.55)";
-      oc.lineWidth = 3;
-      oc.beginPath();
-      oc.moveTo(0, 514); oc.lineTo(halfW, 514);
-      oc.moveTo(0, 538); oc.lineTo(halfW, 538);
-      for (let gx = 40; gx < halfW; gx += 120) {
-        oc.moveTo(gx, 514); oc.lineTo(gx, 564);
-      }
-      oc.stroke();
-
-      const deckGrad = oc.createLinearGradient(0, 564, 0, 720);
-      deckGrad.addColorStop(0, "#334155");
-      deckGrad.addColorStop(0.08, "#1e293b");
-      deckGrad.addColorStop(0.35, "#0f172a");
-      deckGrad.addColorStop(1, "#020617");
-      oc.fillStyle = deckGrad;
-      oc.fillRect(0, 564, halfW, 156);
-      oc.fillStyle = "#64748b";
-      oc.fillRect(0, 564, halfW, 5);
-      oc.fillStyle = "rgba(56, 189, 248, 0.75)";
-      oc.fillRect(0, 580, halfW, 3);
-      for (let px = 0; px < halfW; px += 160) {
-        oc.fillStyle = "#0f172a";
-        oc.fillRect(px, 569, 4, 151);
-        oc.fillStyle = "rgba(129, 140, 248, 0.35)";
-        oc.fillRect(px + 20, 610, 118, 12);
-      }
-
-      singleOrbit.refresh();
-
-      const orbitTex = this.textures.createCanvas("bg_orbit_mirrored", 2560, 720);
-      if (orbitTex) {
-        const mc = orbitTex.getContext();
-        const src = singleOrbit.getCanvas();
-        if (src) {
-          mc.drawImage(src, 0, 0);
-          mc.save();
-          mc.translate(2560, 0);
-          mc.scale(-1, 1);
-          mc.drawImage(src, 0, 0);
-          mc.restore();
-        }
-        orbitTex.refresh();
-      }
-    }
-
-    // 2. floor_void
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0x0a0314).fillRect(0, 0, 160, 110);
-    g.fillStyle(0x150826).fillRect(0, 0, 160, 18);
-    g.fillStyle(0x05010a).fillRect(0, 18, 160, 4).fillRect(158, 0, 2, 110).fillRect(0, 64, 160, 2);
-    g.fillStyle(0x280e45).fillRect(6, 30, 66, 26).fillRect(84, 30, 66, 26).fillRect(6, 74, 144, 28);
-    g.fillStyle(0xd946ef).fillRect(8, 41, 62, 2).fillRect(86, 41, 62, 2).fillRect(8, 87, 140, 2);
-    g.fillStyle(0x818cf8).fillCircle(10, 9, 2.5).fillCircle(150, 9, 2.5);
-    g.generateTexture("floor_void", 160, 110);
-    g.destroy();
-  }
-
-  private makeFloor() {
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0x1a2433).fillRect(0, 0, 160, 110);
-    g.fillStyle(0x222f42).fillRect(0, 0, 160, 18);
-    g.fillStyle(0x0d141e).fillRect(0, 18, 160, 4).fillRect(158, 0, 2, 110).fillRect(0, 64, 160, 2);
-    g.fillStyle(0x2c3b52).fillRect(6, 30, 66, 26).fillRect(84, 30, 66, 26).fillRect(6, 74, 144, 28);
-    g.fillStyle(0x3e5068).fillCircle(10, 9, 2).fillCircle(150, 9, 2);
-    g.generateTexture("floor", 160, 110);
-    g.destroy();
   }
 }

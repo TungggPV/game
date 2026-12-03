@@ -1,4 +1,9 @@
 import { loadBest } from "../config/constants";
+import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
+
+type OperationRecord = { clears: number; bestTime: number; medal: Medal; trophy?: true };
+export type OperationTrophy = { name: string; coins: number };
+export type ExpeditionRecord = { runs: number; clears: number; withdrawals: number; farthest: number; bestScore: number };
 
 export type EndlessScore = {
   score: number;
@@ -17,6 +22,12 @@ export type Progress = {
   achievements: string[];
   endlessLeaderboard: EndlessScore[];
   dailyRecord: { date: string; score: number };
+  riftRecord: { score: number; wave: number; clears: number };
+  operationRecords: Partial<Record<OperationId, OperationRecord>>;
+  nightmareRecords: Partial<Record<OperationId, OperationRecord>>;
+  expeditionRecords: Record<string, ExpeditionRecord>;
+  fieldStats: Record<FieldMetric, number>;
+  claimedContracts: ContractId[];
 };
 
 const KEY = "element-armor.progress.v1";
@@ -46,6 +57,12 @@ const DEFAULT_PROGRESS: Progress = {
   achievements: [],
   endlessLeaderboard: [],
   dailyRecord: { date: "", score: 0 },
+  riftRecord: { score: 0, wave: 0, clears: 0 },
+  operationRecords: {},
+  nightmareRecords: {},
+  expeditionRecords: {},
+  fieldStats: { enemies: 0, dodges: 0, riftClears: 0, extracts: 0 },
+  claimedContracts: [],
 };
 
 let cachedProgress: Progress | null = null;
@@ -68,6 +85,12 @@ export const loadProgress = (): Progress => {
           achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
           endlessLeaderboard: Array.isArray(parsed.endlessLeaderboard) ? parsed.endlessLeaderboard : [],
           dailyRecord: parsed.dailyRecord && typeof parsed.dailyRecord === "object" ? parsed.dailyRecord : { date: "", score: 0 },
+          riftRecord: { ...DEFAULT_PROGRESS.riftRecord, ...parsed.riftRecord },
+          operationRecords: { ...parsed.operationRecords },
+          nightmareRecords: { ...parsed.nightmareRecords },
+          expeditionRecords: { ...parsed.expeditionRecords },
+          fieldStats: { ...DEFAULT_PROGRESS.fieldStats, riftClears: parsed.riftRecord?.clears ?? 0, ...parsed.fieldStats },
+          claimedContracts: Array.isArray(parsed.claimedContracts) ? parsed.claimedContracts : [],
         };
         // sync with old bestScore if available
         const oldBest = loadBest();
@@ -154,3 +177,75 @@ export const saveDailyRecord = (dateStr: string, score: number) => {
     saveProgress({ dailyRecord: { date: dateStr, score } });
   }
 };
+
+export const saveRiftRecord = (score: number, wave: number, cleared: boolean) => {
+  const record = loadProgress().riftRecord;
+  return saveProgress({
+    riftRecord: {
+      score: Math.max(record.score, score),
+      wave: Math.max(record.wave, wave),
+      clears: record.clears + (cleared ? 1 : 0),
+    },
+  }).riftRecord;
+};
+
+function operationRecordKey(difficulty: OperationDifficulty) {
+  return difficulty === "nightmare" ? "nightmareRecords" : "operationRecords";
+}
+
+export function getOperationRecord(progress: Progress, id: OperationId, difficulty: OperationDifficulty) {
+  return progress[operationRecordKey(difficulty)][id];
+}
+
+export function saveExpeditionRecord(id: string, sectors: number, score: number, completed: boolean, withdrew: boolean) {
+  const progress = loadProgress();
+  const previous = progress.expeditionRecords[id];
+  const record: ExpeditionRecord = {
+    runs: (previous?.runs ?? 0) + 1,
+    clears: (previous?.clears ?? 0) + Number(completed),
+    withdrawals: (previous?.withdrawals ?? 0) + Number(withdrew),
+    farthest: Math.max(previous?.farthest ?? 0, sectors),
+    bestScore: Math.max(previous?.bestScore ?? 0, score),
+  };
+  return saveProgress({ expeditionRecords: { ...progress.expeditionRecords, [id]: record } });
+}
+
+export function recordFieldRun(
+  stats: Record<FieldMetric, number>,
+  coins: number,
+  operation?: { id: OperationId; time: number; medal: Medal; difficulty: OperationDifficulty },
+) {
+  const current = loadProgress();
+  const fieldStats = { ...current.fieldStats };
+  for (const key of Object.keys(stats) as FieldMetric[]) fieldStats[key] += stats[key];
+  const patch: Partial<Progress> = { fieldStats, coins: current.coins + coins };
+  let trophy: OperationTrophy | undefined;
+  if (operation) {
+    const key = operationRecordKey(operation.difficulty);
+    const previous = current[key][operation.id];
+    if (!previous?.trophy) {
+      const reward = operationById(operation.id).rewards[operation.difficulty];
+      trophy = { name: reward.name, coins: reward.firstClearCoins };
+      patch.coins = current.coins + coins + trophy.coins;
+    }
+    patch[key] = {
+      ...current[key],
+      [operation.id]: {
+        clears: (previous?.clears ?? 0) + 1,
+        bestTime: Math.min(previous?.bestTime ?? Infinity, operation.time),
+        medal: previous && MEDALS[previous.medal].rank > MEDALS[operation.medal].rank ? previous.medal : operation.medal,
+        trophy: true,
+      },
+    };
+  }
+  saveProgress(patch);
+  return trophy;
+}
+
+export function claimFieldContract(id: ContractId): boolean {
+  const contract = FIELD_CONTRACTS.find((entry) => entry.id === id);
+  const current = loadProgress();
+  if (!contract || current.claimedContracts.includes(id) || current.fieldStats[contract.metric] < contract.target) return false;
+  saveProgress({ coins: current.coins + contract.reward, claimedContracts: [...current.claimedContracts, id] });
+  return true;
+}

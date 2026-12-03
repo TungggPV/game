@@ -2,17 +2,27 @@ import Phaser from "phaser";
 import { FONT, GAME_HEIGHT, GAME_WIDTH, hex, loadBest, saveBest, type SkillSlot } from "../config/constants";
 import type { Upgrade } from "../config/content";
 import { STAGES } from "../config/content";
+import { RIFT_ACCENT, RIFT_WAVES, type RiftContract } from "../config/rift";
+import { MEDALS, operationClock } from "../config/operations";
+import { OPERATION_PHASE_GATES } from "../config/operationBosses";
+import { EXPEDITION_COLOR, EXPEDITION_LENGTH } from "../config/expedition";
 import { getHeroSkinDisplay, type SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
+import { OperationBoss } from "../entities/OperationBoss";
 import type { Hero } from "../entities/Hero";
-import { addImg, hasTex } from "../systems/assets";
-import { setSceneFlag } from "../systems/controls";
+import { addImg, hasTex, heroArtKey } from "../systems/assets";
+import { setSceneFlag, setTouchOverlayHidden, syncTouchHud } from "../systems/controls";
 import { expDecay } from "../systems/motionSynth";
+import { getOperationRecord, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
+import { loadSettings, saveSettings } from "../systems/settings";
 import { voice } from "../systems/voice";
-import { ArmorCore, RARITY_COLORS, getActiveSynergies } from "../systems/armorCores";
+import { type ArmorCore, type CoreDraftOptions, CORE_FAMILIES, CORE_RANK_LABEL, getActiveSynergies } from "../systems/armorCores";
 import type { GameScene, ResultData } from "./GameScene";
 import { Button, ButtonGroup, text } from "../ui/widgets";
+import { skinCrestKey } from "../ui/skinCrests";
+import { buildCoreDraftCards } from "../ui/coreDraft";
+import { buildExpeditionRoute } from "../ui/expeditionRoute";
 
 const SLOTS: SkillSlot[] = ["basic", "skill1", "skill2", "ultimate"];
 const SLOT_KEYS: Record<0 | 1, string[]> = { 0: ["J", "K", "L", "U"], 1: ["1", "2", "3", "4"] };
@@ -24,8 +34,8 @@ type Panel = {
   hpTrail: Phaser.GameObjects.Rectangle;
   hpText: Phaser.GameObjects.Text;
   energy: Phaser.GameObjects.Rectangle;
-  energySheen?: Phaser.GameObjects.Image;
   energyText: Phaser.GameObjects.Text;
+  playerTag: Phaser.GameObjects.Text;
   coinText?: Phaser.GameObjects.Text;
   slots: {
     icon: Phaser.GameObjects.Image;
@@ -54,16 +64,41 @@ type Panel = {
   trail: number;
 };
 
-const BAR_W = 250;
+const BAR_W = 224;
+const INK = 0x090f19;
+const EDGE = 0x354552;
+const MINT = 0x7af3f1;
+const AMBER = 0xffc276;
+
+function plate(
+  graphics: Phaser.GameObjects.Graphics,
+  x: number, y: number, width: number, height: number,
+  accent = MINT,
+) {
+  const cut = 12;
+  const pts = [
+    { x, y }, { x: x + width - cut, y }, { x: x + width, y: y + cut },
+    { x: x + width, y: y + height }, { x: x + cut, y: y + height }, { x, y: y + height - cut },
+  ];
+  graphics.fillStyle(INK, 0.92).fillPoints(pts, true);
+  graphics.lineStyle(1, EDGE, 0.9).strokePoints(pts, true);
+  graphics.lineStyle(2, accent, 0.75).lineBetween(x, y, x + 32, y);
+  return graphics;
+}
 
 export class UIScene extends Phaser.Scene {
   private targetScene = "game";
   private game_!: GameScene;
   private panels: Panel[] = [];
-  private visorHeader?: Phaser.GameObjects.Graphics;
   private scoreText!: Phaser.GameObjects.Text;
   private scoreShown = 0;
   private stageText!: Phaser.GameObjects.Text;
+  private riftHUD?: {
+    pips: Phaser.GameObjects.Rectangle[];
+    space: Phaser.GameObjects.Text;
+    meter: Phaser.GameObjects.Rectangle;
+    wave: number;
+  };
   private comboText!: Phaser.GameObjects.Text;
   private comboBarBg!: Phaser.GameObjects.Rectangle;
   private comboBarFill!: Phaser.GameObjects.Rectangle;
@@ -75,8 +110,6 @@ export class UIScene extends Phaser.Scene {
   private styleBarFill!: Phaser.GameObjects.Rectangle;
   private styleBarShown = 0;
   private lastStyleRank = "D";
-  private fpsText!: Phaser.GameObjects.Text;
-  private fpsAccum = 0;
   private comboShown = 0;
   private bossBar?: {
     root: Phaser.GameObjects.Container;
@@ -84,6 +117,7 @@ export class UIScene extends Phaser.Scene {
     trail: Phaser.GameObjects.Rectangle;
     postureFill?: Phaser.GameObjects.Rectangle;
     statusTag?: Phaser.GameObjects.Text;
+    cueTag?: Phaser.GameObjects.Text;
     boss: Enemy;
     t: number;
     hpShown: number;
@@ -111,10 +145,13 @@ export class UIScene extends Phaser.Scene {
     this.game_ = this.scene.get(this.targetScene) as GameScene;
     this.panels = [];
     this.activeToasts = [];
+    this.activeCutin = undefined;
+    this.skillCallouts = {};
     this.scoreShown = this.game_.score || 0;
     this.lastStyleRank = "D";
     this.overlay = undefined;
     this.bossBar = undefined;
+    this.riftHUD = undefined;
     this.comboShown = 0;
     this.comboBarShown = 1;
     this.styleBarShown = 0;
@@ -131,28 +168,16 @@ export class UIScene extends Phaser.Scene {
       }
     });
 
-    // Top-center angled Mecha-Visor Tactical Header
     if (this.game_.mode !== "training") {
-      const vh = this.add.graphics();
-      vh.fillStyle(0x030a16, 0.78);
-      vh.fillPoints(
-        [
-          { x: GAME_WIDTH / 2 - 178, y: 10 },
-          { x: GAME_WIDTH / 2 + 178, y: 10 },
-          { x: GAME_WIDTH / 2 + 154, y: 78 },
-          { x: GAME_WIDTH / 2 - 154, y: 78 },
-        ],
-        true,
-      );
-      vh.lineStyle(1.8, 0x18e6ff, 0.55);
-      vh.lineBetween(GAME_WIDTH / 2 - 178, 10, GAME_WIDTH / 2 + 178, 10);
-      vh.lineStyle(1.4, 0x18e6ff, 0.35);
-      vh.lineBetween(GAME_WIDTH / 2 - 154, 78, GAME_WIDTH / 2 + 154, 78);
-      this.visorHeader = vh;
+      const rift = this.game_.mode === "rift";
+      const op = this.game_.operation;
+      const accent = op?.difficulty === "nightmare" ? op.rules.color : op?.definition.color ?? (rift ? RIFT_ACCENT : this.game_.expedition ? EXPEDITION_COLOR : MINT);
+      plate(this.add.graphics(), 446, 16, 388, rift ? 72 : 59, accent);
+      if (rift) this.buildRiftHUD();
     }
 
-    this.scoreText = text(this, GAME_WIDTH / 2, 16, "", 30, "#ffffff", "900").setOrigin(0.5, 0);
-    this.stageText = text(this, GAME_WIDTH / 2, 53, "", 14, "#9fb8cc", "800").setOrigin(0.5, 0);
+    this.scoreText = text(this, GAME_WIDTH / 2, 19, "", 27, "#f2fbff", "900").setOrigin(0.5, 0);
+    this.stageText = text(this, GAME_WIDTH / 2, 52, "", 12, "#afc0cb", "800").setOrigin(0.5, 0);
     const crestKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     if (hasTex(this, crestKey)) {
       this.styleCrest = addImg(this, GAME_WIDTH - 64, 178, crestKey)
@@ -167,18 +192,13 @@ export class UIScene extends Phaser.Scene {
     this.comboText = text(this, GAME_WIDTH - 40, 250, "", 44, "#3ad6ff", "900").setOrigin(1, 0.5).setAlpha(0);
     this.comboBarBg = this.add.rectangle(GAME_WIDTH - 40, 277, 132, 4, 0x091320, 0.85).setOrigin(1, 0.5).setAlpha(0);
     this.comboBarFill = this.add.rectangle(GAME_WIDTH - 40 - 132, 277, 132, 4, 0x3ad6ff, 1).setOrigin(0, 0.5).setAlpha(0);
-    const fpsX = this.game_.mode === "training" ? 868 : this.game_.heroes.length > 1 ? 474 : GAME_WIDTH - 132;
-    const fpsY = this.game_.mode === "training" ? 26 : 36;
-    const fpsOriginX = this.game_.mode === "training" ? 0.5 : this.game_.heroes.length > 1 ? 0 : 1;
-    this.fpsText = text(this, fpsX, fpsY, "⚡ 60 FPS", 13, "#7dffb0", "900").setOrigin(fpsOriginX, 0.5);
-    this.fpsAccum = 0;
-
-    this.goArrow = this.add.container(GAME_WIDTH - 90, GAME_HEIGHT / 2 - 40).setVisible(false);
+    this.goArrow = this.add.container(GAME_WIDTH - 190, GAME_HEIGHT / 2 + 15).setVisible(false);
     this.goArrow.add([
-      text(this, 0, -40, "TIẾN LÊN", 22, "#7dffb0", "900").setOrigin(0.5),
-      this.add.triangle(0, 20, 0, 0, 0, 60, 46, 30, 0x7dffb0).setOrigin(0.5),
+      plate(this.add.graphics(), 0, -20, 145, 40, MINT),
+      text(this, 14, 0, "TIẾN LÊN", 15, "#d3fffa", "800").setOrigin(0, 0.5),
+      this.add.triangle(119, 0, 0, 0, 0, 12, 8, 6, MINT).setOrigin(0.5),
     ]);
-    this.tweens.add({ targets: this.goArrow, x: GAME_WIDTH - 70, yoyo: true, repeat: -1, duration: 350 });
+    this.tweens.add({ targets: this.goArrow, x: GAME_WIDTH - 178, yoyo: true, repeat: -1, duration: 550, ease: "Sine.easeInOut" });
 
     const ev = this.game_.events;
     const handlers: [string, (...args: never[]) => void][] = [
@@ -190,23 +210,28 @@ export class UIScene extends Phaser.Scene {
       ["skillCast", (h: Hero, slot: SkillSlot, s: SkillDef) => this.showSkillCallout(h, slot, s)],
       ["pause", () => this.openPause()],
       ["upgrade", (c: Upgrade[]) => this.openUpgrade(c)],
-      ["coreUpgrade", (c: ArmorCore[]) => this.openCoreUpgrade(c)],
+      ["coreUpgrade", (draft: CoreDraftOptions) => this.openCoreUpgrade(draft)],
+      ["expeditionRoute", () => this.openExpeditionRoute()],
+      ["riftContract", (c: readonly RiftContract[]) => this.openRiftContract(c)],
       ["skinChanged", () => this.rebuildPanels()],
       ["result", (r: ResultData) => this.openResult(r)],
     ];
     handlers.forEach(([name, fn]) => ev.on(name, fn, this));
-    this.events.once("shutdown", () => handlers.forEach(([name, fn]) => ev.off(name, fn, this)));
+    this.events.once("shutdown", () => {
+      handlers.forEach(([name, fn]) => ev.off(name, fn, this));
+      setTouchOverlayHidden(false);
+    });
 
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.pauseKeys = [K.P, K.ESC].map((k) => this.input.keyboard!.addKey(k));
 
-    // Top-right Cyberpunk Pause button (skipped in Training Dojo; offset away from DOM fullscreen button)
-    if (this.game_.mode !== "training") {
-      const pauseX = this.game_.heroes.length > 1 ? 424 : GAME_WIDTH - 96;
-      const pauseBtn = this.add.container(pauseX, 36);
-      const pBg = this.add.circle(0, 0, 18, 0x02070d, 0.8).setStrokeStyle(1.5, 0x18e6ff, 0.7);
-      const pText = text(this, 0, 0, "⏸", 14, "#18e6ff", "900").setOrigin(0.5);
-      pauseBtn.add([pBg, pText]);
+    const isMobileTouch = window.matchMedia("(pointer: coarse) and (orientation: landscape)").matches
+      || document.body.classList.contains("force-mobile");
+    if (this.game_.mode !== "training" && !isMobileTouch) {
+      const pauseX = this.game_.heroes.length > 1 ? 418 : GAME_WIDTH - 96;
+      const pauseBtn = this.add.container(pauseX, 34);
+      const pBg = this.add.rectangle(0, 0, 36, 36, INK, 0.92).setStrokeStyle(1, EDGE);
+      pauseBtn.add([pBg, this.add.rectangle(-3, 0, 2, 12, MINT), this.add.rectangle(3, 0, 2, 12, MINT)]);
       pauseBtn.setSize(36, 36).setInteractive({ useHandCursor: true }).on("pointerdown", () => this.openPause());
     }
   }
@@ -226,86 +251,46 @@ export class UIScene extends Phaser.Scene {
     const color = skin.color;
     const root = this.add.container(0, 0);
 
-    const plate = this.add.graphics();
-    const px0 = right ? x - 374 : x;
-    const pw = 374;
-    const ph = 146;
-    const cut = 16;
-    const pts = [
-      { x: px0 + cut, y: 12 },
-      { x: px0 + pw, y: 12 },
-      { x: px0 + pw, y: 12 + ph - cut },
-      { x: px0 + pw - cut, y: 12 + ph },
-      { x: px0, y: 12 + ph },
-      { x: px0, y: 12 + cut },
-    ];
-    plate.fillStyle(0x030a15, 0.82).fillPoints(pts, true);
-    plate.fillStyle(color, 0.12).fillRect(px0 + cut, 13, pw - cut - 2, 20);
-    plate.lineStyle(2, color, 0.65).strokePoints(pts, true);
-    plate.lineStyle(2.5, 0xffffff, 0.75);
-    plate.lineBetween(px0 + cut, 12, px0 + cut + 68, 12);
-    root.add(plate);
-
-    const px = x + dir * 52;
+    const px0 = right ? x - 334 : x;
+    root.add(plate(this.add.graphics(), px0, 16, 334, 132, color));
+    const px = x + dir * 47;
     const runeKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     const portraitSigil = hasTex(this, runeKey)
-      ? addImg(this, px, 60, runeKey).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKey === "fx_arcane_rune" ? 0.31 : 0.22).setAlpha(0.45)
+      ? addImg(this, px, 62, runeKey).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKey === "fx_arcane_rune" ? 0.25 : 0.19).setAlpha(0.25)
       : undefined;
-    const ring = this.add.circle(px, 60, 38, 0x0a1a2c).setStrokeStyle(3, color);
-    // Use the HD painted splash illustration (or Legendary Skin art!) cropped cleanly to a centered bust box
-    const artKey = hasTex(this, skin.artKey) ? skin.artKey : `${hero.def.id}_art`;
-    const portrait = addImg(this, px, 60, artKey);
-    const src = portrait.frame;
-    const cropH = Math.max(40, Math.round(src.height * 0.46));
-    const cropW = Math.min(src.width, Math.round(cropH * 1.08));
-    const cropX = Math.max(0, Math.round((src.width - cropW) * 0.5));
-    portrait
-      .setCrop(cropX, 0, cropW, cropH)
-      .setOrigin(0.5, 0.23)
-      .setScale(Math.min(0.45, 82 / Math.max(1, cropH)))
-      .setFlipX(right);
-    if (portraitSigil) root.add(portraitSigil);
-    root.add([ring, portrait]);
-    const tag = text(this, px, 106, `P${index + 1}`, 15, hex(color), "900").setOrigin(0.5);
-    root.add(tag);
+    const ring = this.add.circle(px, 62, 31, 0x101e2b).setStrokeStyle(1, color);
+    const portraitKey = hasTex(this, skin.artKey) ? skin.artKey : heroArtKey(hero.def.id, "default");
+    const portrait = addImg(this, px, 62, portraitKey).setFlipX(right);
+    portrait.setScale(Math.min(65 / portrait.width, 65 / portrait.height));
+    const playerTag = text(this, px, 106, `P${index + 1}`, 12, hex(color), "800").setOrigin(0.5);
+    root.add([ring, ...(portraitSigil ? [portraitSigil] : []), portrait, playerTag]);
 
-    const bx = right ? x - 112 - BAR_W : x + 112;
-    const titleStr = skin.isSkin ? `★ ${skin.name.toUpperCase()}` : hero.def.name.toUpperCase();
-    root.add(text(this, right ? bx + BAR_W : bx, 17, titleStr, 15, skin.isSkin ? hex(skin.light) : "#ffffff", "900").setOrigin(right ? 1 : 0, 0));
-    root.add(this.add.rectangle(bx, 41, BAR_W, 17, 0x160910).setOrigin(0, 0).setStrokeStyle(1.2, 0xffffff, 0.28));
-    const hpTrail = this.add.rectangle(bx, 41, BAR_W, 17, 0xff4d6d).setOrigin(0, 0);
-    const hp = this.add.rectangle(bx, 41, BAR_W, 17, 0x52f08a).setOrigin(0, 0);
-    const hpGloss = this.add.rectangle(bx, 42, BAR_W, 5, 0xffffff, 0.22).setOrigin(0, 0);
-    const hpTicks = this.add.graphics();
-    hpTicks.lineStyle(1.2, 0x030a15, 0.55);
-    for (let s = 1; s < 5; s += 1) {
-      const tx = bx + (BAR_W * s) / 5;
-      hpTicks.lineBetween(tx, 41, tx, 58);
-    }
-    const hpText = text(this, bx + BAR_W / 2, 49.5, "", 12, "#ffffff", "900").setOrigin(0.5);
-    root.add([hpTrail, hp, hpGloss, hpTicks, hpText]);
-    root.add(this.add.rectangle(bx, 63, BAR_W, 9, 0x081320).setOrigin(0, 0).setStrokeStyle(1, 0x38bdf8, 0.35));
-    const energy = this.add.rectangle(bx, 63, BAR_W, 9, 0x3ad6ff).setOrigin(0, 0);
-    const energySheen = this.textures.exists("streak")
-      ? this.add.image(bx, 67.5, "streak").setBlendMode(Phaser.BlendModes.ADD).setScale(0.55, 0.65).setAlpha(0.55)
-      : undefined;
-    const energyText = text(this, right ? bx : bx + BAR_W, 79, "", 11, "#9fe8ff", "800").setOrigin(right ? 0 : 1, 0);
-    root.add([energy, ...(energySheen ? [energySheen] : []), energyText]);
+    const bx = right ? px0 + 14 : x + 96;
+    const titleStr = (skin.isSkin ? skin.name : hero.def.name).toUpperCase();
+    const alignX = right ? bx + BAR_W : bx;
+    const title = text(this, alignX, 25, titleStr, 15, "#eaf5f7", "900").setOrigin(right ? 1 : 0, 0);
+    title.setScale(Math.min(1, BAR_W / title.width));
+    root.add(title);
+    root.add(this.add.rectangle(bx, 49, BAR_W, 6, 0x273440).setOrigin(0, 0));
+    const hpTrail = this.add.rectangle(bx, 49, BAR_W, 6, 0xff6a73).setOrigin(0, 0);
+    const hp = this.add.rectangle(bx, 49, BAR_W, 6, MINT).setOrigin(0, 0);
+    const hpText = text(this, bx, 59, "", 11, "#e0ebf1", "800").setOrigin(0, 0);
+    root.add([hpTrail, hp, hpText]);
+    root.add(this.add.rectangle(bx, 77, BAR_W, 3, 0x273440).setOrigin(0, 0));
+    const energy = this.add.rectangle(bx, 77, BAR_W, 3, color).setOrigin(0, 0);
+    const energyText = text(this, bx + BAR_W, 59, "", 11, "#a8c6d8", "800").setOrigin(1, 0);
+    root.add([energy, energyText]);
 
-    // Cyberpunk Coin Counter (y=76..96, clearly separated above skill slots at sy=124)
-    const coinBg = this.add.graphics();
-    const cx = right ? bx + BAR_W - 85 : bx;
-    coinBg.fillStyle(0x02070d, 0.78).fillRoundedRect(cx, 76, 85, 20, 6);
-    coinBg.lineStyle(1, 0xfbbf24, 0.55).strokeRoundedRect(cx, 76, 85, 20, 6);
-    const coinIcon = addImg(this, cx + 12, 86, "item_coin").setDisplaySize(16, 16);
-    const coinText = text(this, cx + 26, 86, "0", 12, "#ffe45c", "900").setOrigin(0, 0.5);
-    root.add([coinBg, coinIcon, coinText]);
+    const coinText = this.game_.mode === "training" || this.game_.mode === "pk"
+      ? undefined
+      : text(this, px + 7, 126, "0", 11, "#ffc276", "800").setOrigin(0, 0.5);
+    if (coinText) root.add([addImg(this, px - 8, 126, "item_coin").setDisplaySize(13, 13), coinText]);
 
     const slots: Panel["slots"] = [];
     const runeKeySlot = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     SLOTS.forEach((slot, i) => {
-      const sx = right ? bx + BAR_W - 23 - (3 - i) * 58 : bx + 23 + i * 58;
-      const sy = 123;
+      const sx = bx + 23 + i * 58;
+      const sy = 111;
       const isUlt = slot === "ultimate";
       const ultHalo =
         isUlt && hasTex(this, runeKeySlot)
@@ -315,15 +300,17 @@ export class UIScene extends Phaser.Scene {
               .setScale(runeKeySlot === "fx_arcane_rune" ? 0.24 : 0.17)
               .setAlpha(0)
           : undefined;
-      const frame = this.add.rectangle(sx, sy, 46, 46, 0x030a15, 0.94).setStrokeStyle(isUlt ? 2.4 : 2, isUlt ? 0x9ff8ff : color, 0.82);
-      const icon = addImg(this, sx, sy, `${hero.def.id}_icon_${slot}`).setDisplaySize(43, 43);
+      const frame = this.add.rectangle(sx, sy, 45, 45, 0x101d2a, 0.94).setStrokeStyle(1, isUlt ? MINT : EDGE, 0.82);
+      const crest = skinCrestKey(skin.skinId);
+      const iconKey = isUlt && skin.signature && hasTex(this, crest) ? crest : `${hero.def.id}_icon_${slot}`;
+      const icon = addImg(this, sx, sy, iconKey).setDisplaySize(39, 39);
       const baseScaleX = icon.scaleX;
       const baseScaleY = icon.scaleY;
       const cdMask = this.add.rectangle(sx, sy + 21.5, 43, 0, 0x02060e, 0.76).setOrigin(0.5, 1);
       const cdLine = this.add.rectangle(sx, sy + 21.5, 43, 2, color, 0.92).setOrigin(0.5, 0.5).setVisible(false);
       const cd = text(this, sx, sy, "", 15, "#ffffff", "900").setOrigin(0.5);
-      const keyBg = this.add.rectangle(sx + 16, sy + 16, 16, 14, 0x02070d, 0.94).setStrokeStyle(1, color, 0.85);
-      const keyLabel = text(this, sx + 16, sy + 16, SLOT_KEYS[index as 0 | 1][i], 10, "#e6f7ff", "900").setOrigin(0.5);
+      const keyBg = this.add.rectangle(sx + 17, sy + 18, 16, 14, INK, 0.97).setStrokeStyle(1, EDGE);
+      const keyLabel = text(this, sx + 17, sy + 18, SLOT_KEYS[index as 0 | 1][i], 10, "#e6f7ff", "800").setOrigin(0.5);
       if (ultHalo) root.add(ultHalo);
       root.add([frame, icon, cdMask, cdLine, cd, keyBg, keyLabel]);
       slots.push({ icon, baseScaleX, baseScaleY, sx, sy, cdMask, cdLine, cd, frame, ultHalo, slot });
@@ -337,8 +324,8 @@ export class UIScene extends Phaser.Scene {
       hpTrail,
       hpText,
       energy,
-      energySheen,
       energyText,
+      playerTag,
       coinText,
       slots,
       portrait,
@@ -358,20 +345,42 @@ export class UIScene extends Phaser.Scene {
     if (color && target.style.color !== color) target.setColor(color);
   }
 
+  private buildRiftHUD() {
+    const total = RIFT_WAVES.length;
+    const pips = Array.from({ length: total }, (_, i) =>
+      this.add.rectangle(580 + i * 30, 76, 25, 3, 0x3a2e50),
+    );
+    const root = this.add.container(24, 157);
+    root.add(plate(this.add.graphics(), 0, 0, 200, 42, RIFT_ACCENT));
+    const space = text(this, 12, 6, "", 11, "#e8c5ff", "800");
+    const meter = this.add.rectangle(12, 30, 176, 3, RIFT_ACCENT).setOrigin(0, 0.5);
+    root.add([space, this.add.rectangle(12, 30, 176, 3, 0x3a2e50).setOrigin(0, 0.5), meter]);
+    this.riftHUD = { pips, space, meter, wave: -1 };
+  }
+
   update(_t: number, deltaMs: number) {
     const dt = deltaMs / 1000;
     const game = this.game_;
     if (!game.heroes.length) return;
 
-    this.fpsAccum += dt;
-    if (this.fpsAccum >= 0.25) {
-      this.fpsAccum = 0;
-      const fps = Math.max(1, Math.round(this.game.loop.actualFps || 60));
-      const fpsCol = fps >= 55 ? "#7dffb0" : fps >= 40 ? "#ffe45c" : "#ff5a6a";
-      this.setTextFast(this.fpsText, `⚡ ${fps} FPS`, fpsCol);
-    }
-
     for (const p of this.panels) this.updatePanel(p, dt);
+
+    const p1 = game.heroes[0];
+    if (p1) {
+      const skinDisp = getHeroSkinDisplay(p1.def, p1.skinId);
+      const s1 = p1.skill("skill1");
+      const s2 = p1.skill("skill2");
+      syncTouchHud({
+        accentHex: hex(skinDisp.color),
+        energy: p1.energy,
+        skill1Cd: p1.cooldowns.skill1,
+        skill1Max: s1.cooldown * p1.mods.cooldown,
+        skill2Cd: p1.cooldowns.skill2,
+        skill2Max: s2.cooldown * p1.mods.cooldown,
+        dashCd: p1.cooldowns.dash,
+        dashMax: 0.55 * p1.mods.dashCooldown * p1.coreEffects.dashRecovery,
+      });
+    }
 
     if (game.mode !== "training" && game.mode !== "pk") {
       if (this.scoreShown < game.score) {
@@ -400,6 +409,29 @@ export class UIScene extends Phaser.Scene {
         this.stageText,
         `HIỆP ${game.pkRound}  ·  ${"●".repeat(game.pkWins[0])}${"○".repeat(2 - game.pkWins[0])}  vs  ${"●".repeat(game.pkWins[1])}${"○".repeat(2 - game.pkWins[1])}`,
       );
+    } else if (game.expedition) {
+      const run = game.expedition;
+      this.setTextFast(this.scoreText, dispScore, hex(run.sector.color));
+      const label = run.warningText || `CHẶNG ${run.history.length}/${EXPEDITION_LENGTH}  ·  ${run.sector.name}`;
+      this.setTextFast(this.stageText, label, run.safeLaneActive ? "#a5ffce" : run.warningText ? "#ffde9b" : "#c9dbe8");
+    } else if (game.operation) {
+      const operation = game.operation;
+      const accent = operation.difficulty === "nightmare" ? operation.rules.color : operation.definition.color;
+      this.setTextFast(this.scoreText, operationClock(operation.remaining), operation.remaining <= 20 ? "#ff8390" : hex(accent));
+      this.setTextFast(this.stageText, `${operation.rules.name.toUpperCase()}  ·  ${operation.status}`);
+    } else if (game.mode === "rift") {
+      this.setTextFast(this.scoreText, dispScore);
+      this.setTextFast(this.stageText, `KHE NỨT  ·  ĐỢT ${game.waveIndex + 1} / ${RIFT_WAVES.length}`);
+      const rift = this.riftHUD;
+      if (rift) {
+        const safe = (game.arenaMax - game.arenaMin) / GAME_WIDTH;
+        rift.meter.width = 176 * safe;
+        this.setTextFast(rift.space, `VÙNG AN TOÀN   ${Math.round(safe * 100)}%`);
+        if (rift.wave !== game.waveIndex) {
+          rift.wave = game.waveIndex;
+          rift.pips.forEach((pip, i) => pip.setFillStyle(i < rift.wave ? 0x8655a8 : i === rift.wave ? RIFT_ACCENT : 0x3a2e50));
+        }
+      }
     } else if (game.mode === "endless") {
       this.setTextFast(this.scoreText, dispScore);
       const modTag = game.activeModifier !== "none" ? ` · [${game.activeModifier.toUpperCase()}]` : "";
@@ -489,7 +521,9 @@ export class UIScene extends Phaser.Scene {
       b.t = expDecay(b.t, ratio, 3.2, dt);
       if (b.t < ratio) b.t = ratio;
       b.trail.width = 620 * b.t;
-      b.fill.setFillStyle(b.boss.enraged ? 0xff3355 : 0xb06cff);
+      const encounter = b.boss instanceof OperationBoss ? b.boss : undefined;
+      const color = encounter?.profile.palette.main ?? (b.boss.enraged ? 0xff6372 : b.boss.def.type === "archon_zero" ? 0xc168f4 : 0xff936d);
+      b.fill.setFillStyle(color);
       if (b.postureFill && b.boss.maxPosture > 0) {
         const pRatio = b.boss.isBroken() ? 0 : Math.max(0, b.boss.posture / b.boss.maxPosture);
         b.postureShown = expDecay(b.postureShown, pRatio, 14, dt);
@@ -497,8 +531,15 @@ export class UIScene extends Phaser.Scene {
         b.postureFill.setFillStyle(b.boss.isBroken() ? 0xff3355 : 0x38bdf8);
       }
       if (b.statusTag) {
-        const tagStr = b.boss.isBroken() ? "💥 PHÁ GIÁP!" : b.boss.enraged ? "⚡ CUỒNG NỘ" : "";
-        this.setTextFast(b.statusTag, tagStr, b.boss.isBroken() ? "#7dd3fc" : "#ff4d6d");
+        const tagStr = encounter ? `PHA ${encounter.phase}/3  ·  ${encounter.phaseSpec.name.toUpperCase()}` : b.boss.isBroken() ? "VỠ GIÁP" : b.boss.enraged ? "CUỒNG NỘ" : "";
+        this.setTextFast(b.statusTag, tagStr, encounter ? hex(color) : b.boss.isBroken() ? "#7dd3fc" : "#ff4d6d");
+      }
+      if (b.cueTag && encounter) {
+        const cast = encounter.castName;
+        const moveName = cast && encounter.castBeat ? `${cast.toUpperCase()}  ·  ${encounter.castBeat}` : cast?.toUpperCase() ?? "";
+        const cue = encounter.transforming ? "CHUYỂN GIAI ĐOẠN" : encounter.isBroken() ? "VỠ GIÁP · PHẢN CÔNG" : moveName;
+        const hint = cast && encounter.castHint;
+        this.setTextFast(b.cueTag, hint ? `${cue}   ·   ${hint}` : cue, encounter.safeLaneActive ? "#a5ffce" : "#f6edff");
       }
     }
 
@@ -531,11 +572,11 @@ export class UIScene extends Phaser.Scene {
     const lowHp = !h.dead && ratio < 0.3;
     const pulseWave = 0.5 + 0.5 * Math.sin(this.time.now * 0.0085);
     const skinCol = getHeroSkinDisplay(h.def, h.skinId).color;
-    p.hp.setFillStyle(lowHp ? (pulseWave > 0.55 ? 0xff3858 : 0xff6b7a) : ratio < 0.6 ? 0xf59e0b : 0x34d399);
-    p.portraitRing.setStrokeStyle(lowHp ? 3.5 : 3, lowHp && pulseWave > 0.5 ? 0xff3858 : skinCol);
+    p.hp.setFillStyle(lowHp ? 0xff6678 : ratio < 0.55 ? AMBER : MINT);
+    p.portraitRing.setStrokeStyle(lowHp ? 2 : 1, lowHp ? 0xff6678 : skinCol);
     if (p.portraitSigil) {
       p.portraitSigil.rotation += dt * (h.overdriveTimer > 0 ? 2.8 : 0.75);
-      p.portraitSigil.setAlpha(h.overdriveTimer > 0 ? 0.78 : 0.44);
+      p.portraitSigil.setAlpha(h.overdriveTimer > 0 ? 0.62 : 0.23);
     }
 
     // Silky damped HUD shake recoil when hero takes HP damage
@@ -557,23 +598,16 @@ export class UIScene extends Phaser.Scene {
     );
 
     const full = h.energy >= 100;
+    const ultimateReady = full && h.cooldowns.ultimate <= 0;
     p.energyShown = expDecay(p.energyShown, h.energy / 100, 14, dt);
-    const eWidth = BAR_W * p.energyShown;
-    p.energy.width = eWidth;
-    p.energy.setFillStyle(full ? (pulseWave > 0.5 ? 0x9ff8ff : h.def.color) : 0x3ad6ff);
-    if (p.energySheen) {
-      if (eWidth > 24) {
-        const sweep = (this.time.now * 0.16) % eWidth;
-        p.energySheen.setX(p.energy.x + sweep).setVisible(true).setAlpha(full ? 0.78 : 0.45);
-      } else {
-        p.energySheen.setVisible(false);
-      }
-    }
+    p.energy.width = BAR_W * p.energyShown;
+    p.energy.setFillStyle(full ? MINT : skinCol);
     this.setTextFast(
       p.energyText,
-      full ? (h.overdriveTimer > 0 ? "⚡ OVERDRIVE + TUYỆT KỸ!" : "⚡ TUYỆT KỸ SẴN SÀNG!") : h.overdriveTimer > 0 ? `⚡ OVERDRIVE · NL ${Math.floor(h.energy)}` : `NĂNG LƯỢNG ${Math.floor(h.energy)}`,
-      full || h.overdriveTimer > 0 ? "#9ff8ff" : "#7dd3fc",
+      ultimateReady ? "TUYỆT KỸ SẴN SÀNG" : `NL ${Math.floor(h.energy)}%`,
+      ultimateReady ? "#7af3f1" : "#a8c6d8",
     );
+    this.setTextFast(p.playerTag, h.counterReady ? "PHẢN KÍCH" : `P${h.index + 1}`, h.counterReady ? "#ffc276" : hex(skinCol));
     p.portrait.setAlpha(h.dead ? 0.35 : 1);
     if (p.coinText) this.setTextFast(p.coinText, String(this.game_.pendingCoins));
 
@@ -588,7 +622,7 @@ export class UIScene extends Phaser.Scene {
 
     for (const s of p.slots) {
       if (s.slot === "basic") continue;
-      const skill = h.def.skills[s.slot];
+      const skill = h.skill(s.slot);
       const cd = h.cooldowns[s.slot];
       const max = skill.cooldown * (s.slot === "ultimate" ? 1 : h.mods.cooldown);
       const lacking = h.energy < skill.cost;
@@ -623,7 +657,7 @@ export class UIScene extends Phaser.Scene {
         }
       }
       if (s.lastReady !== ready) {
-        s.frame.setStrokeStyle(ready ? 3 : 2, ready ? 0xffffff : s.slot === "ultimate" ? 0x9ff8ff : skinCol, ready ? 0.98 : 0.72);
+        s.frame.setStrokeStyle(ready ? 2 : 1, ready ? MINT : s.slot === "ultimate" ? 0xa4b9c5 : EDGE, ready ? 0.98 : 0.72);
         s.lastReady = ready;
       }
     }
@@ -635,44 +669,37 @@ export class UIScene extends Phaser.Scene {
     if (!boss) return;
     const y = GAME_HEIGHT - 44;
     const root = this.add.container(GAME_WIDTH / 2, y);
-    const frame = this.add.graphics();
-    const pts = [
-      { x: -326, y: -18 },
-      { x: 326, y: -18 },
-      { x: 338, y: 0 },
-      { x: 326, y: 18 },
-      { x: -326, y: 18 },
-      { x: -338, y: 0 },
-    ];
-    frame.fillStyle(0x030812, 0.9).fillPoints(pts, true);
-    frame.lineStyle(2.2, 0xb06cff, 0.9).strokePoints(pts, true);
-    const trail = this.add.rectangle(-310, -3, 620, 14, 0xffffff, 0.75).setOrigin(0, 0.5);
-    const fill = this.add.rectangle(-310, -3, 620, 14, 0xb06cff).setOrigin(0, 0.5);
-    const gloss = this.add.rectangle(-310, -8, 620, 4, 0xffffff, 0.2).setOrigin(0, 0.5);
-    const midTick = this.add.rectangle(0, -3, 2, 16, 0x02070d, 0.85);
-    const postureFill = this.add.rectangle(-310, 9, 620, 4.5, 0xffa500).setOrigin(0, 0.5);
-    const nameLbl = text(this, 0, -32, `☠ ${boss.def.name.toUpperCase()}`, 18, "#f0dbff", "900").setOrigin(0.5);
-    const statusTag = text(this, 312, -32, "", 14, "#ff4d6d", "900").setOrigin(1, 0.5);
-    root.add([frame, trail, fill, gloss, midTick, postureFill, nameLbl, statusTag]);
+    const encounter = boss instanceof OperationBoss ? boss : undefined;
+    const tint = encounter?.profile.palette.main ?? (boss.def.type === "archon_zero" ? 0xc168f4 : 0xff936d);
+    const frame = plate(this.add.graphics(), -328, -37, 656, 61, tint);
+    const track = this.add.rectangle(-310, 1, 620, 8, 0x2b2a37).setOrigin(0, 0.5);
+    const trail = this.add.rectangle(-310, 1, 620, 8, 0xfae0dd, 0.75).setOrigin(0, 0.5);
+    const fill = this.add.rectangle(-310, 1, 620, 8, tint).setOrigin(0, 0.5);
+    const ticks = (encounter ? OPERATION_PHASE_GATES : [0.5]).map((ratio) =>
+      this.add.rectangle(-310 + 620 * ratio, 1, encounter ? 2 : 1, 10, INK, 0.9),
+    );
+    const postureFill = this.add.rectangle(-310, 12, 620, 2, MINT).setOrigin(0, 0.5);
+    const nameLbl = text(this, -310, -18, boss.def.name.toUpperCase(), 15, "#f4ebfb", "900").setOrigin(0, 0.5);
+    const statusTag = text(this, 310, -18, "", 12, "#ff887d", "900").setOrigin(1, 0.5);
+    root.add([frame, track, trail, fill, ...ticks, postureFill, nameLbl, statusTag]);
+    const cueTag = encounter ? text(this, 0, -49, "", 16, "#f6edff", "900").setOrigin(0.5) : undefined;
+    if (cueTag) root.add(cueTag);
     root.setAlpha(0).setY(y + 20);
     this.tweens.add({ targets: root, alpha: 1, y, duration: 360, ease: "Cubic.easeOut" });
-    this.bossBar = { root, fill, trail, postureFill, statusTag, boss, t: 1, hpShown: 1, postureShown: 1 };
+    this.bossBar = { root, fill, trail, postureFill, statusTag, cueTag, boss, t: 1, hpShown: 1, postureShown: 1 };
   }
 
   // ---------- announcements ----------
 
   banner(title: string, sub: string, color: number) {
-    const root = this.add.container(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60).setDepth(50);
-    const band = this.add.rectangle(0, 0, GAME_WIDTH, 150, 0x02070d, 0.75);
-    const line1 = this.add.rectangle(0, -75, GAME_WIDTH, 3, color);
-    const line2 = this.add.rectangle(0, 75, GAME_WIDTH, 3, color);
-    const t = text(this, 0, sub ? -18 : 0, title, 64, hex(color), "900").setOrigin(0.5);
-    const s = text(this, 0, 42, sub, 24, "#eaf8ff", "700").setOrigin(0.5);
-    root.add([band, line1, line2, t, s]);
-    root.setScale(1, 0);
-    this.tweens.add({ targets: root, scaleY: 1, duration: 180, ease: "Back.easeOut" });
-    this.tweens.add({ targets: t, x: { from: -60, to: 0 }, duration: 400, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: root, alpha: 0, delay: 1600, duration: 300, onComplete: () => root.destroy() });
+    const root = this.add.container(GAME_WIDTH / 2, 206).setDepth(50).setAlpha(0);
+    const t = text(this, 0, sub ? -13 : 0, title, 32, "#eef8fb", "900").setOrigin(0.5);
+    const s = text(this, 0, 21, sub, 15, "#b7cad5", "700").setOrigin(0.5);
+    const width = Math.min(1100, Math.max(402, t.width + 64, s.width + 64));
+    const band = plate(this.add.graphics(), -width / 2, -43, width, 86, color);
+    root.add([band, t, s]);
+    this.tweens.add({ targets: root, alpha: 1, y: 219, duration: 210, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: root, alpha: 0, y: 203, delay: 1350, duration: 220, onComplete: () => root.destroy() });
   }
 
   toast(message: string) {
@@ -680,13 +707,11 @@ export class UIScene extends Phaser.Scene {
     while (this.activeToasts.length >= 2) {
       this.activeToasts.shift()?.destroy();
     }
-    this.activeToasts.forEach((item, idx) => {
-      const targetY = 100 + (this.activeToasts.length - idx) * 32;
-      this.tweens.add({ targets: item, y: targetY, duration: 150, ease: "Cubic.easeOut" });
-    });
-    const t = text(this, GAME_WIDTH / 2, 118, message, 24, "#ffffff", "900").setOrigin(0.5).setAlpha(0).setDepth(40);
+    const y = this.game_.mode === "training" ? 604 : 102;
+    this.activeToasts.forEach((item, idx) => item.setY(y + (this.activeToasts.length - idx) * 25));
+    const t = text(this, GAME_WIDTH / 2, y, message, 16, "#ebf5f7", "800").setOrigin(0.5).setAlpha(0).setDepth(40);
     this.activeToasts.push(t);
-    this.tweens.add({ targets: t, alpha: 1, y: 100, duration: 200 });
+    this.tweens.add({ targets: t, alpha: 1, duration: 180 });
     this.tweens.add({
       targets: t,
       alpha: 0,
@@ -784,147 +809,45 @@ export class UIScene extends Phaser.Scene {
   }
 
   private cutin(hero: Hero, skill: SkillDef) {
-    const fromLeft = hero.index === 0;
     this.activeCutin?.destroy();
-    const root = this.add.container(0, GAME_HEIGHT / 2).setDepth(65);
-    this.activeCutin = root;
-    const dir = fromLeft ? 1 : -1;
+    this.skillCallouts[hero.index]?.destroy();
+    this.skillCallouts[hero.index] = undefined;
+    const left = hero.index === 0;
+    const direction = left ? 1 : -1;
     const skin = getHeroSkinDisplay(hero.def, hero.skinId);
-    const col = skin.color;
-    const artKey = hasTex(this, skin.artKey) ? skin.artKey : `${hero.def.id}_art`;
+    const x = left ? 24 : GAME_WIDTH - 604;
+    const root = this.add.container(x - direction * 65, 176).setDepth(65).setAlpha(0);
+    this.activeCutin = root;
 
-    // Cinematic letterbox bars framing top and bottom of screen
-    const topBar = this.add.rectangle(GAME_WIDTH / 2, -GAME_HEIGHT / 2 - 28, GAME_WIDTH, 56, 0x02070d, 0.9).setDepth(64);
-    const botBar = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 28, GAME_WIDTH, 56, 0x02070d, 0.9).setDepth(64);
-    root.add([topBar, botBar]);
-    this.tweens.add({ targets: topBar, y: -GAME_HEIGHT / 2 + 24, duration: 150, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: botBar, y: GAME_HEIGHT / 2 - 24, duration: 150, ease: "Cubic.easeOut" });
-
-    // Dynamic slanted diagonal splash ribbon
-    const ribbon = this.add.graphics();
-    const skew = 48 * dir;
-    ribbon.fillStyle(0x030914, 0.92);
-    ribbon.fillPoints(
-      [
-        { x: -40, y: -118 - skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: -118 + skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: 118 + skew * 0.25 },
-        { x: -40, y: 118 - skew * 0.25 },
-      ],
-      true,
-    );
-    ribbon.fillStyle(col, 0.24);
-    ribbon.fillPoints(
-      [
-        { x: -40, y: -96 - skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: -96 + skew * 0.25 },
-        { x: GAME_WIDTH + 40, y: 96 + skew * 0.25 },
-        { x: -40, y: 96 - skew * 0.25 },
-      ],
-      true,
-    );
-    ribbon.lineStyle(4, col, 0.98);
-    ribbon.lineBetween(-40, -118 - skew * 0.25, GAME_WIDTH + 40, -118 + skew * 0.25);
-    ribbon.lineBetween(-40, 118 - skew * 0.25, GAME_WIDTH + 40, 118 + skew * 0.25);
-    ribbon.lineStyle(2, 0xffffff, 0.9);
-    ribbon.lineBetween(-40, -100 - skew * 0.25, GAME_WIDTH + 40, -100 + skew * 0.25);
-    ribbon.lineBetween(-40, 100 - skew * 0.25, GAME_WIDTH + 40, 100 + skew * 0.25);
-    root.add(ribbon);
-
-    // High-speed kinetic energy streaks across the ribbon
-    for (let i = 0; i < 14; i += 1) {
-      const sy = -84 + (i / 13) * 168;
-      const sx = fromLeft ? -180 - i * 55 : GAME_WIDTH + 180 + i * 55;
-      const streak = this.add
-        .image(sx, sy, "streak")
-        .setTint(i % 3 === 0 ? 0xffffff : col)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(2.6 + (i % 3) * 0.7, 0.35 + (i % 2) * 0.24);
-      root.add(streak);
-      this.tweens.add({
-        targets: streak,
-        x: fromLeft ? GAME_WIDTH + 220 : -220,
-        duration: 360 + (i % 4) * 55,
-        delay: (i % 4) * 30,
-        ease: "Cubic.easeOut",
-      });
+    const backdrop = plate(this.add.graphics(), 0, 0, 580, 132, skin.color);
+    const artX = left ? 82 : 498;
+    const glow = this.add.image(artX, 65, "glow")
+      .setTint(skin.color).setScale(1.42).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
+    const portraitKey = hasTex(this, skin.artKey) ? skin.artKey : heroArtKey(hero.def.id, "default");
+    const art = addImg(this, artX, 62, portraitKey).setFlipX(!left);
+    art.setScale(Math.min(164 / art.width, 160 / art.height));
+    const labelX = left ? 172 : 408;
+    const align = left ? 0 : 1;
+    const identity = (skin.signature ? skin.name : hero.def.name).toUpperCase();
+    const label = text(this, labelX, 36, `TUYỆT KỸ  /  ${identity}`, 13, hex(skin.light), "800").setOrigin(align, 0.5);
+    const name = text(this, labelX, 72, (skin.signature?.name ?? skill.name).toUpperCase(), 31, "#f5fcff", "900").setOrigin(align, 0.5);
+    const nameWidth = skin.signature ? 360 : 385;
+    name.setScale(Math.min(1, nameWidth / name.width));
+    const track = this.add.rectangle(left ? labelX : labelX - 360, 105, 360, 2, EDGE).setOrigin(0, 0.5);
+    const line = this.add.rectangle(track.x, 105, 360, 2, skin.color).setOrigin(0, 0.5);
+    root.add([backdrop, glow, art, label, name, track, line]);
+    if (skin.signature) {
+      const crest = skinCrestKey(skin.skinId);
+      if (hasTex(this, crest)) {
+        const badge = addImg(this, left ? 538 : 42, 36, crest).setDisplaySize(41, 41);
+        root.add(badge);
+      }
     }
 
-    // Elemental crest sigil + unclipped HD hero splash (or Legendary Skin splash!) + chromatic echo
-    const artX = fromLeft ? 235 : GAME_WIDTH - 235;
-    const halo = this.add
-      .image(artX, 0, "glow")
-      .setTint(col)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(4.4, 3.0)
-      .setAlpha(0.8);
-    const runeKeyCutin = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
-    const sigil = hasTex(this, runeKeyCutin)
-      ? addImg(this, artX, 0, runeKeyCutin)
-          .setTint(col)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setScale(runeKeyCutin === "fx_arcane_rune" ? 0.98 : 0.72)
-          .setAlpha(0.62)
-      : undefined;
-    if (sigil) this.tweens.add({ targets: sigil, rotation: dir * 1.8, duration: 900 });
-
-    const ghost = addImg(this, artX - 26 * dir, 14, artKey)
-      .setScale(0.68)
-      .setFlipX(!fromLeft)
-      .setTintFill(col)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.45);
-    const art = addImg(this, artX, 14, artKey)
-      .setScale(0.64)
-      .setFlipX(!fromLeft);
-    const visH = Math.min(art.height, Math.round(art.height * 0.84));
-    art.setCrop(0, 0, art.width, visH);
-    ghost.setCrop(0, 0, ghost.width, visH);
-
-    // HD Painted Ultimate Medallion Emblem + Slammed Anime Typography
-    const badgeX = fromLeft ? 452 : GAME_WIDTH - 452;
-    const ultSigil = hasTex(this, runeKeyCutin)
-      ? addImg(this, badgeX, 4, runeKeyCutin).setTint(skin.light).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKeyCutin === "fx_arcane_rune" ? 0.44 : 0.32).setAlpha(0.85)
-      : undefined;
-    if (ultSigil) this.tweens.add({ targets: ultSigil, rotation: -dir * 2.4, duration: 900 });
-    const ultBezel = this.add.rectangle(badgeX, 4, 84, 84, 0x030a16, 0.96).setStrokeStyle(3, col, 0.98);
-    const ultIcon = addImg(this, badgeX, 4, `${hero.def.id}_icon_ultimate`).setDisplaySize(78, 78);
-
-    const textX = fromLeft ? 514 : GAME_WIDTH - 514;
-    const alignOrigin = fromLeft ? 0 : 1;
-    const subLabel = skin.isSkin
-      ? `★ ${skin.name.toUpperCase()} · ${hero.def.name.toUpperCase()}`
-      : `⚡ TUYỆT KỸ · ${hero.def.name.toUpperCase()}`;
-    const sub = text(this, textX + 2 * dir, -54, subLabel, 20, hex(skin.light), "900").setOrigin(alignOrigin, 0.5);
-    const name = this.add
-      .text(textX, 6, skill.name.toUpperCase(), {
-        fontFamily: FONT,
-        fontSize: "52px",
-        fontStyle: "900",
-        color: "#ffffff",
-        stroke: "#030710",
-        strokeThickness: 8,
-      })
-      .setOrigin(alignOrigin, 0.5)
-      .setScale(1.42)
-      .setAlpha(0.1);
-    name.setShadow(0, 0, hex(col), 16, true, true);
-    const roleTag = text(this, textX + 4 * dir, 60, skill.desc, 16, "#d6eefc", "700").setOrigin(alignOrigin, 0.5);
-
-    root.add([halo, ...(sigil ? [sigil] : []), ghost, art, ...(ultSigil ? [ultSigil] : []), ultBezel, ultIcon, sub, name, roleTag]);
-    root.setX(fromLeft ? -480 : 480);
-    this.tweens.add({ targets: root, x: 0, duration: 120, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: name, scale: 1, alpha: 1, delay: 45, duration: 160, ease: "Back.easeOut" });
-    this.tweens.add({ targets: [ultBezel, ultIcon], scaleX: { from: 1.35, to: 1 }, scaleY: { from: 1.35, to: 1 }, delay: 35, duration: 180, ease: "Back.easeOut" });
-    this.tweens.add({ targets: art, x: artX + 38 * dir, scale: 0.7, duration: 880, ease: "Quad.easeOut" });
-    this.tweens.add({ targets: ghost, x: artX + 66 * dir, alpha: 0, duration: 540, ease: "Quad.easeOut" });
-    this.tweens.add({ targets: topBar, y: -GAME_HEIGHT / 2 - 36, delay: 900, duration: 180 });
-    this.tweens.add({ targets: botBar, y: GAME_HEIGHT / 2 + 36, delay: 900, duration: 180 });
+    this.tweens.add({ targets: root, alpha: 1, x, duration: 140, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: line, scaleX: 0, duration: 700, ease: "Sine.easeOut" });
     this.tweens.add({
-      targets: root,
-      alpha: 0,
-      delay: 920,
-      duration: 190,
+      targets: root, x: x + direction * 30, alpha: 0, delay: 690, duration: 180,
       onComplete: () => {
         if (this.activeCutin === root) this.activeCutin = undefined;
         root.destroy();
@@ -935,21 +858,24 @@ export class UIScene extends Phaser.Scene {
   // ---------- overlays ----------
 
   private dim() {
-    return this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.78).setInteractive();
+    return this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x060b13, 0.85).setInteractive();
   }
 
   private closeOverlay() {
     this.overlay?.group.destroy();
     this.overlay?.root.destroy();
     this.overlay = undefined;
+    setTouchOverlayHidden(false);
   }
 
   private openPause() {
     if (this.overlay) return;
+    setTouchOverlayHidden(true);
     this.scene.pause(this.targetScene);
     const root = this.add.container(0, 0).setDepth(100);
     root.add(this.dim());
-    root.add(text(this, GAME_WIDTH / 2, 130, "TẠM DỪNG", 56, "#9ff8ff", "900").setOrigin(0.5));
+    root.add(plate(this.add.graphics(), 188, 91, 904, 518, MINT));
+    root.add(text(this, 219, 120, "TẠM DỪNG", 44, "#eff9fc", "900"));
     
     const resume = () => {
       this.closeOverlay();
@@ -969,30 +895,73 @@ export class UIScene extends Phaser.Scene {
       voiceBtn.setCaption(`Giọng nói: ${voice.isEnabled() ? "BẬT" : "TẮT"}`);
     });
     voiceBtn.setCaption(`Giọng nói: ${voice.isEnabled() ? "BẬT" : "TẮT"}`);
+    const graphicsBtn = new Button(this, bx, 560, 320, 52, "", () => {
+      const quality = loadSettings().graphicsQuality === "high" ? "balanced" : "high";
+      saveSettings({ graphicsQuality: quality });
+      graphicsBtn.setCaption(quality === "high" ? "Hiệu ứng: ĐẦY ĐỦ" : "Hiệu ứng: TỐI ƯU");
+    });
+    graphicsBtn.setCaption(loadSettings().graphicsQuality === "high" ? "Hiệu ứng: ĐẦY ĐỦ" : "Hiệu ứng: TỐI ƯU");
     const buttons = [
       new Button(this, bx, 260, 320, 52, "Tiếp tục", resume),
       new Button(this, bx, 320, 320, 52, "Chơi lại", () => this.restart()),
-      new Button(this, bx, 380, 320, 52, "Về menu", () => this.toMenu()),
+      new Button(this, bx, 380, 320, 52, this.game_.expedition ? "Về điểm xuất phát" : this.game_.operation ? "Về bảng điều phối" : "Về menu", () => this.toMenu()),
       mute,
       voiceBtn,
+      graphicsBtn,
     ];
     root.add(buttons);
 
     // Right column: Armor Cores & Active Synergies
     const sx = 840;
     const sy = 220;
-    const bgPlate = this.add.rectangle(sx, sy + 130, 480, 340, 0x061524, 0.88).setStrokeStyle(2, 0x244868);
-    root.add(bgPlate);
-    root.add(text(this, sx, sy - 15, "LÕI GIÁP & CỘNG HƯỞNG", 22, "#ffe45c", "900").setOrigin(0.5));
+    const operation = this.game_.operation;
+    const expedition = this.game_.expedition;
+    root.add(plate(this.add.graphics(), sx - 240, sy - 29, 450, 336, AMBER));
+    root.add(text(this, sx - 218, sy - 8, expedition ? "HÀNH TRÌNH" : operation ? "NHIỆM VỤ" : this.game_.mode === "rift" ? "KHẾ ƯỚC" : "LÕI GIÁP & CỘNG HƯỞNG", 18, "#ffc276", "900"));
 
     const hero = this.game_.heroes[0];
-    if (hero) {
-      const cores = hero.equippedCores || [];
+    if (expedition) {
+      const sector = expedition.sector;
+      root.add([
+        text(this, sx - 218, sy + 43, sector.name, 22, hex(sector.color), "900"),
+        text(this, sx - 218, sy + 82, sector.summary, 16, "#d5e4ef", "600").setWordWrapWidth(390, true),
+        text(this, sx - 218, sy + 154, `Chặng ${expedition.history.length}/${EXPEDITION_LENGTH}  ·  Xu đã gom ${this.game_.pendingCoins}`, 16, "#ffd3a5", "800"),
+      ]);
+      const installed = hero.coreEffects.loadout.map(({ core, rank }) => `${core.name} ${CORE_RANK_LABEL[rank]}`).join("  ·  ");
+      root.add(text(this, sx - 218, sy + 209, installed, 14, "#aec6d5", "700").setWordWrapWidth(389));
+    } else if (operation) {
+      const def = operation.definition;
+      root.add([
+        text(this, sx - 218, sy + 43, def.name, 22, hex(def.color), "900"),
+        text(this, sx - 218, sy + 86, def.description, 17, "#d5e4ef", "600").setWordWrapWidth(390, true),
+        text(this, sx - 218, sy + 181, operation.status, 15, "#f2f8fa", "700"),
+        text(this, sx - 218, sy + 224, `${operation.rules.name}  ·  Còn ${operationClock(operation.remaining)}`, 18, hex(operation.rules.color), "900"),
+      ]);
+      const core = hero?.equippedCores[0];
+      if (core) {
+        const rank = hero.coreEffects.rank(core.id) ?? 1;
+        const cores = hero.equippedCores.length;
+        root.add(text(this, sx - 218, sy + 270, `${core.name}  ·  Cấp ${CORE_RANK_LABEL[rank]}${cores > 1 ? `  ·  +${cores - 1} lõi` : ""}`, 15, hex(CORE_FAMILIES[core.tags[0]].color), "800"));
+      }
+    } else if (hero && this.game_.mode === "rift") {
+      const pacts = this.game_.riftPacts;
+      if (!pacts.length) root.add(text(this, sx - 218, sy + 49, "Chọn khế ước sau đợt 1 và đợt 3.", 15, "#a9bdc9", "700"));
+      pacts.forEach((pact, index) => {
+        const y = sy + 49 + index * 89;
+        root.add([
+          text(this, sx - 218, y, pact.name, 18, hex(pact.accent), "900"),
+          text(this, sx - 218, y + 28, pact.gain, 14, "#eaf5f7", "700"),
+          text(this, sx - 218, y + 48, pact.cost, 14, "#ffafbb", "700"),
+        ]);
+      });
+    } else if (hero) {
+      const cores = hero.equippedCores;
       if (cores.length === 0) {
-        root.add(text(this, sx, sy + 60, "Chưa trang bị Lõi Giáp nào.\n(Hoàn thành màn chơi để nhận Lõi Chiến Thuật)", 16, "#7f95a8", "700").setOrigin(0.5));
+        root.add(text(this, sx - 218, sy + 49, "Bạn chưa lắp lõi giáp.\nHoàn thành màn để nhận lõi chiến thuật.", 15, "#a9bdc9", "700"));
       } else {
-        const coreNames = cores.map((c) => `[${c.rarity.toUpperCase()}] ${c.name} (${c.tags.join(",")})`).join("\n");
-        root.add(this.add.text(sx - 220, sy + 20, "Lõi đang lắp:\n" + coreNames, {
+        const shown = hero.coreEffects.loadout.slice(-5);
+        const coreNames = shown.map(({ core, rank }) => `Cấp ${CORE_RANK_LABEL[rank]} · ${core.name}`).join("\n");
+        root.add(this.add.text(sx - 220, sy + 20, `Lõi đang lắp · ${cores.length}\n` + coreNames, {
           fontFamily: FONT,
           fontSize: "14px",
           color: "#9ff8ff",
@@ -1001,7 +970,7 @@ export class UIScene extends Phaser.Scene {
 
         const synergies = getActiveSynergies(cores);
         const synText = synergies.length > 0
-          ? synergies.map((s) => `✦ ${s.tag} (${s.count}): ${s.description}`).join("\n\n")
+          ? synergies.map((s) => `${CORE_FAMILIES[s.tag].name} (${s.count}) · ${s.description}`).join("\n\n")
           : "Chưa đủ lõi cùng hệ để kích hoạt Cộng Hưởng (cần ít nhất 2 lõi cùng tag)";
 
         root.add(this.add.text(sx - 220, sy + 140, "Cộng hưởng kích hoạt:\n" + synText, {
@@ -1026,66 +995,170 @@ export class UIScene extends Phaser.Scene {
     root.once("destroy", () => this.pauseKeys.forEach((k) => k.off("down", onKey)));
   }
 
-  private openCoreUpgrade(choices: ArmorCore[]) {
+  private openRiftContract(choices: readonly RiftContract[]) {
+    if (this.overlay) return;
+    setTouchOverlayHidden(true);
     this.scene.pause(this.targetScene);
     const root = this.add.container(0, 0).setDepth(100);
     root.add(this.dim());
-    root.add(text(this, GAME_WIDTH / 2, 110, "CHỌN LÕI GIÁP CHIẾN THUẬT", 46, "#ffe45c", "900").setOrigin(0.5));
-    root.add(text(this, GAME_WIDTH / 2, 160, "Ghép các lõi cùng Hệ để kích hoạt Cộng Hưởng (Synergy) cực mạnh!", 18, "#9fb8cc", "700").setOrigin(0.5));
-
-    const hero = this.game_.heroes[0];
-    const currentCores = hero ? (hero.equippedCores || []) : [];
-
-    const buttons = choices.map((c, i) => {
-      const x = GAME_WIDTH / 2 + (i - 1) * 350;
-      const rColor = RARITY_COLORS[c.rarity];
-      const card = new Button(this, x, 390, 320, 360, "", () => {
+    const wave = this.game_.waveIndex + 1;
+    root.add([
+      text(this, GAME_WIDTH / 2, 86, `KHE NỨT  /  QUA ĐỢT ${wave}`, 14, "#c888ff", "900").setOrigin(0.5),
+      text(this, GAME_WIDTH / 2, 129, "KÝ KHẾ ƯỚC", 50, "#f7ecff", "900").setOrigin(0.5),
+      text(this, GAME_WIDTH / 2, 178, "Chọn một lợi thế và chấp nhận cái giá cho phần còn lại của lượt.", 16, "#c7bed9", "700").setOrigin(0.5),
+    ]);
+    const cards = choices.map((choice, index) => {
+      const card = new Button(this, GAME_WIDTH / 2 + (index - 1) * 326, 375, 300, 294, "", () => {
+        if (!this.game_.chooseRiftContract(choice.id)) return;
         this.closeOverlay();
         this.scene.resume(this.targetScene);
-        this.game_.chooseArmorCore(c);
-      }, rColor.main, true);
-
-      // Check current synergy progress for this core's tags
-      const tagHints = c.tags.map((tag) => {
-        const matchingCount = currentCores.filter((ec) => ec.tags.includes(tag)).length;
-        const nextCount = matchingCount + 1;
-        if (nextCount >= 4) return `⚡ ${tag}: ĐẠT CẤP MAX (4)`;
-        if (nextCount >= 2) return `⚡ ${tag}: KÍCH HOẠT (${nextCount}/4)`;
-        return `${tag}: (1/2 để kích hoạt)`;
-      }).join("\n");
-
+      }, choice.accent, true);
+      const jewel = this.add.graphics();
+      jewel.fillStyle(choice.accent, 0.11).fillCircle(0, -79, 42);
+      jewel.lineStyle(1, choice.accent, 0.64).strokeCircle(0, -79, 43);
+      const icon = addImg(this, 0, -79, choice.icon);
+      icon.setScale(Math.min(54 / icon.width, 54 / icon.height));
       card.add([
-        text(this, 0, -140, `[ ${c.rarity.toUpperCase()} ]`, 14, hex(rColor.main), "900").setOrigin(0.5),
-        text(this, 0, -100, c.name, 22, "#ffffff", "900").setOrigin(0.5),
-        text(this, 0, -65, `Hệ: ${c.tags.join(" • ")}`, 15, "#7dffb0", "800").setOrigin(0.5),
-        this.add.text(0, 10, c.desc, {
-          fontFamily: FONT,
-          fontSize: "16px",
-          color: "#e0eaf4",
-          align: "center",
-          wordWrap: { width: 280 },
-          lineSpacing: 4,
-        }).setOrigin(0.5),
-        this.add.text(0, 115, tagHints, {
-          fontFamily: FONT,
-          fontSize: "13px",
-          color: hex(rColor.main),
-          align: "center",
-          wordWrap: { width: 280 },
-          lineSpacing: 2,
-        }).setOrigin(0.5),
+        jewel, icon,
+        text(this, 0, -13, choice.name, 19, "#f4edf8", "900").setOrigin(0.5),
+        this.add.rectangle(0, 24, 244, 1, choice.accent, 0.35),
+        text(this, -123, 44, "LỢI THẾ", 11, hex(choice.accent), "900"),
+        text(this, -123, 62, choice.gain, 13, "#f2f5ff", "800"),
+        text(this, -123, 92, "ĐÁNH ĐỔI", 11, "#ff9caa", "900"),
+        text(this, -123, 110, choice.cost, 13, "#ffcad3", "700"),
       ]);
       return card;
     });
-
-    root.add(buttons);
-    root.add(text(this, GAME_WIDTH / 2, 640, "A/D chọn · J/Enter xác nhận", 16, "#7f95a8", "700").setOrigin(0.5));
-    const group = new ButtonGroup(this, buttons, true);
+    root.add(cards);
+    root.add(text(this, GAME_WIDTH / 2, 553, "A / D chọn   ·   Enter xác nhận", 14, "#c7bed9", "700").setOrigin(0.5));
+    const back = new Button(this, GAME_WIDTH / 2, 618, 190, 38, "Rời Khe Nứt", () => this.toMenu(), RIFT_ACCENT, true);
+    root.add(back);
+    const group = new ButtonGroup(this, cards, true);
     group.reset();
     this.overlay = { root, group };
   }
 
+  private openCoreUpgrade(draft: CoreDraftOptions) {
+    this.closeOverlay();
+    setTouchOverlayHidden(true);
+    this.scene.pause(this.targetScene);
+    const root = this.add.container(0, 0).setDepth(100);
+    root.add(this.dim().setAlpha(0.89));
+    const game = this.game_;
+    const caption = game.expedition ? `TRẠM TIẾP TẾ  ·  CHẶNG ${game.expedition.cleared}/${EXPEDITION_LENGTH}`
+      : game.operation ? "TRẠM TIẾP TẾ TRƯỚC TRẬN BOSS"
+      : game.phase !== "upgrade" ? "THƯỞNG TỪ CỔNG THỜI GIAN"
+      : game.mode === "endless" ? "MỐC TIẾP TẾ VÔ TẬN" : "ĐÃ VƯỢT MÀN";
+    const center = GAME_WIDTH / 2;
+    root.add([
+      this.add.rectangle(center, 72, 714, 128, 0x080f1b, 0.98),
+      text(this, center, 36, caption, 13, "#a4e0e0", "800").setOrigin(0.5).setLetterSpacing(2),
+      text(this, center, 53, "XƯỞNG LÕI GIÁP", 41, "#f0f9ff", "900").setOrigin(0.5, 0),
+      text(this, center, 109, "Chọn một nâng cấp cho lượt này   ·   Cộng hưởng ở mốc 2 hoặc 4 lõi cùng hệ", 14, "#b3c6d6", "700").setOrigin(0.5),
+    ]);
+    let upgrades = draft.choices.length === 0;
+    let page = 0;
+    let content: Phaser.GameObjects.Container | undefined;
+    let buttons: Button[] = [];
+    const select = (core: ArmorCore) => {
+      if (!(upgrades ? game.upgradeArmorCore(core) : game.chooseArmorCore(core))) return;
+      this.closeOverlay();
+      game.resumeFromPause();
+      this.scene.resume(this.targetScene);
+    };
+    const setTab = (upgrade: boolean) => {
+      if (upgrades === upgrade || (upgrade ? draft.upgrades : draft.choices).length === 0) return;
+      upgrades = upgrade;
+      page = 0;
+      render();
+    };
+    const addTab = new Button(this, center - 114, 151, 216, 42, `Lắp mới · ${draft.choices.length}`, () => setTab(false), 0x7af3f1, true);
+    const upgradeTab = new Button(this, center + 114, 151, 216, 42, `Tăng cấp · ${draft.upgrades.length}`, () => setTab(true), 0xffd58d, true);
+    addTab.setAlpha(draft.choices.length ? 1 : 0.55);
+    upgradeTab.setAlpha(draft.upgrades.length ? 1 : 0.55);
+    root.add([addTab, upgradeTab]);
+
+    const changePage = (offset: number) => {
+      const pages = Math.ceil(draft.upgrades.length / 3);
+      if (!upgrades || pages < 2) return;
+      page = (page + offset + pages) % pages;
+      render();
+    };
+    const render = () => {
+      this.overlay?.group.destroy();
+      content?.destroy();
+      content = this.add.container();
+      root.add(content);
+      addTab.setSelected(!upgrades);
+      upgradeTab.setSelected(upgrades);
+      const entries = upgrades ? draft.upgrades.slice(page * 3, page * 3 + 3) : draft.choices;
+      buttons = buildCoreDraftCards(this, content, entries, game.heroes, select);
+      const group = new ButtonGroup(this, buttons, true);
+      group.reset();
+      this.overlay = { root, group };
+      const touch = window.matchMedia("(pointer: coarse)").matches;
+      const guide = touch ? "Chạm vào lõi để xác nhận" : "Tab đổi lựa chọn   ·   1–3 chọn nhanh   ·   A/D và Enter";
+      content.add(text(this, center, 674, guide, 14, "#b2c4d3", "700").setOrigin(0.5));
+      const pages = Math.ceil(draft.upgrades.length / 3);
+      if (upgrades && pages > 1) {
+        content.add([
+          new Button(this, 240, 674, 158, 34, "‹ Trang trước", () => changePage(-1), 0xffd58d, true),
+          new Button(this, 1040, 674, 158, 34, `Trang ${page + 1}/${pages} ›`, () => changePage(1), 0xffd58d, true),
+        ]);
+      }
+    };
+    render();
+    root.setAlpha(0);
+    this.tweens.add({ targets: root, alpha: 1, duration: 210, ease: "Sine.easeOut" });
+    const keyboard = this.input.keyboard;
+    const quickPick = (event: KeyboardEvent) => {
+      if (event.repeat || this.overlay?.root !== root) return;
+      if (event.code === "Tab") {
+        event.preventDefault();
+        setTab(!upgrades);
+        return;
+      }
+      if (event.code === "PageUp" || event.code === "PageDown") {
+        changePage(event.code === "PageUp" ? -1 : 1);
+        return;
+      }
+      const index = ["Digit1", "Digit2", "Digit3"].indexOf(event.code);
+      if (index >= 0) buttons[index]?.press();
+    };
+    keyboard?.on("keydown", quickPick);
+    root.once("destroy", () => keyboard?.off("keydown", quickPick));
+  }
+
+  private openExpeditionRoute() {
+    const game = this.game_;
+    const run = game.expedition;
+    if (!run) return;
+    this.closeOverlay();
+    setTouchOverlayHidden(true);
+    this.scene.pause(this.targetScene);
+    const root = this.add.container(0, 0).setDepth(100);
+    root.add(this.dim());
+    const buttons = buildExpeditionRoute(this, root, run, game.pendingCoins, (id) => {
+      if (!game.chooseExpeditionRoute(id)) return;
+      if (this.overlay?.root === root) this.closeOverlay();
+      game.resumeFromPause();
+      this.scene.resume(this.targetScene);
+    });
+    const group = new ButtonGroup(this, buttons, true);
+    group.reset();
+    this.overlay = { root, group };
+    const keyboard = this.input.keyboard;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || this.overlay?.root !== root) return;
+      const index = ["Digit1", "Digit2", "Digit3"].indexOf(event.code);
+      if (index >= 0 && index < run.choices.length) buttons[index].press();
+    };
+    keyboard?.on("keydown", onKey);
+    root.once("destroy", () => keyboard?.off("keydown", onKey));
+  }
+
   private openUpgrade(choices: Upgrade[]) {
+    setTouchOverlayHidden(true);
     this.scene.pause(this.targetScene);
     const root = this.add.container(0, 0).setDepth(100);
     root.add(this.dim());
@@ -1114,22 +1187,40 @@ export class UIScene extends Phaser.Scene {
 
   private openResult(r: ResultData) {
     this.closeOverlay();
-    if (r.mode !== "pk") saveBest(r.score);
-    const best = loadBest();
+    setTouchOverlayHidden(true);
+    if (r.mode !== "pk" && r.mode !== "operation" && r.mode !== "expedition") saveBest(r.score);
+    const best = r.mode === "rift" ? loadProgress().riftRecord.score : loadBest();
     const root = this.add.container(0, 0).setDepth(100);
     root.add(this.dim().setAlpha(0.85));
-    const color = r.win ? "#ffe45c" : "#ff5a6a";
-    root.add(text(this, GAME_WIDTH / 2, 170, r.title, 76, color, "900").setOrigin(0.5));
-    root.add(text(this, GAME_WIDTH / 2, 240, r.detail, 22, "#c8dcea", "700").setOrigin(0.5));
+    const operation = this.game_.operation;
+    const expedition = this.game_.expedition;
+    const accent = r.win ? operation ? MEDALS[operation.medal].color : AMBER : 0xff8b96;
+    root.add(plate(this.add.graphics(), 218, 113, GAME_WIDTH - 436, 462, accent));
+    root.add(text(this, GAME_WIDTH / 2, 170, r.title, operation || expedition ? 44 : 55, hex(accent), "900").setOrigin(0.5));
+    root.add(text(this, GAME_WIDTH / 2, 240, r.detail, operation || expedition ? 20 : 22, "#c8dcea", "700").setOrigin(0.5));
     if (r.mode !== "pk") {
       root.add(text(this, GAME_WIDTH / 2, 310, `ĐIỂM  ${r.score}`, 40, "#ffffff", "900").setOrigin(0.5));
-      root.add(text(this, GAME_WIDTH / 2, 356, r.score >= best && r.score > 0 ? "KỶ LỤC MỚI!" : `Kỷ lục: ${best}`, 20, "#9fe8ff", "800").setOrigin(0.5));
-      const lines = this.game_.heroes.map((h) => `P${h.index + 1} ${h.def.name}: ${h.kills} hạ gục`).join("     ");
-      root.add(text(this, GAME_WIDTH / 2, 396, lines, 18, "#9fb8cc", "700").setOrigin(0.5));
+      const record = operation && getOperationRecord(loadProgress(), operation.definition.id, operation.difficulty);
+      const frontierRecord = expedition && loadProgress().expeditionRecords[this.game_.heroIds[0]];
+      const recordLine = expedition
+        ? `Xa nhất ${frontierRecord?.farthest ?? 0}/${EXPEDITION_LENGTH} chặng  ·  Kỷ lục ${frontierRecord?.bestScore ?? 0}`
+        : operation
+        ? `${operation.rules.name}  ·  ${record ? `Kỷ lục ${record.bestTime}s` : "Chưa rút lui thành công"}`
+        : r.score >= best && r.score > 0 ? "KỶ LỤC MỚI!" : `Kỷ lục: ${best}`;
+      root.add(text(this, GAME_WIDTH / 2, 356, recordLine, 20, "#9fe8ff", "800").setOrigin(0.5));
+      const lines = expedition ? expedition.history.map((sector) => sector.name).join("  →  ")
+        : this.game_.heroes.map((h) => `P${h.index + 1} ${h.def.name}: ${h.kills} hạ gục`).join("     ");
+      root.add(text(this, GAME_WIDTH / 2, 396, lines, expedition ? 15 : 18, "#9fb8cc", "700").setOrigin(0.5));
+      const statsY = r.trophy ? 461 : 435;
+      const stats = `COMBO CAO NHẤT   ${this.game_.combatSys.peakCombo}    ·    NÉ HOÀN HẢO   ${this.game_.perfectDodges}`;
+      root.add(text(this, GAME_WIDTH / 2, statsY, stats, 13, "#adbecb", "800").setOrigin(0.5));
+      if (r.trophy) {
+        root.add(text(this, GAME_WIDTH / 2, 435, `CHIẾN LỢI PHẨM  ·  ${r.trophy.name}  ·  +${r.trophy.coins} xu`, 17, "#ffd695", "900").setOrigin(0.5));
+      }
     }
     const buttons = [
       new Button(this, GAME_WIDTH / 2 - 180, 500, 320, 60, "Chơi lại", () => this.restart()),
-      new Button(this, GAME_WIDTH / 2 + 180, 500, 320, 60, "Về menu", () => this.toMenu()),
+      new Button(this, GAME_WIDTH / 2 + 180, 500, 320, 60, expedition ? "Về điểm xuất phát" : operation ? "Về bảng điều phối" : "Về menu", () => this.toMenu()),
     ];
     root.add(buttons);
     root.setAlpha(0);
@@ -1147,7 +1238,7 @@ export class UIScene extends Phaser.Scene {
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
       this.closeOverlay();
       this.scene.stop(target);
-      setSceneFlag(next === "menu" ? "menu" : "game");
+      setSceneFlag(next === "menu" || next === "dispatch" || next === "frontier" ? "menu" : "game");
       this.scene.start(next, data);
     });
   }
@@ -1158,10 +1249,26 @@ export class UIScene extends Phaser.Scene {
       heroes: this.game_.heroIds,
       botDifficulty: this.game_.botDifficulty,
       handicaps: this.game_.handicaps,
+      trialSkin: this.game_.mode === "training" ? this.game_.heroes[0]?.skinId : undefined,
+      operationId: this.game_.operationId,
+      operationDifficulty: this.game_.operation?.difficulty,
+      operationStarter: this.game_.operationStarter,
+      expeditionStarter: this.game_.expeditionStarter,
     });
   }
 
   private toMenu() {
-    this.switchScene("menu");
+    if (this.game_.expedition) {
+      this.switchScene("frontier", { heroId: this.game_.heroIds[0], starter: this.game_.expeditionStarter });
+    } else if (this.game_.operation) {
+      this.switchScene("dispatch", {
+        heroId: this.game_.heroIds[0],
+        operationId: this.game_.operationId,
+        difficulty: this.game_.operation.difficulty,
+        starter: this.game_.operationStarter,
+      });
+    } else {
+      this.switchScene("menu");
+    }
   }
 }

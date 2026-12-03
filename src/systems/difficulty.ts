@@ -59,6 +59,6 @@ export const setDifficulty = (lvl: DifficultyLevel) => {
   }
 };
 
-export const getDifficultyModifiers = (): DifficultyModifier => {
-  return DIFFICULTY_CONFIG[currentDifficulty];
+export const getDifficultyModifiers = (level = currentDifficulty): DifficultyModifier => {
+  return DIFFICULTY_CONFIG[level];
 };

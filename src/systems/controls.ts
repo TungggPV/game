@@ -34,38 +34,239 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
   },
 };
 
-// ---- Touch (DOM buttons in index.html, P1 only) ----
+// ---- Touch (Virtual thumbstick + curved action pad in index.html, P1 only) ----
 const touchHeld = new Set<string>();
 const touchPressed = new Set<string>();
+const buttonPointers = new Map<number, { action: string; button: HTMLButtonElement }>();
+let resetTouchInputFn: (() => void) | null = null;
+
+export type TouchHudSync = {
+  accentHex: string;
+  energy: number;
+  skill1Cd: number;
+  skill1Max: number;
+  skill2Cd: number;
+  skill2Max: number;
+  dashCd: number;
+  dashMax: number;
+};
+
+let touchNavEl: HTMLElement | null = null;
+const touchCdEls: Partial<Record<"skill1" | "skill2" | "dash", { btn: HTMLButtonElement; cd: HTMLElement | null }>> = {};
+let touchUltBtn: HTMLButtonElement | null = null;
+let lastAccentHex = "";
+let lastEnergyPct = -1;
+let lastUltReady: boolean | null = null;
+const lastCdText: Record<string, string> = {};
+
+const formatCd = (cd: number) => (cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1));
 
 export const bindTouchControls = () => {
+  touchNavEl = document.querySelector<HTMLElement>(".touch-controls");
   document.querySelectorAll<HTMLButtonElement>("[data-touch-action]").forEach((button) => {
     const action = button.dataset.touchAction!;
+    if (action === "skill1" || action === "skill2" || action === "dash") {
+      touchCdEls[action] = { btn: button, cd: button.querySelector<HTMLElement>(".touch-cd") };
+    } else if (action === "ultimate") {
+      touchUltBtn = button;
+    }
+
     const start = (event: PointerEvent) => {
       event.preventDefault();
-      button.setPointerCapture?.(event.pointerId);
+      event.stopPropagation();
+      try {
+        button.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture issues in automated browsers.
+      }
+      buttonPointers.set(event.pointerId, { action, button });
       touchHeld.add(action);
       touchPressed.add(action);
       button.classList.add("is-pressed");
       navigator.vibrate?.(8);
     };
+
     const end = (event: PointerEvent) => {
-      event.preventDefault();
-      touchHeld.delete(action);
+      const tracked = buttonPointers.get(event.pointerId);
+      if (tracked) {
+        buttonPointers.delete(event.pointerId);
+        const stillHeldByOther = Array.from(buttonPointers.values()).some((v) => v.action === tracked.action);
+        if (!stillHeldByOther) touchHeld.delete(tracked.action);
+      } else {
+        touchHeld.delete(action);
+      }
       button.classList.remove("is-pressed");
     };
+
     button.addEventListener("pointerdown", start);
     button.addEventListener("pointerup", end);
     button.addEventListener("pointercancel", end);
     button.addEventListener("lostpointercapture", end);
     button.addEventListener("contextmenu", (e) => e.preventDefault());
   });
-  const reset = () => {
+
+  // ---- Virtual Thumbstick (#touchStick) ----
+  const stick = document.getElementById("touchStick");
+  const knob = document.getElementById("touchStickKnob");
+  let stickPointerId: number | null = null;
+  let stickDir: "left" | "right" | null = null;
+  let stickJumpLatched = false;
+
+  const setStickDir = (next: "left" | "right" | null) => {
+    if (stickDir === next) return;
+    if (stickDir) touchHeld.delete(stickDir);
+    if (next) {
+      touchHeld.add(next);
+      touchPressed.add(next);
+    }
+    stickDir = next;
+    stick?.classList.toggle("dir-left", next === "left");
+    stick?.classList.toggle("dir-right", next === "right");
+  };
+
+  const resetStick = () => {
+    stickPointerId = null;
+    stickJumpLatched = false;
+    setStickDir(null);
+    if (knob) knob.style.transform = "translate3d(0px, 0px, 0px)";
+    stick?.classList.remove("is-active", "dir-left", "dir-right", "dir-up");
+  };
+
+  if (stick && knob) {
+    const RADIUS = 42;
+    const DEADZONE_X = 12;
+    const JUMP_Y = -30;
+    const JUMP_RELEASE_Y = -14;
+
+    const updateStick = (clientX: number, clientY: number) => {
+      const rect = stick.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > RADIUS && dist > 0) {
+        const scale = RADIUS / dist;
+        dx *= scale;
+        dy *= scale;
+      }
+      knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+      if (dx < -DEADZONE_X) setStickDir("left");
+      else if (dx > DEADZONE_X) setStickDir("right");
+      else setStickDir(null);
+
+      if (dy < JUMP_Y) {
+        stick.classList.add("dir-up");
+        if (!stickJumpLatched) {
+          stickJumpLatched = true;
+          touchPressed.add("jump");
+          touchHeld.add("jump");
+        }
+      } else if (dy > JUMP_RELEASE_Y) {
+        stick.classList.remove("dir-up");
+        if (stickJumpLatched) {
+          stickJumpLatched = false;
+          touchHeld.delete("jump");
+        }
+      }
+    };
+
+    stick.addEventListener("pointerdown", (e: PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (stickPointerId !== null) return;
+      stickPointerId = e.pointerId;
+      try {
+        stick.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture issues.
+      }
+      stick.classList.add("is-active");
+      updateStick(e.clientX, e.clientY);
+    });
+
+    stick.addEventListener("pointermove", (e: PointerEvent) => {
+      if (e.pointerId !== stickPointerId) return;
+      e.preventDefault();
+      updateStick(e.clientX, e.clientY);
+    });
+
+    const endStick = (e: PointerEvent) => {
+      if (e.pointerId !== stickPointerId) return;
+      touchHeld.delete("jump");
+      resetStick();
+    };
+
+    stick.addEventListener("pointerup", endStick);
+    stick.addEventListener("pointercancel", endStick);
+    stick.addEventListener("lostpointercapture", endStick);
+    stick.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  const resetAll = () => {
     touchHeld.clear();
     touchPressed.clear();
+    for (const entry of buttonPointers.values()) entry.button.classList.remove("is-pressed");
+    buttonPointers.clear();
+    document.querySelectorAll<HTMLButtonElement>("[data-touch-action].is-pressed").forEach((b) => b.classList.remove("is-pressed"));
+    resetStick();
   };
-  window.addEventListener("blur", reset);
-  document.addEventListener("visibilitychange", reset);
+
+  resetTouchInputFn = resetAll;
+  window.addEventListener("blur", resetAll);
+  document.addEventListener("visibilitychange", resetAll);
+};
+
+export const setTouchOverlayHidden = (hidden: boolean) => {
+  if (typeof document === "undefined") return;
+  if (hidden) {
+    document.body.dataset.overlay = "open";
+    resetTouchInputFn?.();
+  } else {
+    delete document.body.dataset.overlay;
+  }
+};
+
+export const syncTouchHud = (state: TouchHudSync) => {
+  if (!touchNavEl) return;
+  if (state.accentHex !== lastAccentHex) {
+    lastAccentHex = state.accentHex;
+    touchNavEl.style.setProperty("--touch-accent", state.accentHex);
+  }
+
+  const slots: ["skill1" | "skill2" | "dash", number, number][] = [
+    ["skill1", state.skill1Cd, state.skill1Max],
+    ["skill2", state.skill2Cd, state.skill2Max],
+    ["dash", state.dashCd, state.dashMax],
+  ];
+  for (const [key, cd, max] of slots) {
+    const entry = touchCdEls[key];
+    if (!entry) continue;
+    const onCd = cd > 0.05;
+    const label = onCd ? formatCd(cd) : "";
+    if (lastCdText[key] !== label) {
+      lastCdText[key] = label;
+      entry.btn.classList.toggle("is-on-cd", onCd);
+      if (entry.cd) entry.cd.textContent = label;
+    }
+    if (onCd && max > 0) {
+      entry.btn.style.setProperty("--cd-pct", (Math.min(1, cd / max)).toFixed(3));
+    }
+  }
+
+  if (touchUltBtn) {
+    const pct = Math.max(0, Math.min(1, state.energy / 100));
+    const rounded = Math.round(pct * 100);
+    if (rounded !== lastEnergyPct) {
+      lastEnergyPct = rounded;
+      touchUltBtn.style.setProperty("--energy-pct", pct.toFixed(2));
+    }
+    const ready = state.energy >= 100;
+    if (ready !== lastUltReady) {
+      lastUltReady = ready;
+      touchUltBtn.classList.toggle("is-ready", ready);
+    }
+  }
 };
 
 export const consumeTouch = (action: string) => {
@@ -80,6 +281,7 @@ export const setSceneFlag = (scene: string) => {
 
 export class PlayerControls implements Controls {
   private keys: Record<Action, Phaser.Input.Keyboard.Key[]>;
+  private pending = new Set<Action>();
   private pressed = new Set<Action>();
 
   constructor(scene: Phaser.Scene, private index: 0 | 1) {
@@ -88,15 +290,19 @@ export class PlayerControls implements Controls {
     this.keys = Object.fromEntries(
       ACTIONS.map((a) => [a, map[a].map((code) => kb.addKey(code, true, false))]),
     ) as Record<Action, Phaser.Input.Keyboard.Key[]>;
+    for (const action of ACTIONS) {
+      for (const key of this.keys[action]) key.on("down", () => this.pending.add(action));
+    }
   }
 
   /** Call once per frame before reading. */
   poll() {
     this.pressed.clear();
     for (const a of ACTIONS) {
-      if (this.keys[a].some((k) => Phaser.Input.Keyboard.JustDown(k))) this.pressed.add(a);
+      if (this.pending.has(a)) this.pressed.add(a);
       if (this.index === 0 && consumeTouch(a)) this.pressed.add(a);
     }
+    this.pending.clear();
   }
 
   down(a: Action) {

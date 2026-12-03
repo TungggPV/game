@@ -1,10 +1,10 @@
 import Phaser from "phaser";
-import { FONT, GAME_HEIGHT, GAME_WIDTH, hex } from "../config/constants";
-import { HEROES } from "../config/heroes";
+import { FONT, GAME_WIDTH, hex } from "../config/constants";
 import { addImg } from "../systems/assets";
 import { loadProgress, saveProgress, unlockEntry } from "../systems/progress";
 import { sfx } from "../systems/sfx";
-import { Button, ButtonGroup, text } from "../ui/widgets";
+import { archiveBackdrop, Button, ButtonGroup, text } from "../ui/widgets";
+import type { DispatchData } from "./DispatchScene";
 
 type UpgradeBranch = {
   id: "hp" | "energy" | "cooldown" | "damage";
@@ -25,14 +25,14 @@ const BRANCHES: UpgradeBranch[] = [
   {
     id: "energy",
     name: "Năng Lượng",
-    icon: "item_energy",
+    icon: "cryo_archon_icon_skill1",
     desc: "+8 Năng lượng khởi đầu & tốc độ nạp mỗi cấp",
     bonusText: (lvl) => `+${lvl * 8} Năng lượng`,
   },
   {
     id: "cooldown",
     name: "Kỹ Thuật",
-    icon: "item_chip",
+    icon: "volt_sentinel_icon_skill2",
     desc: "-4% thời gian hồi chiêu mỗi cấp",
     bonusText: (lvl) => `-${lvl * 4}% Hồi chiêu`,
   },
@@ -46,67 +46,76 @@ const BRANCHES: UpgradeBranch[] = [
 ];
 
 const UPGRADE_COSTS = [150, 300, 500, 800, 1200];
+const BRANCH_COLORS = [0xff9aae, 0x7af3f1, 0xb0b7ff, 0xffc276];
 
 export class WorkshopScene extends Phaser.Scene {
-  private coinText!: Phaser.GameObjects.Text;
-  private cards: Phaser.GameObjects.Container[] = [];
   private group!: ButtonGroup;
+  private dispatch?: DispatchData;
 
   constructor() {
     super("workshop");
   }
 
-  create() {
-    this.cards = [];
-    this.cameras.main.fadeIn(180, 2, 7, 13);
-    this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_lab_vista").setOrigin(0);
-    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.72).setOrigin(0);
+  init(data?: { dispatch?: DispatchData }) {
+    this.dispatch = data?.dispatch;
+  }
 
-    text(this, 60, 40, "XƯỞNG GIÁP & KHO VŨ KHÍ", 38, "#ffe45c", "900");
-    text(this, 64, 84, "Nâng cấp chỉ số vĩnh viễn cho toàn bộ 7 Chiến Binh Giáp Hào Quang", 16, "#9fb8cc", "700");
+  create() {
+    this.cameras.main.fadeIn(220, 8, 13, 23);
+    archiveBackdrop(this, "lobby_hangar");
+    text(this, 48, 29, "XƯỞNG GIÁP", 47, "#f2f7f9", "900").setStroke("#080d17", 0);
+    text(this, 50, 94, "Nâng cấp vĩnh viễn cho tất cả chiến binh.", 16, "#a9baca", "600");
 
     const p = loadProgress();
-    this.coinText = text(this, GAME_WIDTH - 105, 48, `🪙 ${p.coins} XU`, 28, "#ffe45c", "900").setOrigin(1, 0);
+    text(this, GAME_WIDTH - 94, 32, "SỐ DƯ", 12, "#a9baca", "800").setLetterSpacing(2).setOrigin(1, 0);
+    text(this, GAME_WIDTH - 94, 53, `${new Intl.NumberFormat("vi-VN").format(p.coins)} XU`, 30, "#ffc276", "900").setOrigin(1, 0);
 
     const buttons: Button[] = [];
 
-    // Render all 4 stat upgrade branches uniformly
     BRANCHES.forEach((b, i) => {
-      const x = 160 + i * 290;
-      const y = 300;
+      const x = 189 + i * 301;
+      const y = 372;
+      const color = BRANCH_COLORS[i];
       const root = this.add.container(x, y);
-      const bg = this.add.rectangle(0, 0, 260, 320, 0x0a1a2c, 0.95).setStrokeStyle(2, i === 3 ? 0xff4e3a : 0x18e6ff, 0.45);
-      const icon = addImg(this, 0, -90, b.icon).setDisplaySize(54, 54);
-      const name = text(this, 0, -45, b.name, 22, "#ffffff", "900").setOrigin(0.5);
-      const desc = this.add.text(0, -10, b.desc, {
+      const bg = this.add.rectangle(0, 0, 282, 404, 0x101927, 0.96).setStrokeStyle(1, color, 0.36);
+      const rail = this.add.rectangle(-141, -202, 56, 2, color, 0.95).setOrigin(0);
+      const bezel = this.add.rectangle(0, -133, 80, 80, 0x0b1422).setStrokeStyle(1, color, 0.44);
+      const icon = addImg(this, 0, -133, b.icon);
+      icon.setScale(Math.min(67 / icon.width, 67 / icon.height));
+      const name = text(this, 0, -70, b.name, 23, "#f2f7f9", "900").setOrigin(0.5);
+      const desc = this.add.text(0, -28, b.desc, {
         fontFamily: FONT,
         fontSize: "14px",
-        color: "#9fb8cc",
+        color: "#a9baca",
         align: "center",
         wordWrap: { width: 220 },
       }).setOrigin(0.5);
 
       const curLevel = p.upgrades[b.id] ?? 0;
       const cost = curLevel < 5 ? UPGRADE_COSTS[curLevel] : 0;
-      const btnText = curLevel >= 5 ? "TỐI ĐA" : `NÂNG CẤP (${cost} xu)`;
+      const btnText = curLevel >= 5 ? "ĐẠT CẤP TỐI ĐA" : `NÂNG CẤP · ${cost} XU`;
+      const level = text(this, -110, 21, `CẤP ${curLevel} / 5`, 12, "#a9baca", "800").setLetterSpacing(1);
+      const bonus = text(this, 110, 82, curLevel ? b.bonusText(curLevel) : "—", 14, hex(color), "800").setOrigin(1, 0.5);
+      const bonusLabel = text(this, -110, 82, "Hiện tại", 13, "#a9baca", "600").setOrigin(0, 0.5);
+      const divider = this.add.rectangle(0, 106, 222, 1, color, 0.24);
 
-      const buyBtn = new Button(this, 0, 110, 220, 44, btnText, () => this.buyUpgrade(b.id), i === 3 ? 0xff4e3a : 0x18e6ff);
+      const buyBtn = new Button(this, 0, 145, 222, 43, btnText, () => this.buyUpgrade(b.id), color, true);
       if (curLevel >= 5 || p.coins < cost) {
         buyBtn.setAlpha(0.6);
       }
 
-      const pips = this.add.container(0, 45);
+      const pips = this.add.container(-110, 47);
       for (let s = 0; s < 5; s += 1) {
-        const fill = s < curLevel ? (i === 3 ? 0xff4e3a : 0x18e6ff) : 0x1d2b3a;
-        pips.add(this.add.rectangle(-60 + s * 30, 0, 22, 12, fill).setOrigin(0.5));
+        const fill = s < curLevel ? color : 0x2d3c50;
+        pips.add(this.add.rectangle(s * 45, 0, 40, 6, fill).setOrigin(0));
       }
 
-      root.add([bg, icon, name, desc, pips, buyBtn]);
-      this.cards.push(root);
+      root.add([bg, rail, bezel, icon, name, desc, level, pips, bonusLabel, bonus, divider, buyBtn]);
       buttons.push(buyBtn);
     });
 
-    const backBtn = new Button(this, 130, 640, 180, 46, "← Quay lại (Esc)", () => this.backToMenu());
+    const backBtn = new Button(this, 150, 619, 204, 42, this.dispatch ? "← Về điều phối · Esc" : "← Về sảnh · Esc", () => this.backToMenu(), 0x7af3f1, true);
+    text(this, 1232, 688, "A / D hoặc ← / →  Chọn     Enter  Xác nhận", 13, "#a9baca", "600").setOrigin(1, 0);
     buttons.push(backBtn);
 
     this.group = new ButtonGroup(this, buttons, true);
@@ -133,12 +142,12 @@ export class WorkshopScene extends Phaser.Scene {
     if (p.upgrades[id] >= 5) {
       unlockEntry("achievements", "workshop_master");
     }
-    this.scene.restart();
+    this.scene.restart({ dispatch: this.dispatch });
   }
 
   private backToMenu() {
     sfx.select();
-    this.scene.start("menu");
+    this.scene.start(this.dispatch ? "dispatch" : "menu", this.dispatch);
   }
 
   update() {

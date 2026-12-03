@@ -2,25 +2,32 @@ import Phaser from "phaser";
 import { ACHIEVEMENTS } from "../config/achievements";
 import { CODEX_ENTRIES } from "../config/codex";
 import { FONT, GAME_HEIGHT, GAME_WIDTH, hex } from "../config/constants";
-import { ARMOR_CORES, RARITY_COLORS } from "../systems/armorCores";
+import type { EnemyType } from "../config/content";
+import { ENEMY_CORE, resolveEnemyArt } from "../config/enemyArt";
+import { heroById } from "../config/heroes";
+import { ALL_ARMOR_CORES, CORE_FAMILIES, coreArtKey, RARITY_COLORS } from "../systems/armorCores";
+import { addImg, hasTex } from "../systems/assets";
 import { loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
-import { Button, ButtonGroup, text } from "../ui/widgets";
+import { archiveBackdrop, Button, ButtonGroup, text } from "../ui/widgets";
 
 type TabType = "codex" | "cores" | "reactions" | "achievements";
+const TABS: [TabType, string][] = [
+  ["codex", "Chiến binh & Quái"], ["cores", "Lõi giáp"],
+  ["reactions", "Nguyên tố"], ["achievements", "Thành tựu"],
+];
 
 export class CodexScene extends Phaser.Scene {
   private tab: TabType = "codex";
   private listContainer!: Phaser.GameObjects.Container;
   private group!: ButtonGroup;
-  private tabButtons: Button[] = [];
   private scrollY = 0;
   private maxScroll = 0;
   private scrollTrack!: Phaser.GameObjects.Rectangle;
   private scrollThumb!: Phaser.GameObjects.Rectangle;
   private scrollKeys!: { up: Phaser.Input.Keyboard.Key; down: Phaser.Input.Keyboard.Key; w: Phaser.Input.Keyboard.Key; s: Phaser.Input.Keyboard.Key; esc: Phaser.Input.Keyboard.Key };
-  private readonly viewTop = 140;
-  private readonly viewHeight = 540;
+  private readonly viewTop = 150;
+  private readonly viewHeight = 505;
 
   constructor() {
     super("codex");
@@ -29,34 +36,27 @@ export class CodexScene extends Phaser.Scene {
   create() {
     this.scrollY = 0;
     this.maxScroll = 0;
-    this.cameras.main.fadeIn(180, 2, 7, 13);
-    this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, "bg_city_vista").setOrigin(0);
-    this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x02070d, 0.82).setOrigin(0);
+    this.cameras.main.fadeIn(220, 8, 13, 23);
+    archiveBackdrop(this, "lobby_hangar");
+    text(this, 48, 20, "SỔ TAY CHIẾN THUẬT", 42, "#f2f7f9", "900").setStroke("#080d17", 0);
 
-    text(this, 60, 36, "SỔ TAY CHIẾN THUẬT & THÀNH TỰU V2.0", 32, "#18e6ff", "900");
-
-    const buttons: Button[] = [];
-    const b1 = new Button(this, 125, 95, 130, 38, "Sổ Tay", () => this.switchTab("codex"), 0x18e6ff);
-    const b2 = new Button(this, 265, 95, 130, 38, "Lõi Giáp", () => this.switchTab("cores"), 0xd946ef);
-    const b3 = new Button(this, 405, 95, 130, 38, "Nguyên Tố", () => this.switchTab("reactions"), 0x37ffb0);
-    const b4 = new Button(this, 545, 95, 130, 38, "Thành Tựu", () => this.switchTab("achievements"), 0xffe45c);
-    const backBtn = new Button(this, GAME_WIDTH - 100, 95, 120, 38, "← Menu", () => this.backToMenu());
-
-    this.tabButtons = [b1, b2, b3, b4];
-    buttons.push(b1, b2, b3, b4, backBtn);
+    const buttons = TABS.map(([tab, label], index) =>
+      new Button(this, 130 + index * 180, 102, 164, 38, label, () => this.switchTab(tab), 0x7af3f1, true));
+    buttons.push(new Button(this, GAME_WIDTH - 130, 102, 164, 38, "← Về sảnh · Esc", () => this.backToMenu(), 0x7af3f1, true));
 
     const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
-    maskShape.fillStyle(0xffffff).fillRect(40, this.viewTop - 4, GAME_WIDTH - 80, this.viewHeight + 8);
-    this.listContainer = this.add.container(60, this.viewTop);
+    maskShape.fillStyle(0xffffff).fillRect(47, this.viewTop - 1, GAME_WIDTH - 94, this.viewHeight + 2);
+    this.listContainer = this.add.container(48, this.viewTop);
     this.listContainer.setMask(maskShape.createGeometryMask());
 
-    this.scrollTrack = this.add.rectangle(GAME_WIDTH - 24, this.viewTop + this.viewHeight / 2, 6, this.viewHeight, 0x1d2b3a, 0.7).setVisible(false);
-    this.scrollThumb = this.add.rectangle(GAME_WIDTH - 24, this.viewTop, 6, 80, 0x18e6ff, 0.9).setOrigin(0.5, 0).setVisible(false);
-    text(this, GAME_WIDTH / 2, GAME_HEIGHT - 18, "Cuộn chuột hoặc ↑/↓ để xem thêm · Esc quay lại Menu", 13, "#7f95a8", "700").setOrigin(0.5);
+    this.scrollTrack = this.add.rectangle(GAME_WIDTH - 26, this.viewTop + this.viewHeight / 2, 4, this.viewHeight, 0x32445a, 0.7).setVisible(false);
+    this.scrollThumb = this.add.rectangle(GAME_WIDTH - 26, this.viewTop, 4, 80, 0x7af3f1, 0.9).setOrigin(0.5, 0).setVisible(false);
+    text(this, 48, GAME_HEIGHT - 32, "Kéo, cuộn hoặc dùng ↑ / ↓ để xem thêm", 13, "#a9baca", "600");
 
     this.renderContent();
 
     this.group = new ButtonGroup(this, buttons, true);
+    this.group.select(TABS.findIndex(([tab]) => tab === this.tab));
     this.group.reset();
 
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -69,8 +69,27 @@ export class CodexScene extends Phaser.Scene {
       this.scrollBy(dy * 0.6);
     };
     this.input.on("wheel", onWheel);
+    let dragId = -1;
+    let dragY = 0;
+    const onDown = (pointer: Phaser.Input.Pointer) => {
+      if (pointer.y >= this.viewTop && pointer.y <= this.viewTop + this.viewHeight) {
+        dragId = pointer.id;
+        dragY = pointer.y;
+      }
+    };
+    const onMove = (pointer: Phaser.Input.Pointer) => {
+      if (pointer.id === dragId && pointer.isDown) {
+        this.scrollBy(dragY - pointer.y);
+        dragY = pointer.y;
+      }
+    };
+    const onUp = (pointer: Phaser.Input.Pointer) => {
+      if (pointer.id === dragId) dragId = -1;
+    };
+    this.input.on("pointerdown", onDown).on("pointermove", onMove).on("pointerup", onUp).on("pointerupoutside", onUp);
     this.events.once("shutdown", () => {
       this.input.off("wheel", onWheel);
+      this.input.off("pointerdown", onDown).off("pointermove", onMove).off("pointerup", onUp).off("pointerupoutside", onUp);
       this.scrollKeys.esc.removeAllListeners();
       maskShape.destroy();
     });
@@ -87,7 +106,7 @@ export class CodexScene extends Phaser.Scene {
 
   private switchTab(tab: TabType) {
     this.tab = tab;
-    const idx = (["codex", "cores", "reactions", "achievements"] as const).indexOf(tab);
+    const idx = TABS.findIndex(([tabId]) => tabId === tab);
     if (idx >= 0) this.group?.select(idx);
     sfx.select();
     this.renderContent();
@@ -105,51 +124,63 @@ export class CodexScene extends Phaser.Scene {
       entries.forEach((e, i) => {
         const col = i % 2;
         const row = Math.floor(i / 2);
-        const x = col * 580;
-        const y = row * 105;
+        const x = col * 596;
+        const y = row * 115;
 
         const unlocked = p.codex.includes(e.id) || e.category === "hero";
+        const enemyType = e.category === "enemy" ? e.id as EnemyType : null;
+        const enemyColor = unlocked && enemyType ? ENEMY_CORE[enemyType] : undefined;
         const card = this.add.container(x, y);
-        const bg = this.add.rectangle(0, 0, 560, 95, 0x0a1a2c, 0.9).setOrigin(0).setStrokeStyle(1.5, unlocked ? 0x18e6ff : 0x3a4b5c, 0.5);
+        const bg = this.add.rectangle(0, 0, 579, 104, 0x101927, 0.96).setOrigin(0).setStrokeStyle(1, enemyColor ?? 0x557085, 0.55);
+        const bezel = this.add.rectangle(10, 10, 80, 84, 0x0b1422).setOrigin(0).setStrokeStyle(1, enemyColor ?? 0x557085, 0.45);
+        card.add([bg, bezel]);
 
         if (unlocked) {
-          const title = text(this, 16, 12, e.name.toUpperCase(), 18, "#ffffff", "900");
-          const tag = text(this, 16, 36, e.elementOrRole, 13, "#18e6ff", "700");
-          const desc = text(this, 16, 56, e.desc, 13, "#c8dcea", "600");
-          const stats = text(this, 540, 14, e.stats, 12, "#ffe45c", "700").setOrigin(1, 0);
-          card.add([bg, title, tag, desc, stats]);
+          const sprite = enemyType ? resolveEnemyArt(this, enemyType) : `${e.id}_art`;
+          if (hasTex(this, sprite)) {
+            const art = addImg(this, 50, 53, sprite);
+            art.setScale(Math.min(70 / art.width, 77 / art.height));
+            card.add(art);
+          }
+          const title = text(this, 107, 13, e.name, 19, "#f2f7f9", "900");
+          const tag = text(this, 107, 41, e.elementOrRole, 13, enemyColor ? hex(enemyColor) : "#7af3f1", "700");
+          const desc = text(this, 107, 64, e.desc, 12, "#a9baca", "600").setWordWrapWidth(450);
+          const stats = text(this, 566, 18, e.stats, 11, "#ffc276", "700").setOrigin(1, 0);
+          card.add([title, tag, desc, stats]);
         } else {
-          const locked = text(this, 280, 45, "🔒 Chưa gặp đối thủ này trong chiến đấu", 16, "#5a6e82", "700").setOrigin(0.5);
-          card.add([bg, locked]);
+          const symbol = text(this, 50, 52, "?", 31, "#7f98ad", "800").setOrigin(0.5);
+          const locked = text(this, 107, 35, "Đối thủ chưa gặp", 17, "#a9baca", "700");
+          card.add([symbol, locked]);
         }
         this.listContainer.add(card);
       });
-      contentHeight = Math.max(0, Math.ceil(entries.length / 2) - 1) * 105 + 95;
+      contentHeight = Math.max(0, Math.ceil(entries.length / 2) - 1) * 115 + 104;
     } else if (this.tab === "cores") {
-      ARMOR_CORES.forEach((c, i) => {
+      ALL_ARMOR_CORES.forEach((c, i) => {
         const col = i % 3;
         const row = Math.floor(i / 3);
-        const x = col * 385;
-        const y = row * 88;
+        const x = col * 397;
+        const y = row * 105;
         const rColor = RARITY_COLORS[c.rarity];
 
         const card = this.add.container(x, y);
-        const bg = this.add.rectangle(0, 0, 370, 78, 0x081524, 0.92).setOrigin(0).setStrokeStyle(1.5, rColor.main, 0.6);
-        const icon = text(this, 22, 24, c.icon, 20, "#ffffff", "900").setOrigin(0.5);
-        const name = text(this, 44, 12, c.name, 15, "#ffffff", "900");
-        const rarity = text(this, 355, 12, `[${c.rarity.toUpperCase()}]`, 11, hex(rColor.main), "800").setOrigin(1, 0);
-        const tags = text(this, 44, 32, `Hệ: ${c.tags.join(" • ")}`, 12, "#7dffb0", "700");
-        const desc = this.add.text(44, 50, c.desc, {
+        const bg = this.add.rectangle(0, 0, 381, 94, 0x101927, 0.96).setOrigin(0).setStrokeStyle(1, rColor.main, 0.44);
+        const icon = this.add.image(45, 47, coreArtKey(c)).setDisplaySize(78, 78);
+        const name = text(this, 92, 12, c.name, 15, "#ffffff", "900");
+        const rarity = text(this, 369, 14, c.signature ? "LÕI RIÊNG" : rColor.label, 10, hex(rColor.main), "800").setOrigin(1, 0);
+        const families = c.signature ? heroById(c.signature.heroId).name : c.tags.map((tag) => CORE_FAMILIES[tag].name).join(" · ");
+        const tags = text(this, 92, 34, families, 11, "#7af3f1", "700");
+        const desc = this.add.text(92, 53, c.desc, {
           fontFamily: FONT,
           fontSize: "11px",
-          color: "#c8dcea",
-          wordWrap: { width: 310 },
+          color: "#a9baca",
+          wordWrap: { width: 276 },
         });
 
         card.add([bg, icon, name, rarity, tags, desc]);
         this.listContainer.add(card);
       });
-      contentHeight = Math.max(0, Math.ceil(ARMOR_CORES.length / 3) - 1) * 88 + 78;
+      contentHeight = Math.max(0, Math.ceil(ALL_ARMOR_CORES.length / 3) - 1) * 105 + 94;
     } else if (this.tab === "reactions") {
       const reactions = [
         {
@@ -186,7 +217,7 @@ export class CodexScene extends Phaser.Scene {
         const x = 0;
         const y = i * 125;
         const card = this.add.container(x, y);
-        const bg = this.add.rectangle(0, 0, 1160, 110, 0x081524, 0.92).setOrigin(0).setStrokeStyle(2, r.color, 0.6);
+        const bg = this.add.rectangle(0, 0, 1175, 110, 0x101927, 0.96).setOrigin(0).setStrokeStyle(1, r.color, 0.52);
         const icon = text(this, 40, 55, r.icon, 36, "#ffffff", "900").setOrigin(0.5);
         const title = text(this, 85, 18, r.name, 22, hex(r.color), "900");
         const formula = text(this, 85, 46, `Nguyên tố kích hoạt: ${r.elements}`, 15, "#ffffff", "800");
@@ -200,17 +231,17 @@ export class CodexScene extends Phaser.Scene {
       ACHIEVEMENTS.forEach((a, i) => {
         const col = i % 2;
         const row = Math.floor(i / 2);
-        const x = col * 580;
+        const x = col * 596;
         const y = row * 82;
 
         const unlocked = p.achievements.includes(a.id);
         const card = this.add.container(x, y);
-        const bg = this.add.rectangle(0, 0, 560, 72, 0x0a1a2c, 0.9).setOrigin(0).setStrokeStyle(1.5, unlocked ? 0xffe45c : 0x2a3b4c, 0.5);
+        const bg = this.add.rectangle(0, 0, 579, 72, 0x101927, 0.96).setOrigin(0).setStrokeStyle(1, unlocked ? 0xffc276 : 0x557085, 0.55);
 
         const icon = text(this, 26, 36, unlocked ? a.icon : "🔒", 26, "#ffffff", "900").setOrigin(0.5);
         const title = text(this, 60, 14, a.title, 18, unlocked ? "#ffe45c" : "#6a7d90", "900");
         const desc = text(this, 60, 40, a.desc, 14, unlocked ? "#c8dcea" : "#4a5b6c", "600");
-        const status = text(this, 540, 36, unlocked ? "ĐÃ ĐẠT" : "CHƯA ĐẠT", 13, unlocked ? "#7dffb0" : "#4a5b6c", "800").setOrigin(1, 0.5);
+        const status = text(this, 564, 20, unlocked ? "ĐÃ ĐẠT" : "CHƯA ĐẠT", 12, unlocked ? "#7af3f1" : "#a9baca", "800").setOrigin(1, 0.5);
 
         card.add([bg, icon, title, desc, status]);
         this.listContainer.add(card);

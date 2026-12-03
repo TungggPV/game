@@ -1,8 +1,12 @@
 import Phaser from "phaser";
-import { DEPTH, FONT, GROUND_Y } from "../config/constants";
+import { DEPTH, GROUND_Y } from "../config/constants";
 import { ENEMIES, type EnemyDef, type EnemyType } from "../config/content";
-import { addImg, anchorX, hasTex, setTex, textureHeight } from "../systems/assets";
+import { ENEMY_ART_ORIGIN_X, ENEMY_CORE, resolveEnemyArt, riftEnemyTexture } from "../config/enemyArt";
+import { anchorX, hasTex, setTex, textureHeight } from "../systems/assets";
 import { getDifficultyModifiers } from "../systems/difficulty";
+import { EnemyMotion, type EnemyMove as Move, type EnemyState as State } from "../systems/enemyMotion";
+import { EnemyRig } from "../systems/enemyRig";
+import { BLAST_RADIUS, BOSS_BEAM, CLONE_RADIUS, EnemyWarning, MELEE_REACH, SAFE_HALF_WIDTH, SNIPE, SUPPORT_RADIUS } from "../systems/enemyWarning";
 import { PALETTE } from "../systems/Fx";
 import { AfterimageRingBuffer, expDecay } from "../systems/motionSynth";
 import { sfx } from "../systems/sfx";
@@ -11,24 +15,34 @@ import { Actor, type Hit } from "./Actor";
 import type { Hero } from "./Hero";
 
 const LEFT_FACING_TEX = new Set(["crawler", "bomber", "boss_slam", "boss_whip", "boss_beam"]);
+const ARMOR_FAMILY: Partial<Record<EnemyType, string>> = {
+  bomber: "crawler", sniper: "hunter", drone: "hunter", aegis_prime: "aegis", archon_zero: "boss",
+};
+function enemyArmor(scene: GameScene, type: EnemyType, pose: string) {
+  const family = ARMOR_FAMILY[type];
+  if (!family || (pose !== family && !pose.startsWith(family + "_"))) return pose;
+  const key = type + pose.slice(family.length);
+  return hasTex(scene, key) ? key : pose;
+}
 
 export type EliteAffix = "vampiric" | "orbit_shield" | "teleporter" | "molten_trail";
-
-type State = "idle" | "move" | "windup" | "active" | "recover" | "hurt" | "dying" | "selfDestruct";
-type Move = "leap" | "punch" | "charge" | "shoot" | "bash" | "slam" | "beam" | "whip" | "summon" | "explode" | "snipe" | "buff" | "clone_cross" | "dimension_slash";
 
 export class Enemy extends Actor {
   readonly team = "enemy" as const;
   readonly def: EnemyDef;
   state: State = "idle";
-  private timer = 0.6 + Math.random() * 0.5;
+  protected timer = 0.6 + Math.random() * 0.5;
   private stateDuration = 0.6;
   private fadeAlpha = 0;
-  private move: Move | null = null;
+  protected move: Move | null = null;
   private moveHit = new Set<Actor>();
   private cooldown = 1 + Math.random();
   private baseScale: number;
-  private telegraph?: Phaser.GameObjects.GameObject;
+  private readonly warning: EnemyWarning;
+  private readonly motion?: EnemyMotion;
+  private readonly rig?: EnemyRig;
+  private readonly customArt: boolean;
+  private deathDirection = 1;
   private turnDelay = 0;
   private hoverSeed = Math.random() * 10;
   private attackIndex = 0;
@@ -37,7 +51,6 @@ export class Enemy extends Actor {
   shieldHp = 0;
   maxShieldHp = 0;
   readonly afterimages: AfterimageRingBuffer;
-  private blendSprite: Phaser.GameObjects.Image;
 
   // Elite Affixes
   isElite = false;
@@ -49,25 +62,30 @@ export class Enemy extends Actor {
   moltenTimer = 0;
   dimensionSafeX?: number;
 
-  // Procedural Attachments (Step 2)
-  private thermalBomb?: Phaser.GameObjects.Image;
-  private laserScope?: Phaser.GameObjects.Image;
-  private targetingLaser?: Phaser.GameObjects.Line;
-  private laserReticle?: Phaser.GameObjects.Image;
-  private droneRing?: Phaser.GameObjects.Image;
-  private buffBeam?: Phaser.GameObjects.Line;
   private bossMandala?: Phaser.GameObjects.Image;
   private enemyFxGfx: Phaser.GameObjects.Graphics;
+  private effectTimer = 0;
+  practiceTarget = false;
 
-  constructor(scene: GameScene, type: EnemyType, x: number, hpScale: number) {
-    const def = ENEMIES[type];
-    const diff = getDifficultyModifiers();
+  constructor(scene: GameScene, type: EnemyType, x: number, hpScale: number, profile?: EnemyDef) {
+    const def = profile ?? ENEMIES[type];
+    const diff = getDifficultyModifiers(scene.mode === "operation" ? "normal" : undefined);
     const finalHpScale = hpScale * diff.hpMult;
     const scaledBody = { w: Math.round(def.body.w * 1.18), h: Math.round(def.body.h * 1.18) };
-    super(scene, x, def.sprite, Math.round(def.hp * finalHpScale), scaledBody, DEPTH.enemy);
+    const customArt = !!profile && hasTex(scene, profile.sprite);
+    const art = customArt ? def.sprite : resolveEnemyArt(scene, type);
+    super(scene, x, art, Math.round(def.hp * finalHpScale), scaledBody, DEPTH.enemy);
     this.def = def;
+    this.customArt = customArt;
     this.flying = !!def.flying;
-    this.baseScale = (def.height / textureHeight(def.sprite)) * (def.scale ?? 1) * 1.18;
+    this.warning = new EnemyWarning(scene);
+    if (customArt || art === riftEnemyTexture(type)) {
+      this.motion = new EnemyMotion();
+      const height = customArt ? def.height : Math.min(def.height * (def.scale ?? 1) * 1.18, this.bodyH * 1.15);
+      this.baseScale = height / this.sprite.height;
+    } else {
+      this.baseScale = (def.height / textureHeight(ENEMIES[type].sprite)) * (def.scale ?? 1) * 1.18;
+    }
     this.weight = type === "archon_zero" ? 0.05 : type === "boss" ? 0.1 : type === "aegis_prime" ? 0.2 : type === "mutant" ? 0.35 : type === "aegis" ? 0.5 : 1;
     if (type === "aegis_prime") {
       this.shieldHp = this.maxShieldHp = Math.round(300 * finalHpScale);
@@ -78,66 +96,24 @@ export class Enemy extends Actor {
       this.maxPosture = this.posture = 1500;
     }
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.enemy - 1);
-    this.blendSprite = addImg(scene, x, this.y, def.sprite).setDepth(DEPTH.enemy).setVisible(false);
     this.enemyFxGfx = scene.add.graphics().setDepth(this.sprite.depth + 1).setBlendMode(Phaser.BlendModes.ADD);
-    if (type === "boss" || type === "aegis_prime" || type === "archon_zero") {
+    if (type === "boss" || type === "archon_zero") {
       this.bossMandala = scene.add
         .image(x, this.cy, "boss_mandala")
-        .setTint(type === "archon_zero" ? 0xd946ef : 0x33e6ff)
+        .setTint(ENEMY_CORE[type])
         .setBlendMode(Phaser.BlendModes.ADD)
         .setAlpha(0.42)
         .setDepth(this.sprite.depth - 1);
     }
 
-    if (def.tint) {
-      this.baseTint = def.tint;
-      this.sprite.setTint(def.tint);
-      this.blendSprite.setTint(def.tint);
-    }
     if (this.flying) this.y = GROUND_Y - 280;
-    this.sprite.setOrigin(anchorX(def.sprite), 1).setScale(this.baseScale);
+    this.sprite.setOrigin(customArt ? 0.5 : this.motion ? ENEMY_ART_ORIGIN_X[type] : anchorX(ENEMIES[type].sprite), 1).setScale(this.baseScale);
+    this.sprite.setPosition(x, this.y);
     // Spawn in from the edge with a short fade so waves read clearly.
     this.sprite.setAlpha(0);
     scene.tweens.add({ targets: this, fadeAlpha: 1, duration: 300 });
-
-    // Initialize Procedural Attachments
-    if (type === "bomber") {
-      this.thermalBomb = scene.add
-        .image(x, this.cy, "core")
-        .setScale(0.7)
-        .setTint(0xff5511)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(this.sprite.depth + 1);
-    } else if (type === "sniper") {
-      this.laserScope = scene.add
-        .image(x, this.cy, "dot")
-        .setScale(0.7)
-        .setTint(0x33ff66)
-        .setDepth(this.sprite.depth + 1);
-      this.targetingLaser = scene.add
-        .line(0, 0, 0, 0, 0, 0, 0xff0044, 0.6)
-        .setLineWidth(1.5)
-        .setDepth(DEPTH.projectile - 1)
-        .setVisible(false);
-      this.laserReticle = scene.add
-        .image(0, 0, "laser_reticle")
-        .setScale(0.7)
-        .setTint(0xff2255)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(DEPTH.fx)
-        .setVisible(false);
-    } else if (type === "drone") {
-      this.droneRing = scene.add
-        .image(x, this.cy, "softring")
-        .setScale(0.35, 0.12)
-        .setTint(0x33ffaa)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(this.sprite.depth + 1);
-      this.buffBeam = scene.add
-        .line(0, 0, 0, 0, 0, 0, 0x33ffaa, 0.5)
-        .setLineWidth(2)
-        .setDepth(DEPTH.fx - 1)
-        .setVisible(false);
+    if (this.motion && !customArt && scene.game.renderer.type === Phaser.WEBGL) {
+      this.rig = new EnemyRig(scene, this.sprite, type);
     }
   }
 
@@ -217,13 +193,13 @@ export class Enemy extends Actor {
     if (this.state === "dying") {
       this.timer -= dt;
       this.physics(dt, 4);
-      this.sprite.setPosition(this.x, this.y);
+      this.render();
       return;
     }
     this.updateStatus(dt);
     if (this.dead) return;
 
-    const target = this.target();
+    const target = this.practiceTarget ? undefined : this.target();
     const modSpeed = this.scene.activeModifier === "fast" ? 1.35 : 1;
     const speedMul = (this.isSlowed() ? 0.5 : 1) * (this.enraged ? 1.35 : 1) * modSpeed;
     this.timer -= dt * (this.isSlowed() ? 0.6 : 1);
@@ -297,7 +273,7 @@ export class Enemy extends Actor {
         this.y,
         this.sprite.texture.key,
         this.sprite.frame?.name,
-        this.isBoss ? 0xff3355 : 0xaa44ff,
+        ENEMY_CORE[this.def.type],
         this.sprite.scaleX,
         this.sprite.scaleY,
         this.sprite.rotation,
@@ -305,13 +281,15 @@ export class Enemy extends Actor {
         this.sprite.flipX,
         this.sprite.originX,
         this.sprite.originY,
+        this.motion ? 0.21 : 0.33,
+        this.motion ? 0.13 : 0.18,
       );
     }
 
     this.render();
   }
 
-  private setState(state: State, time: number) {
+  protected setState(state: State, time: number) {
     this.state = state;
     this.timer = time;
     this.stateDuration = Math.max(0.08, time);
@@ -332,7 +310,7 @@ export class Enemy extends Actor {
     }
   }
 
-  private ai(target: Hero, dt: number, speedMul: number) {
+  protected ai(target: Hero, dt: number, speedMul: number) {
     const dx = target.x - this.x;
     const dist = Math.abs(dx);
 
@@ -430,106 +408,27 @@ export class Enemy extends Actor {
     this.vx = 0;
     this.facing = target.x >= this.x ? 1 : -1;
     const fast = this.enraged ? 0.75 : 1;
-    const diff = getDifficultyModifiers();
+    const diff = getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined);
     const windups: Record<Move, number> = {
       leap: 0.42, punch: 0.55, charge: 0.6, shoot: 0.55, bash: 0.45, slam: 0.95, beam: 1.05, whip: 0.6, summon: 0.6,
       explode: 1.2, snipe: 1.3, buff: 0.8, clone_cross: 0.85, dimension_slash: 1.25,
     };
     this.setState("windup", windups[move] * fast * diff.telegraphMult);
-    this.telegraphFor(move);
-  }
-
-  private telegraphFor(move: Move) {
-    const pal = this.isBoss ? PALETTE.boss : PALETTE.enemy;
-    const color = PALETTE.enemy.main;
-    this.scene.fx.glow(this.cx, this.cy, color, this.isBoss ? 5 : 2.2, this.timer * 1000);
-    if (move === "beam") {
-      const y = GROUND_Y - 75;
+    if (move === "dimension_slash") {
       const [minX, maxX] = this.scene.arenaBounds();
-      const x0 = this.facing > 0 ? this.x : minX;
-      const x1 = this.facing > 0 ? maxX : this.x;
-      const line = this.scene.add.image((x0 + x1) / 2, y, "beam").setTint(color).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(x1 - x0, 10).setDepth(DEPTH.fx);
-      this.scene.tweens.add({ targets: line, alpha: 0.25, yoyo: true, repeat: -1, duration: 80 });
-      this.telegraph = line;
-      this.scene.fx.charge(this.x + this.facing * 60, y, pal, this.timer * 1000, 220, 30);
-      sfx.warn();
-    } else if (move === "slam") {
-      const zone = this.scene.add.image(this.x, GROUND_Y - 4, "glyph").setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(2.4, 0.6).setAlpha(0.8).setDepth(DEPTH.shadow + 1);
-      this.scene.tweens.add({ targets: zone, rotation: 3, scaleX: 3, alpha: 0.35, yoyo: true, repeat: -1, duration: 300 });
-      this.telegraph = zone;
-      sfx.warn();
-    } else if (move === "explode") {
-      const mark = this.scene.add
-        .text(this.x, this.y - this.bodyH - 26, "💣 NỔ!", { fontFamily: "Arial", fontSize: "28px", fontStyle: "900", color: "#ff8800", stroke: "#000", strokeThickness: 5 })
-        .setOrigin(0.5)
-        .setDepth(DEPTH.text);
-      this.scene.tweens.add({ targets: mark, scale: 1.3, yoyo: true, repeat: -1, duration: 150 });
-      this.telegraph = mark;
-      this.scene.fx.ring(this.x, this.y - 30, 0xff4400, 180, this.timer * 1000);
-      sfx.warn();
-    } else if (move === "snipe") {
-      const [minX, maxX] = this.scene.arenaBounds();
-      const aimY = this.y - 20;
-      const x0 = this.facing > 0 ? this.x : minX;
-      const x1 = this.facing > 0 ? maxX : this.x;
-      const line = this.scene.add.image((x0 + x1) / 2, aimY, "beam").setTint(0xaa44ff).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(x1 - x0, 2).setDepth(DEPTH.fx);
-      this.scene.tweens.add({ targets: line, alpha: 0.8, yoyo: true, repeat: -1, duration: 90 });
-      this.telegraph = line;
-      sfx.warn();
-    } else if (move === "buff") {
-      this.scene.fx.ring(this.x, this.y - 20, 0x33ffaa, 220, this.timer * 1000);
-    } else if (move === "shoot") {
-      this.scene.fx.charge(this.x + this.facing * this.bodyW * 0.45, this.flying ? this.y - 20 : this.y - this.bodyH * 0.55, pal, this.timer * 1000, 70, 10);
-    } else if (move === "clone_cross") {
-      const leftX = this.scene.arenaMin + 80;
-      const rightX = this.scene.arenaMax - 80;
-      this.scene.fx.ring(leftX, this.cy, 0x8844ff, 120, this.timer * 1000);
-      this.scene.fx.ring(rightX, this.cy, 0x8844ff, 120, this.timer * 1000);
-      sfx.warn();
-    } else if (move === "dimension_slash") {
-      sfx.warn();
-      const [minX, maxX] = this.scene.arenaBounds();
-      const safeX = minX + 220 + Math.random() * (maxX - minX - 440);
-      this.dimensionSafeX = safeX;
-
-      const container = this.scene.add.container(0, 0).setDepth(DEPTH.fx);
-      const w = maxX - minX;
-      const d1 = this.scene.add.rectangle((minX + maxX) / 2, GROUND_Y - 200, w, 60, 0xd946ef, 0.45);
-      const d2 = this.scene.add.rectangle((minX + maxX) / 2, GROUND_Y - 120, w, 60, 0xd946ef, 0.45);
-      const d3 = this.scene.add.rectangle((minX + maxX) / 2, GROUND_Y - 40, w, 60, 0xd946ef, 0.45);
-      const safeBox = this.scene.add.rectangle(safeX, GROUND_Y - 120, 160, 240, 0x37ffb0, 0.25).setStrokeStyle(3, 0x37ffb0, 0.9);
-      const safeText = this.scene.add.text(safeX, GROUND_Y - 230, "VÙNG AN TOÀN", {
-        fontFamily: FONT,
-        fontSize: "18px",
-        fontStyle: "bold",
-        color: "#37ffb0",
-        stroke: "#000",
-        strokeThickness: 4,
-      }).setOrigin(0.5);
-
-      container.add([d1, d2, d3, safeBox, safeText]);
-      this.scene.tweens.add({ targets: [d1, d2, d3], alpha: 0.15, yoyo: true, repeat: -1, duration: 120 });
-      this.telegraph = container;
-    } else if (move !== "summon") {
-      const mark = this.scene.add
-        .text(this.x, this.y - this.bodyH - 26, "!", { fontFamily: "Arial", fontSize: "38px", fontStyle: "900", color: "#ff3355", stroke: "#000", strokeThickness: 6 })
-        .setOrigin(0.5)
-        .setDepth(DEPTH.text)
-        .setScale(0.2);
-      this.scene.tweens.add({ targets: mark, scale: 1.2, duration: 140, ease: "Back.easeOut" });
-      this.telegraph = mark;
+      this.dimensionSafeX = minX + 220 + Math.random() * (maxX - minX - 440);
     }
+    if (move === "beam" || move === "slam" || move === "explode" || move === "snipe" || move === "clone_cross" || move === "dimension_slash") sfx.warn();
   }
 
   private clearTelegraph() {
-    this.telegraph?.destroy();
-    this.telegraph = undefined;
+    this.warning.clear();
   }
 
   private release(target: Hero) {
     this.impulse(1.16, 0.88);
     this.clearTelegraph();
-    const d = Math.round(this.def.damage * getDifficultyModifiers().damageMult);
+    const d = Math.round(this.def.damage * getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined).damageMult);
     switch (this.move) {
       case "leap":
         this.vx = this.facing * 720;
@@ -548,7 +447,7 @@ export class Enemy extends Actor {
       case "punch":
       case "bash":
       case "whip": {
-        const range = this.move === "whip" ? 420 : this.move === "punch" ? 195 : 175;
+        const range = MELEE_REACH[this.move];
         const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x : this.x - range, this.y - this.bodyH * 0.9, range, this.bodyH * 0.9);
         this.scene.enemyAttack(this, rect, { damage: this.move === "whip" ? d * 1.1 : d, dir: this.facing, knock: 580, launch: 390, color: 0xff3355, heavy: true });
         this.scene.fx.slash(this.x + this.facing * range * 0.45, this.y - this.bodyH * 0.5, this.facing, this.isBoss ? PALETTE.boss : PALETTE.enemy, { scale: this.move === "whip" ? 2.6 : 1.55, tilt: this.move === "whip" ? 0.3 : 0.42, sweep: 1.55, duration: 250, cross: this.move === "bash" });
@@ -595,9 +494,9 @@ export class Enemy extends Actor {
       }
       case "beam": {
         const [minX, maxX] = this.scene.arenaBounds();
-        const x0 = this.facing > 0 ? this.x + 60 : minX;
-        const x1 = this.facing > 0 ? maxX : this.x - 60;
-        this.scene.spawnBeam(this, x0, x1, GROUND_Y - 75, 80, d * 1.2);
+        const x0 = this.facing > 0 ? this.x + BOSS_BEAM.inset : minX;
+        const x1 = this.facing > 0 ? maxX : this.x - BOSS_BEAM.inset;
+        this.scene.spawnBeam(this, x0, x1, BOSS_BEAM.y, BOSS_BEAM.height, d * 1.2);
         this.setState("active", 0.5);
         break;
       }
@@ -612,7 +511,7 @@ export class Enemy extends Actor {
       case "explode":
         sfx.boom();
         this.scene.fx.explosion(this.cx, this.cy, { main: 0xff4400, light: 0xffffaa, dark: 0x991100 }, 220);
-        this.scene.areaHit(this, this.cx, this.cy, 200, { damage: d, dir: this.facing, knock: 550, color: 0xff4400 });
+        this.scene.areaHit(this, this.cx, this.cy, BLAST_RADIUS, { damage: d, dir: this.facing, knock: 550, color: 0xff4400 });
         for (const e of this.scene.enemies) {
           if (e !== this && !e.dead && Phaser.Math.Distance.Between(this.cx, this.cy, e.cx, e.cy) < 220) {
             e.takeHit({ damage: Math.round(d * 0.75), dir: Math.sign(e.x - this.x) || 1, knock: 300, color: 0xff4400 });
@@ -623,10 +522,10 @@ export class Enemy extends Actor {
       case "snipe": {
         sfx.shoot();
         const [minX, maxX] = this.scene.arenaBounds();
-        const aimY = this.y - 20;
+        const aimY = this.y - SNIPE.aboveY;
         const x0 = this.facing > 0 ? this.x : minX;
         const x1 = this.facing > 0 ? maxX : this.x;
-        this.scene.spawnBeam(this, x0, x1, aimY, 30, d * 1.5);
+        this.scene.spawnBeam(this, x0, x1, aimY, SNIPE.height, d * 1.5);
         this.setState("active", 0.3);
         break;
       }
@@ -634,7 +533,7 @@ export class Enemy extends Actor {
         sfx.zap();
         this.scene.fx.ring(this.x, this.y - 20, 0x33ffaa, 260, 400);
         for (const e of this.scene.enemies) {
-          if (e !== this && !e.dead && Phaser.Math.Distance.Between(this.x, this.y, e.x, e.y) < 360) {
+          if (e !== this && !e.dead && Phaser.Math.Distance.Between(this.x, this.y, e.x, e.y) < SUPPORT_RADIUS) {
             e.vx *= 1.3;
             this.scene.fx.label(e.x, e.y - e.bodyH - 10, "BUFF!", "#33ffaa");
           }
@@ -648,7 +547,7 @@ export class Enemy extends Actor {
         const rightX = this.scene.arenaMax - 80;
         this.scene.fx.slash(leftX + 120, this.cy, 1, PALETTE.volt, { scale: 2.8, duration: 300 });
         this.scene.fx.slash(rightX - 120, this.cy, -1, PALETTE.volt, { scale: 2.8, duration: 300 });
-        this.scene.areaHit(this, this.x, this.cy, 360, { damage: Math.round(d * 0.9), dir: this.facing, knock: 350, color: 0x8844ff });
+        this.scene.areaHit(this, this.x, this.cy, CLONE_RADIUS, { damage: Math.round(d * 0.9), dir: this.facing, knock: 350, color: 0x8844ff });
         this.setState("active", 0.4);
         break;
       }
@@ -661,7 +560,7 @@ export class Enemy extends Actor {
         const safeX = this.dimensionSafeX ?? this.x;
         for (const h of this.scene.heroes) {
           if (h.dead) continue;
-          if (Math.abs(h.x - safeX) > 90) {
+          if (Math.abs(h.x - safeX) > SAFE_HALF_WIDTH) {
             this.scene.dealDamage(this, h, {
               damage: Math.round(d * 1.4),
               dir: Math.sign(h.x - this.x) || 1,
@@ -689,7 +588,7 @@ export class Enemy extends Actor {
       if (h.dead || this.moveHit.has(h)) continue;
       if (Phaser.Geom.Intersects.RectangleToRectangle(rect, h.bounds())) {
         this.moveHit.add(h);
-        this.scene.dealDamage(this, h, { damage: Math.round(this.def.damage * getDifficultyModifiers().damageMult), dir: this.facing, knock: 420, launch: 300, color: 0xff3355 });
+        this.scene.dealDamage(this, h, { damage: Math.round(this.def.damage * getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined).damageMult), dir: this.facing, knock: 420, launch: 300, color: 0xff3355 });
       }
     }
     if (this.move === "leap" && this.onGround && this.timer < 0.4) this.timer = 0;
@@ -736,16 +635,14 @@ export class Enemy extends Actor {
         if (this.hp < this.maxHp * 0.35 && this.phase < 3) {
           this.phase = 3;
           this.enraged = true;
-          this.baseTint = 0xd946ef;
-          this.sprite.setTint(0xd946ef);
+          if (!this.motion) this.baseTint = 0xd946ef;
           this.scene.onBossEnrage(this);
           this.scene.events.emit("toast", "Archon Zero chuyển dạng: Lõi Hư Không — Trảm Không Gian!");
           this.scene.fx.dualImpactFlash(0xd946ef, 0x18e6ff, 320);
           this.scene.fx.shockRing(this.x, this.cy, 380, 0xd946ef);
         } else if (this.hp < this.maxHp * 0.7 && this.phase < 2) {
           this.phase = 2;
-          this.baseTint = 0x8844ff;
-          this.sprite.setTint(0x8844ff);
+          if (!this.motion) this.baseTint = 0x8844ff;
           this.scene.onBossEnrage(this);
           this.scene.events.emit("toast", "Archon Zero chuyển dạng: Lôi Điện Phân Thân!");
           this.scene.fx.dualImpactFlash(0x8844ff, 0xffe45c, 300);
@@ -772,8 +669,8 @@ export class Enemy extends Actor {
   protected die(hit: Hit) {
     this.dead = true;
     this.clearTelegraph();
-    this.state = "dying";
-    this.timer = this.isBoss ? 2 : 0.5;
+    this.setState("dying", this.isBoss ? 2 : 0.5);
+    this.deathDirection = hit.dir || this.facing;
     this.vx = hit.dir * (this.isBoss ? 0 : 380);
     if (!this.flying && !this.isBoss) this.vy = -420;
     this.flying = false;
@@ -781,12 +678,6 @@ export class Enemy extends Actor {
     this.scene.tweens.add({
       targets: this,
       fadeAlpha: 0,
-      delay: this.isBoss ? 1400 : 200,
-      duration: this.isBoss ? 600 : 300,
-    });
-    this.scene.tweens.add({
-      targets: this.sprite,
-      angle: this.isBoss ? 0 : hit.dir * 40,
       delay: this.isBoss ? 1400 : 200,
       duration: this.isBoss ? 600 : 300,
     });
@@ -813,6 +704,11 @@ export class Enemy extends Actor {
     this.anim.sy = sy;
     this.anim.vx = 0;
     this.anim.vy = 0;
+  }
+
+  override applyHitstopShake(dt: number) {
+    super.applyHitstopShake(dt);
+    this.rig?.syncTransform();
   }
 
   private resolveEnemyFrame(moving: boolean): { tex: string; nextTex: string; frac: number } {
@@ -881,25 +777,10 @@ export class Enemy extends Actor {
 
   private render() {
     const dt = this.scene.dt || 1 / 60;
-    const a = this.anim;
-    const moving = (this.state === "move" || this.state === "idle") && Math.abs(this.vx) > 16;
-    if (moving) a.stride += Math.max(14.5, Math.abs(this.vx) / (this.isBoss ? 11.2 : 7.4)) * dt;
-    else if (Math.abs(this.vx) < 6) a.stride = 0;
-
     const t = this.scene.time.now / 1000;
-    const resolved = this.resolveEnemyFrame(moving);
-    const tex = hasTex(this.scene, resolved.tex) ? resolved.tex : this.def.sprite;
-
-    if (tex !== a.lastTex) {
-      if (hasTex(this.scene, tex)) {
-        setTex(this.sprite, tex);
-        const texH = textureHeight(tex);
-        this.baseScale = (this.def.height / texH) * (this.def.scale ?? 1) * 1.18;
-      }
-      a.lastTex = tex;
-    }
-
-    if (this.onGround && !a.wasGround) {
+    const progress = Phaser.Math.Clamp(1 - this.timer / this.stateDuration, 0, 1);
+    const a = this.anim;
+    if (!this.dead && this.onGround && !a.wasGround) {
       this.impulse(1.2, 0.8);
       this.scene.fx.dust(this.x, 1, this.bodyW / 140);
       this.scene.fx.dust(this.x, -1, this.bodyW / 140);
@@ -912,8 +793,79 @@ export class Enemy extends Actor {
     a.vy += ((1 - a.sy) * k - a.vy * c) * dt;
     a.sx += a.vx * dt;
     a.sy += a.vy * dt;
+    a.turn = expDecay(a.turn, this.facing, this.isBoss ? 12 : 20, dt);
 
-    a.turn += (this.facing - a.turn) * Math.min(1, dt * (this.isBoss ? 10 : 18));
+    if (this.motion) this.renderRift(this.motion, dt, progress);
+    else this.renderLegacy(dt, t);
+    this.renderCommon();
+    if (!this.motion && this.state === "windup" && this.flashTime <= 0 && !this.isStunned()) {
+      const pulse = 0.5 + Math.sin(t * 24) * 0.5;
+      this.sprite.setTint(Phaser.Display.Color.GetColor(255, 196 + pulse * 59, 204 + pulse * 51));
+    }
+    this.sprite.setAlpha(this.fadeAlpha);
+    if (this.motion) {
+      const movement = this.onGround ? Math.abs(this.vx) / Math.max(1, this.def.speed) : 0;
+      this.rig?.update(t + this.hoverSeed, this.motion.gait, movement, this.state, progress, this.visibleInCombat());
+    }
+    if (this.state === "windup" && this.move && !this.customArt) {
+      const [minX, maxX] = this.scene.arenaBounds();
+      const target = this.move === "shoot" && this.flying ? this.target() : undefined;
+      this.warning.show(this, this.move, progress, minX, maxX, target, this.dimensionSafeX);
+    }
+    this.drawProceduralEnemyFX(t, dt, progress);
+  }
+
+  private renderRift(motion: EnemyMotion, dt: number, progress: number) {
+    const a = this.anim;
+    const pose = motion.update({
+      type: this.def.type,
+      state: this.state,
+      move: this.move,
+      progress,
+      dt,
+      facing: this.facing,
+      speedRatio: Math.abs(this.vx) / Math.max(1, this.def.speed),
+      velocityRatio: Phaser.Math.Clamp(this.vx / Math.max(1, this.def.speed), -1.2, 1.2),
+      hitDirection: this.dead ? this.deathDirection : this.hitShakeDir,
+      airborne: !this.onGround,
+      flying: this.flying,
+      broken: this.isBroken(),
+      seed: this.hoverSeed,
+    });
+    const flip = this.state === "windup" ? this.facing < 0 : a.turn < 0;
+    const anchor = this.customArt ? 0.5 : ENEMY_ART_ORIGIN_X[this.def.type];
+    const turnCompression = 0.86 + Math.min(1, Math.abs(a.turn)) * 0.14;
+    this.sprite
+      .setFlipX(flip)
+      .setOrigin(flip ? 1 - anchor : anchor, 1)
+      .setPosition(this.x + pose.x * this.bodyW, this.y + pose.y * this.bodyH)
+      .setScale(
+        this.baseScale * pose.width * (1 + (a.sx - 1) * 0.30) * turnCompression,
+        this.baseScale * pose.height * (1 + (a.sy - 1) * 0.30),
+      )
+      .setRotation(pose.tilt);
+    if (motion.footStrike && this.bodyH >= 160 && this.visibleInCombat()) {
+      this.scene.fx.dust(this.x - this.facing * 12, -this.facing, this.isBoss ? 0.85 : 0.45);
+    }
+  }
+
+  private renderLegacy(dt: number, t: number) {
+    const a = this.anim;
+    const moving = (this.state === "move" || this.state === "idle") && Math.abs(this.vx) > 16;
+    if (moving) a.stride = (a.stride + Math.max(14.5, Math.abs(this.vx) / (this.isBoss ? 11.2 : 7.4)) * dt) % 12;
+    else if (Math.abs(this.vx) < 6) a.stride = 0;
+    const resolved = this.resolveEnemyFrame(moving);
+    const tex = hasTex(this.scene, resolved.tex) ? resolved.tex : this.def.sprite;
+
+    if (tex !== a.lastTex) {
+      if (hasTex(this.scene, tex)) {
+        setTex(this.sprite, enemyArmor(this.scene, this.def.type, tex));
+        const texH = textureHeight(tex);
+        this.baseScale = (this.def.height / texH) * (this.def.scale ?? 1) * 1.18 * (this.isElite ? 1.22 : 1);
+      }
+      a.lastTex = tex;
+    }
+
     const sign = a.turn >= 0 ? 1 : -1;
     const poseFacing =
       LEFT_FACING_TEX.has(tex) ||
@@ -969,136 +921,165 @@ export class Enemy extends Actor {
     a.lean += (lean - a.lean) * Math.min(1, dt * 12);
 
     const scale = this.baseScale;
-    const renderSx = scale * a.sx * sx * Math.max(0.25, Math.abs(a.turn));
+    const renderSx = scale * a.sx * sx * Math.max(0.83, Math.abs(a.turn));
     const renderSy = scale * a.sy * sy;
     this.sprite
       .setPosition(this.x, this.y + yOff)
       .setScale(renderSx, renderSy)
       .setRotation(a.lean);
-    this.renderCommon();
-    if (this.state === "windup" && this.flashTime <= 0 && !this.isStunned()) {
-      const pulse = 0.5 + Math.sin(t * 30) * 0.5;
-      this.sprite.setTint(Phaser.Display.Color.GetColor(255, 196 + pulse * 59, 204 + pulse * 51));
-    }
-
-    // Keep enemy silhouette 100% sharp & solid (no ghostly double-limb cross-fade)
-    this.sprite.setAlpha(this.fadeAlpha);
-    if (this.blendSprite.visible) this.blendSprite.setVisible(false);
-
-    // Update Procedural Attachments & 60FPS Enemy Overlays
-    this.drawProceduralEnemyFX(t, yOff);
-    if (this.thermalBomb) {
-      this.thermalBomb.setPosition(this.x - this.facing * 14, this.y - 42);
-      if (this.state === "windup") {
-        const pulse = 0.7 + 0.3 * Math.sin(t * 35);
-        this.thermalBomb.setScale(0.7 * pulse).setAlpha(pulse);
-        if (Math.random() < 0.2) this.scene.fx.sparks(this.x - this.facing * 14, this.y - 42, 0xff4400, 0.6, 2, 200);
-      } else {
-        this.thermalBomb.setScale(0.7).setAlpha(0.85);
-      }
-    }
-    if (this.laserScope) {
-      const scopeX = this.x + this.facing * 18;
-      const scopeY = this.y - 42;
-      this.laserScope.setPosition(scopeX, scopeY);
-      const target = this.scene.heroes.find((h) => !h.dead);
-      if (target && this.state === "windup" && this.move === "snipe") {
-        this.targetingLaser?.setVisible(true).setTo(scopeX, scopeY, target.x, target.cy);
-        this.laserReticle?.setVisible(true).setPosition(target.x, target.cy).setRotation(t * 4);
-      } else {
-        this.targetingLaser?.setVisible(false);
-        this.laserReticle?.setVisible(false);
-      }
-    }
-    if (this.droneRing) {
-      this.droneRing.setPosition(this.x, this.y - 35).setRotation(t * 3.5);
-      // Support beam to wounded ally
-      const ally = this.scene.enemies.find((e) => e !== this && !e.dead && e.hp < e.maxHp && Math.abs(e.x - this.x) < 450);
-      if (ally) {
-        this.buffBeam?.setVisible(true).setTo(this.x, this.y - 35, ally.x, ally.cy);
-      } else {
-        this.buffBeam?.setVisible(false);
-      }
-    }
   }
 
-  private drawProceduralEnemyFX(t: number, yOff: number) {
+  private visibleInCombat() {
+    const view = this.scene.cameras.main.worldView;
+    return this.x >= view.x - this.bodyW && this.x <= view.right + this.bodyW;
+  }
+
+  private drawProceduralEnemyFX(t: number, dt: number, progress: number) {
     const g = this.enemyFxGfx;
     g.clear();
-    const camLeft = this.scene.cameras.main.scrollX;
-    if (this.dead || this.x < camLeft - 160 || this.x > camLeft + 1440) {
+    if (this.dead || !this.visibleInCombat()) {
       this.bossMandala?.setVisible(false);
       return;
     }
 
-    const tintCol = this.def.tint ?? (this.isBoss ? 0x33e6ff : 0xff3355);
-    const cy = this.cy + yOff;
-
-    if (this.flying) {
-      // Twin thruster flame cones behind wings + pulsing anti-gravity ring below
-      const dir = this.facing;
-      const flicker = 0.78 + Math.sin(t * 42 + this.hoverSeed) * 0.22;
-      const thrustLen = (18 + Math.min(16, Math.abs(this.vx) * 0.05)) * flicker;
-      const tx = this.x - dir * 32;
-      for (const tyOff of [-10, 8]) {
-        g.fillStyle(tintCol, 0.55);
-        g.fillTriangle(tx, cy + tyOff - 4, tx, cy + tyOff + 4, tx - dir * thrustLen, cy + tyOff);
-        g.fillStyle(0xffffff, 0.75);
-        g.fillTriangle(tx, cy + tyOff - 2, tx, cy + tyOff + 2, tx - dir * thrustLen * 0.55, cy + tyOff);
-      }
-      g.lineStyle(1.5, tintCol, 0.4 + 0.2 * Math.sin(t * 7 + this.hoverSeed));
-      g.strokeEllipse(this.x, this.y + yOff + 6, 48 + Math.sin(t * 6) * 6, 12);
-    } else if (this.bossMandala) {
-      const bossCol = this.def.type === "archon_zero" ? 0xd946ef : this.enraged ? 0xff3355 : 0x33e6ff;
-      const baseMScale = this.def.type === "aegis_prime" ? 0.76 : 1;
-      const pulse = baseMScale * (1 + Math.sin(t * 3.5) * 0.05);
-      this.bossMandala
-        .setPosition(this.x, cy)
-        .setTint(bossCol)
-        .setRotation(t * (this.enraged ? 1.8 : 0.9))
-        .setScale(pulse)
-        .setAlpha(this.enraged ? 0.56 : 0.4)
-        .setVisible(true);
-    } else {
-      // Ground enemy: pulsing cyber-eye/core glow
-      const pulse = 0.5 + 0.5 * Math.sin(t * 6.5 + this.hoverSeed);
-      const ex = this.x + this.facing * (this.bodyW * 0.14);
-      const ey = this.y + yOff - this.bodyH * 0.62;
-      g.fillStyle(tintCol, 0.22 + pulse * 0.14);
-      g.fillCircle(ex, ey, 8 + pulse * 4);
-      g.fillStyle(0xffffff, 0.4 + pulse * 0.3);
-      g.fillCircle(ex, ey, 2.8);
+    const type = this.def.type;
+    const operationColor = this.scene.operation?.definition.color;
+    const energy = this.isBoss ? this.def.tint ?? ENEMY_CORE[type] : operationColor ?? ENEMY_CORE[type];
+    const x = this.sprite.x;
+    const y = this.sprite.y - this.sprite.displayHeight * 0.43;
+    const dir = this.facing;
+    const charging = this.state === "windup";
+    const striking = this.state === "active";
+    const pulse = (1 + Math.sin(t * 6.5 + this.hoverSeed)) / 2;
+    if (operationColor && !this.isBoss) {
+      const yMark = this.sprite.y - 3;
+      const width = this.bodyW * (0.92 + pulse * 0.15);
+      g.lineStyle(1.2, energy, 0.21 + pulse * 0.12).strokeEllipse(x, yMark, width, this.flying ? width * 0.30 : width * 0.18);
+      g.fillStyle(energy, 0.46 + pulse * 0.25).fillCircle(x + width * 0.46, yMark, 2.4);
     }
 
-    // Converging windup telegraph energy arcs for any enemy winding up an attack
-    if (this.state === "windup") {
-      const p = Math.min(1, 1 - Math.max(0, this.timer) / 0.6);
-      const warnR = Math.max(12, 56 * (1 - p * 0.72));
-      g.lineStyle(2.4, 0xff3355, 0.45 + p * 0.45);
-      for (let i = 0; i < 3; i += 1) {
-        const a0 = t * 8 + (i * Math.PI * 2) / 3;
-        g.beginPath();
-        g.arc(this.x, cy, warnR, a0, a0 + Math.PI * 0.42);
-        g.strokePath();
+    if (this.flying) {
+      this.drawAirSystems(g, t, energy, x, y);
+    } else if (type === "aegis" || type === "aegis_prime") {
+      const intact = type === "aegis" ? !this.isBroken() && this.state !== "hurt" : this.shieldHp > 0;
+      if (intact) {
+        const sweep = dir > 0 ? 0 : Math.PI;
+        const radius = this.sprite.displayHeight * 0.36;
+        const shieldX = x + dir * this.sprite.displayWidth * 0.09;
+        g.lineStyle(this.hitShake > 0.03 ? 3 : 1.5, energy, this.hitShake > 0.03 ? 0.82 : 0.28 + pulse * 0.12);
+        g.beginPath().arc(shieldX, y, radius, sweep - 0.63, sweep + 0.63).strokePath();
+        g.lineStyle(1, 0xfff0d7, 0.55);
+        g.beginPath().arc(shieldX, y, radius + 6, sweep - 0.24, sweep + 0.24).strokePath();
+      }
+    } else if (this.isBoss) {
+      this.drawBossEnergy(g, t, energy, x, y);
+    } else if (type === "bomber") {
+      const coreX = x - dir * this.sprite.displayWidth * 0.19;
+      const coreY = y - this.sprite.displayHeight * 0.09;
+      const beat = charging ? 0.55 + 0.45 * Math.sin(t * (14 + progress * 18)) : pulse;
+      g.fillStyle(energy, charging ? 0.33 + 0.30 * beat : 0.14).fillCircle(coreX, coreY, 8 + beat * 6);
+      g.fillStyle(0xffeac8, 0.55 + beat * 0.36).fillCircle(coreX, coreY, 2 + beat * 2);
+      if (charging) {
+        this.effectTimer -= dt;
+        if (this.effectTimer <= 0) {
+          this.effectTimer = 0.13 - progress * 0.06;
+          this.scene.fx.sparks(coreX, coreY, energy, 0.62, 3, 185);
+        }
+      }
+    } else if (type === "mutant" && this.onGround && this.state === "active" && this.move === "charge") {
+      this.effectTimer -= dt;
+      if (this.effectTimer <= 0) {
+        this.effectTimer = 0.085;
+        this.scene.fx.dust(this.x - dir * 22, -dir, 0.82);
+        this.scene.fx.sparks(this.x - dir * 25, GROUND_Y - 16, energy, 0.65, 4, 160);
+      }
+    } else if (type === "crawler" && striking && this.move === "leap") {
+      const length = 40 + Math.max(0, 1 - progress) * 64;
+      g.lineStyle(2.2, energy, 0.35 + 0.2 * pulse);
+      g.lineBetween(x - dir * 24, y + 4, x - dir * length, y + 11);
+      g.lineBetween(x - dir * 35, y - 10, x - dir * (length + 16), y - 7);
+    }
+
+    if (charging) {
+      const radius = Math.max(18, this.sprite.displayHeight * 0.35);
+      const segment = 0.31 + progress * 0.54;
+      const col = this.customArt || this.move === "buff" ? energy : 0xff9279;
+      g.lineStyle(1.6, col, 0.32 + progress * 0.32);
+      for (let i = 0; i < 2; i++) {
+        const angle = t * 4.2 + i * Math.PI;
+        g.beginPath().arc(x, y, radius + 12 * (1 - progress), angle, angle + segment).strokePath();
       }
     }
   }
 
+  private drawAirSystems(g: Phaser.GameObjects.Graphics, t: number, energy: number, x: number, y: number) {
+    const type = this.def.type;
+    if (type === "drone") {
+      const baseY = this.sprite.y - 1;
+      const width = this.sprite.displayWidth * 0.27;
+      g.lineStyle(1.4, energy, 0.42).strokeEllipse(x, baseY, width * 2, 12);
+      for (let i = 0; i < 3; i++) {
+        const phase = t * 4 + i * Math.PI * 2 / 3;
+        g.fillStyle(energy, 0.7).fillCircle(x + Math.cos(phase) * width, baseY + Math.sin(phase) * 7, 2.5);
+      }
+      if (this.state === "active" && this.move === "buff") {
+        const ally = this.scene.enemies.find((e) => e !== this && !e.dead && Math.hypot(e.x - this.x, e.y - this.y) < SUPPORT_RADIUS);
+        if (ally) {
+          g.lineStyle(2, energy, 0.46).lineBetween(x, baseY, ally.x, ally.cy);
+          g.lineStyle(1, 0xe8fff1, 0.7).strokeCircle(ally.x, ally.cy, 13);
+        }
+      }
+      return;
+    }
+    const dir = this.facing;
+    const jetX = x - dir * Math.min(this.sprite.displayWidth * 0.35, 78);
+    const firing = this.state === "active";
+    const torque = type === "sniper" ? 0.73 : 1.2;
+    const flicker = 0.84 + Math.sin(t * 37 + this.hoverSeed) * 0.16;
+    const thrust = (18 + Math.min(23, Math.abs(this.vx) * 0.065)) * torque * flicker;
+    for (let i = 0; i < (type === "hunter" ? 2 : 1); i += 1) {
+      const jetY = y + 7 + i * 11;
+      const length = thrust * (1 - i * 0.25) * (firing ? 1.2 : 1);
+      g.fillStyle(energy, 0.28).fillTriangle(jetX, jetY - 5, jetX, jetY + 5, jetX - dir * length, jetY + 4);
+      g.fillStyle(0xffffff, 0.57).fillTriangle(jetX, jetY - 2, jetX, jetY + 2, jetX - dir * length * 0.45, jetY + 2);
+    }
+  }
+
+  private drawBossEnergy(g: Phaser.GameObjects.Graphics, t: number, energy: number, x: number, y: number) {
+    const isArchon = this.def.type === "archon_zero";
+    const color = this.enraged && !this.customArt ? (isArchon ? 0xf39cff : 0xff7462) : energy;
+    const rate = this.enraged ? 0.9 : 0.38;
+    const pulse = 1 + Math.sin(t * 3.5) * 0.065;
+    this.bossMandala
+      ?.setPosition(x, y)
+      .setTint(color)
+      .setRotation(t * rate)
+      .setDisplaySize(this.bodyW * 1.52 * pulse, this.bodyH * 1.28 * pulse)
+      .setAlpha(this.enraged ? 0.31 : 0.18)
+      .setVisible(true);
+
+    const rx = this.bodyW * (isArchon ? 0.64 : 0.51);
+    const ry = this.bodyH * (isArchon ? 0.48 : 0.37);
+    const count = isArchon ? 4 + this.phase : 4;
+    for (let i = 0; i < count; i++) {
+      const phase = t * rate + i * Math.PI * 2 / count;
+      const px = x + Math.cos(phase) * rx;
+      const py = y + Math.sin(phase) * ry;
+      const span = 4 + (i % 2) * 3;
+      g.fillStyle(color, isArchon ? 0.62 : 0.36).fillTriangle(px, py - span, px + span, py + 5, px - span, py + 7);
+      g.fillStyle(0xffeee2, 0.67).fillTriangle(px, py - span, px + 2, py + 4, px - 2, py + 3);
+    }
+  }
+
   override destroy() {
-    this.blendSprite.destroy();
+    this.rig?.destroy();
     this.bossMandala?.destroy();
     this.enemyFxGfx.destroy();
-    this.thermalBomb?.destroy();
-    this.laserScope?.destroy();
-    this.targetingLaser?.destroy();
-    this.laserReticle?.destroy();
-    this.droneRing?.destroy();
-    this.buffBeam?.destroy();
     this.eliteAura?.destroy();
     this.orbitSpheres.forEach((s) => s.destroy());
     this.orbitSpheres = [];
     this.afterimages.destroy();
-    this.clearTelegraph();
+    this.warning.destroy();
     super.destroy();
   }
 }

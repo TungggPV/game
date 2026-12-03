@@ -5,8 +5,9 @@ dist/
 vite.out.log
 vite.err.log
 armor-game-preview.png
-
-
 .vercel
 .env*
 __pycache__/
+releases/
+ios/App/Pods/
+ios/App/build/

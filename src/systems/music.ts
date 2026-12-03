@@ -1,10 +1,11 @@
-// High-tension cyber-industrial / synth-metal BGM synthesizer (menu 132, stage 148, boss 166 BPM).
 import { loadSettings, saveSettings } from "./settings";
+import type { StageThemeId } from "../config/stageThemes";
 
 type MusicMode = "menu" | "stage" | "boss";
 
 type MusicDebugState = {
   mode: MusicMode;
+  stage: StageThemeId;
   bpm: number;
   intensity: number;
   isRunning: boolean;
@@ -13,30 +14,88 @@ type MusicDebugState = {
   contextState: string;
 };
 
-const TEMPO: Record<MusicMode, number> = {
-  menu: 132,
-  stage: 148,
-  boss: 166,
+type Chord = readonly [root: number, third: number, top: number];
+type MotifNote = readonly [step: number, note: number, length: number];
+type Score = {
+  bpm: number;
+  tonic: number;
+  chords: readonly Chord[];
+  motif: readonly MotifNote[];
+  kicks: readonly number[];
+  bass: readonly number[];
+  grit: number;
+  color: number;
 };
 
-// 8-bar dark Phrygian / harmonic-minor progressions in Hz (D2 Phrygian base)
-// Menu:   Dm  -> Eb  -> C   -> Bb  -> Dm  -> Eb  -> Bb  -> C#dim/A
-// Stage:  D2  -> Eb2 -> C2  -> Bb1 -> D2  -> F2  -> Eb2 -> C#2
-// Boss:   D2  -> Eb2 -> Ab2 -> G2  -> D2  -> F2  -> Ab2 -> A2
-const PROGRESSIONS: Record<MusicMode, readonly number[]> = {
-  menu: [73.42, 77.78, 65.41, 58.27, 73.42, 77.78, 58.27, 55.0],
-  stage: [73.42, 77.78, 65.41, 58.27, 73.42, 87.31, 77.78, 69.3],
-  boss: [73.42, 77.78, 103.83, 98.0, 73.42, 87.31, 103.83, 110.0],
+const HANGAR: Score = {
+  bpm: 104,
+  tonic: 38,
+  chords: [[0, 3, 14], [-4, 4, 11], [3, 4, 11], [-2, 4, 14], [0, 3, 14], [5, 3, 10], [-4, 4, 11], [-5, 4, 10]],
+  motif: [[0, 7, 3.2], [4, 10, 2.7], [8, 14, 4.8], [14, 12, 1.7]],
+  kicks: [0, 10],
+  bass: [0, 8],
+  grit: 0,
+  color: 0.58,
 };
 
-// D Phrygian & tritone ratios: 1, b2, b3, 4, b5, 5, b6, b7, 8
-const PHRYGIAN_ARP = [1, 1.0595, 1.4983, 1.1892, 1.5874, 1.4983, 1.0595, 2.0];
-// Composed 16-step dark-heroic Phrygian / harmonic-minor lead hooks (-1 = rest/breath, >0 = frequency ratio)
-const MENU_HOOK = [1.0, -1, 1.1892, -1, 1.4983, -1, 1.5874, 1.4983, 1.3348, -1, 1.1892, -1, 1.0595, -1, -1, -1];
-const STAGE_HOOK_A = [1.0, -1, 1.4983, 1.3348, 1.4983, -1, 1.5874, 1.4983, 1.1892, -1, 1.3348, 1.1892, 1.0595, -1, 1.1892, 1.3348];
-const STAGE_HOOK_B = [1.4983, -1, 1.8877, -1, 2.0, 1.8877, 1.5874, 1.4983, 1.5874, -1, 1.4983, 1.3348, 1.1892, -1, 1.0595, -1];
-const BOSS_HOOK_A = [1.0, 1.0595, 1.4142, -1, 1.4983, 1.4142, 1.0595, -1, 1.5874, -1, 1.4983, 1.4142, 1.8877, -1, 2.0, 1.8877];
-const BOSS_HOOK_B = [2.0, -1, 2.1189, 2.0, 1.8877, -1, 1.5874, 1.4983, 1.4142, -1, 1.4983, 1.5874, 1.8877, 2.0, 2.3784, -1];
+const STAGE_SCORES: Record<StageThemeId, Score> = {
+  city: {
+    bpm: 128, tonic: 40,
+    chords: [[0, 3, 10], [-4, 4, 11], [3, 4, 11], [-2, 4, 14], [0, 3, 14], [-4, 4, 11], [5, 3, 10], [-5, 4, 10]],
+    motif: [[0, 12, 2.6], [3, 7, 1.6], [6, 10, 1.8], [8, 14, 3.1], [12, 12, 2.8]],
+    kicks: [0, 3, 7, 8, 11, 14], bass: [0, 2, 3, 6, 8, 10, 11, 14], grit: 0.38, color: 0.88,
+  },
+  lab: {
+    bpm: 116, tonic: 37,
+    chords: [[0, 3, 14], [-3, 4, 11], [1, 3, 10], [-5, 4, 13], [0, 3, 10], [-3, 4, 11], [6, 3, 10], [-5, 4, 13]],
+    motif: [[2, 14, 2.6], [6, 19, 1.2], [9, 15, 1.9], [13, 12, 2.2]],
+    kicks: [0, 6, 10, 13], bass: [0, 3, 6, 8, 11, 13], grit: 0.26, color: 0.48,
+  },
+  lava: {
+    bpm: 146, tonic: 41,
+    chords: [[0, 3, 10], [1, 4, 14], [0, 3, 10], [-2, 4, 11], [0, 3, 10], [3, 4, 10], [1, 4, 14], [-5, 4, 13]],
+    motif: [[0, 7, 3], [4, 6, 1.9], [7, 3, 1.2], [9, 0, 3.2], [14, 1, 1.5]],
+    kicks: [0, 2, 3, 6, 8, 10, 12, 15], bass: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14], grit: 0.95, color: 0.62,
+  },
+  orbit: {
+    bpm: 122, tonic: 33,
+    chords: [[0, 3, 14], [8, 4, 11], [3, 4, 14], [10, 4, 14], [0, 3, 14], [8, 4, 11], [5, 3, 10], [7, 4, 10]],
+    motif: [[0, 19, 5.2], [6, 17, 1.8], [9, 14, 3.4], [13, 12, 2.8]],
+    kicks: [0, 6, 8, 11], bass: [0, 3, 6, 8, 10, 12], grit: 0.16, color: 0.82,
+  },
+  void: {
+    bpm: 138, tonic: 36,
+    chords: [[0, 3, 13], [1, 4, 10], [-4, 4, 11], [-5, 4, 13], [0, 3, 13], [6, 3, 10], [1, 4, 10], [-5, 4, 13]],
+    motif: [[0, 0, 3.2], [4, 1, 1.5], [7, 6, 2.2], [10, 3, 2.5], [14, 1, 1.6]],
+    kicks: [0, 3, 5, 8, 10, 13, 15], bass: [0, 2, 3, 6, 8, 9, 11, 13, 15], grit: 0.68, color: 0.45,
+  },
+};
+
+const BOSS: Score = {
+  bpm: 158, tonic: 38,
+  chords: [[0, 3, 13], [1, 4, 10], [6, 3, 10], [-5, 4, 13], [0, 3, 13], [3, 4, 10], [6, 3, 10], [7, 4, 13]],
+  motif: [[0, 0, 2.5], [3, 1, 1.3], [6, 6, 1.5], [8, 7, 2.2], [11, 6, 1.4], [14, 13, 1.6]],
+  kicks: [0, 2, 3, 6, 8, 10, 11, 14], bass: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14, 15], grit: 1, color: 0.72,
+};
+
+const midiHz = (note: number) => 440 * 2 ** ((note - 69) / 12);
+const MIX_LEVEL = 0.44;
+const STEPS_PER_BAR = 16;
+const LOOP_STEPS = STEPS_PER_BAR * HANGAR.chords.length;
+
+let gameAudio: AudioContext | null = null;
+
+export const getGameAudioContext = () => {
+  if (!gameAudio && typeof window !== "undefined") {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    try {
+      if (Ctor) gameAudio = new Ctor({ latencyHint: "interactive" });
+    } catch {
+      return null;
+    }
+  }
+  return gameAudio;
+};
 
 const buildDriveCurve = (amount = 28): Float32Array<ArrayBuffer> => {
   const n = 256;
@@ -67,6 +126,8 @@ class MusicSynth {
   private vocalPocketEQ: BiquadFilterNode | null = null;
   private ultFilter: BiquadFilterNode | null = null;
   private duckGain: GainNode | null = null;
+  private accentGain: GainNode | null = null;
+  private transportGain: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private ducked = false;
@@ -84,8 +145,9 @@ class MusicSynth {
   private nextNoteTime = 0;
   private step = 0;
   private stepsPlayed = 0;
-  private bpm = TEMPO.menu;
   private mode: MusicMode = "menu";
+  private stage: StageThemeId = "city";
+  private score = HANGAR;
   private intensity = 1; // 0..3
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -94,7 +156,6 @@ class MusicSynth {
 
   constructor() {
     const s = loadSettings();
-    this.muted = s.muted;
     this.volume = Math.max(0, Math.min(1, s.musicVolume ?? 0.42));
     this.publishDebug();
   }
@@ -103,7 +164,8 @@ class MusicSynth {
     if (typeof window !== "undefined") {
       (window as unknown as { __musicDebug?: MusicDebugState }).__musicDebug = {
         mode: this.mode,
-        bpm: this.bpm,
+        stage: this.stage,
+        bpm: this.score.bpm,
         intensity: this.intensity,
         isRunning: this.isRunning,
         stepsPlayed: this.stepsPlayed,
@@ -115,13 +177,12 @@ class MusicSynth {
 
   private initAudio() {
     if (this.ctx) {
-      if (this.ctx.state === "suspended") void this.ctx.resume();
-      this.publishDebug();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
       return;
     }
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    this.ctx = new Ctor();
+    this.ctx = getGameAudioContext();
+    if (!this.ctx) return;
+    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
 
     this.compressor = this.ctx.createDynamicsCompressor();
     this.compressor.threshold.setValueAtTime(-13, this.ctx.currentTime);
@@ -144,8 +205,12 @@ class MusicSynth {
     this.duckGain = this.ctx.createGain();
     this.duckGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
 
+    this.accentGain = this.ctx.createGain();
+    this.transportGain = this.ctx.createGain();
+    this.transportGain.gain.value = 0;
+
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted || loadSettings().muted ? 0 : this.volume * 0.68;
+    this.masterGain.gain.value = this.isMuted() ? 0 : this.volume * MIX_LEVEL;
 
     this.reverbSend = this.ctx.createGain();
     this.reverbSend.gain.value = 0.18;
@@ -156,16 +221,18 @@ class MusicSynth {
       .connect(this.vocalPocketEQ)
       .connect(this.ultFilter)
       .connect(this.duckGain)
+      .connect(this.accentGain)
+      .connect(this.transportGain)
       .connect(this.masterGain)
       .connect(this.ctx.destination);
 
     // Stem buses
     this.bassGain = this.ctx.createGain();
-    this.bassGain.gain.value = 0.85;
+    this.bassGain.gain.value = 0.74;
     this.bassGain.connect(this.compressor);
 
     this.guitarGain = this.ctx.createGain();
-    this.guitarGain.gain.value = 0.36;
+    this.guitarGain.gain.value = 0.28;
     this.guitarBus = this.ctx.createWaveShaper();
     this.guitarBus.curve = buildDriveCurve(30);
     this.guitarBus.oversample = "2x";
@@ -173,21 +240,21 @@ class MusicSynth {
     this.guitarGain.connect(this.reverbSend);
 
     this.arpGain = this.ctx.createGain();
-    this.arpGain.gain.value = 0.52;
+    this.arpGain.gain.value = 0.44;
     this.arpGain.connect(this.compressor);
     this.arpGain.connect(this.reverbSend);
 
     this.drumGain = this.ctx.createGain();
-    this.drumGain.gain.value = 0.86;
+    this.drumGain.gain.value = 0.74;
     this.drumGain.connect(this.compressor);
 
     this.leadGain = this.ctx.createGain();
-    this.leadGain.gain.value = 0.56;
+    this.leadGain.gain.value = 0.52;
     this.leadGain.connect(this.compressor);
     this.leadGain.connect(this.reverbSend);
 
     this.padGain = this.ctx.createGain();
-    this.padGain.gain.value = 0.32;
+    this.padGain.gain.value = 0.43;
     this.padGain.connect(this.compressor);
     this.padGain.connect(this.reverbSend);
 
@@ -199,13 +266,24 @@ class MusicSynth {
     this.publishDebug();
   }
 
-  start(mode: MusicMode = "stage") {
+  start(mode: MusicMode = "stage", stage: StageThemeId = "city") {
     this.initAudio();
     if (!this.ctx) return;
+    if (this.isRunning && this.mode === mode && this.stage === stage) return;
+
+    this.stage = stage;
     this.mode = mode;
-    this.bpm = TEMPO[mode];
+    this.updateScore();
+    this.intensity = mode === "boss" ? 3 : 0;
     this.step = 0;
-    this.nextNoteTime = this.ctx.currentTime + 0.04;
+    const now = this.ctx.currentTime;
+    this.nextNoteTime = now + (this.isRunning ? 0.18 : 0.05);
+    if (this.transportGain) {
+      const gain = this.transportGain.gain;
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(0, now, 0.03);
+      gain.setTargetAtTime(1, this.nextNoteTime, 0.045);
+    }
 
     if (!this.isRunning) {
       this.isRunning = true;
@@ -220,19 +298,39 @@ class MusicSynth {
       this.timerId = null;
     }
     this.isRunning = false;
+    if (this.ctx && this.transportGain) {
+      this.transportGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.transportGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    }
     this.publishDebug();
+  }
+
+  private updateScore() {
+    this.score = this.mode === "menu" ? HANGAR : this.mode === "boss" ? BOSS : STAGE_SCORES[this.stage];
   }
 
   setMode(mode: MusicMode) {
     if (this.mode === mode) return;
     this.mode = mode;
-    this.bpm = TEMPO[mode];
+    this.updateScore();
+    if (mode === "boss") this.step = 0;
     this.publishDebug();
   }
 
   setIntensity(level: number) {
-    this.intensity = Math.max(0, Math.min(3, level));
+    const intensity = Math.max(0, Math.min(3, level));
+    if (this.intensity === intensity) return;
+    this.intensity = intensity;
     this.publishDebug();
+  }
+
+  accent(amount: number, hold: number) {
+    if (!this.ctx || !this.accentGain || !this.isRunning) return;
+    const now = this.ctx.currentTime;
+    const gain = this.accentGain.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(amount, now, 0.016);
+    gain.setTargetAtTime(1, now + hold, 0.11);
   }
 
   /** Sidechain duck BGM volume + 2.4kHz vocal pocket whenever characters or announcer speak. */
@@ -271,6 +369,7 @@ class MusicSynth {
     if (!this.ctx || !this.ultFilter) return;
     const now = this.ctx.currentTime;
     const dur = Math.max(0.3, durationMs / 1000);
+    this.accent(0.28, dur * 0.6);
     this.ultFilter.frequency.cancelScheduledValues(now);
     this.ultFilter.frequency.setValueAtTime(18000, now);
     this.ultFilter.frequency.exponentialRampToValueAtTime(360, now + 0.045);
@@ -280,9 +379,7 @@ class MusicSynth {
 
   setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
-    if (this.masterGain && !this.muted && !loadSettings().muted) {
-      this.masterGain.gain.setTargetAtTime(this.volume * 0.68, this.ctx?.currentTime ?? 0, 0.05);
-    }
+    this.applyVolume();
     saveSettings({ musicVolume: this.volume });
   }
 
@@ -292,9 +389,7 @@ class MusicSynth {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
-    if (this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.68, this.ctx?.currentTime ?? 0, 0.05);
-    }
+    this.applyVolume();
     return this.muted;
   }
 
@@ -302,122 +397,88 @@ class MusicSynth {
     return this.muted || loadSettings().muted;
   }
 
+  applyVolume() {
+    if (!this.masterGain || !this.ctx) return;
+    this.masterGain.gain.setTargetAtTime(this.isMuted() ? 0 : this.volume * MIX_LEVEL, this.ctx.currentTime, 0.035);
+  }
+
   private scheduleNotes() {
-    if (!this.ctx || !this.isRunning) return;
+    if (!this.ctx || this.ctx.state !== "running" || !this.isRunning) return;
 
-    if (this.masterGain) {
-      const globalMuted = this.muted || loadSettings().muted;
-      const target = globalMuted ? 0 : this.volume * 0.68;
-      if (Math.abs(this.masterGain.gain.value - target) > 0.01) {
-        this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
-      }
+    const now = this.ctx.currentTime;
+    const stepTime = 60 / this.score.bpm / 4;
+    if (this.nextNoteTime < now - stepTime) {
+      const missed = Math.ceil((now - this.nextNoteTime) / stepTime);
+      this.step = (this.step + missed) % LOOP_STEPS;
+      this.nextNoteTime += missed * stepTime;
     }
-
-    const secondsPerBeat = 60.0 / this.bpm;
-    const stepTime = secondsPerBeat / 4; // 16th note
-
-    while (this.nextNoteTime < this.ctx.currentTime + 0.14) {
-      this.playStep(this.step, this.nextNoteTime);
+    const audible = !this.isMuted() && this.volume > 0;
+    while (this.nextNoteTime < now + 0.13) {
+      if (audible) this.playStep(this.step, Math.max(this.nextNoteTime, now), stepTime);
       this.nextNoteTime += stepTime;
-      this.step = (this.step + 1) % 128; // 8-bar dark cyber-metal loop
+      this.step = (this.step + 1) % LOOP_STEPS;
       this.stepsPlayed += 1;
     }
     this.publishDebug();
   }
 
-  private playStep(step: number, time: number) {
-    if (!this.ctx || this.muted || loadSettings().muted) return;
+  private playStep(step: number, time: number, stepDur: number) {
+    const score = this.score;
+    const bar = Math.floor(step / STEPS_PER_BAR);
+    const beat = step % STEPS_PER_BAR;
+    const [root, third, top] = score.chords[bar];
+    const boss = this.mode === "boss";
+    const hangar = this.mode === "menu";
+    const pressure = boss || this.intensity >= 2;
+    const fighting = boss || this.intensity > 0;
+    const finalBar = bar === score.chords.length - 1;
+    const rootHz = midiHz(score.tonic + root);
 
-    const bar = Math.floor(step / 16);
-    const barStep = step % 16;
-    const prog = PROGRESSIONS[this.mode];
-    const root = prog[bar % prog.length];
-    const stepDur = 60 / this.bpm / 4;
-
-    if (this.mode === "menu") {
-      // Menu: brooding pre-combat tension (heartbeat kick + ticking 16th hats + ominous pad + pulsing sub bass)
-      if (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14) {
-        this.playKick(time, barStep === 0 ? 0.72 : 0.42);
-      }
-      if (barStep % 2 === 1) {
-        this.playHiHat(time, barStep % 4 === 3 ? 0.24 : 0.14);
-      }
-      if (barStep === 0 && bar % 2 === 0) {
-        this.playTensionPad(root * 2, time, stepDur * 28, 0.22);
-      }
-      if (barStep % 2 === 0) {
-        const oct = barStep % 4 === 0 ? 1 : 2;
-        this.playBass(root * oct, time, stepDur * 1.45, 0.36);
-      }
-      if (barStep % 2 === 1) {
-        const note = PHRYGIAN_ARP[(bar * 3 + barStep) % PHRYGIAN_ARP.length];
-        this.playArp(root * 4 * note, time, stepDur * 0.9, 0.2);
-      }
-      const mRatio = MENU_HOOK[barStep];
-      if (mRatio > 0 && bar >= 1) {
-        this.playLead(root * 4 * mRatio, time, stepDur * 2.4);
-      }
-      return;
+    if (score.kicks.includes(beat) && (fighting || beat === 0 || beat === 8 || beat === 10)) {
+      const emphasis = beat === 0 ? 0.78 : beat % 4 === 0 ? 0.61 : 0.48;
+      this.playKick(time, hangar ? emphasis * 0.56 : emphasis);
+    }
+    if (fighting && (beat === 4 || beat === 12 || (pressure && finalBar && beat === 15))) {
+      this.playSnare(time, boss ? 0.48 : 0.37);
+    }
+    if (fighting && (beat % 2 === 0 || (pressure && beat >= 9))) {
+      this.playHiHat(time, (beat % 4 === 2 ? 0.19 : 0.095) * score.color);
+    }
+    if (beat === 0 && (boss && bar % 2 === 0 || this.intensity === 3 && bar % 4 === 0)) {
+      this.playCrash(time, boss ? 0.27 : 0.18);
     }
 
-    const isBoss = this.mode === "boss";
-
-    // 1. Aggressive Industrial Drum Kit
-    if (this.drumGain) {
-      const doubleFill = bar % 2 === 1 && barStep >= 13;
-      const kickHit = isBoss
-        ? barStep % 2 === 0 || (bar % 2 === 1 && (barStep === 11 || barStep === 15))
-        : barStep === 0 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 10 || doubleFill;
-      if (kickHit) {
-        this.playKick(time, barStep % 4 === 0 ? 0.88 : 0.64);
-      }
-      if (barStep === 4 || barStep === 12 || (isBoss && bar % 4 === 3 && (barStep === 14 || barStep === 15))) {
-        this.playSnare(time, barStep === 4 || barStep === 12 ? 0.56 : 0.38);
-      }
-      if (barStep === 0 && (bar === 0 || bar === 4 || isBoss)) {
-        this.playCrash(time, isBoss ? 0.28 : 0.22);
-      }
-      this.playHiHat(time, barStep % 4 === 2 ? 0.36 : barStep % 2 === 1 ? 0.22 : 0.14);
+    if (score.bass.includes(beat) && (fighting || beat % 4 === 0)) {
+      const octave = beat % 4 !== 0 && !hangar ? 2 : 1;
+      const bassVol = fighting ? (octave === 1 ? 0.43 : 0.29) : 0.21;
+      this.playBass(rootHz * octave, time, stepDur * (fighting ? 1.12 : 2.6), bassVol);
     }
 
-    // 2. Relentless 16th Pumping Cyber-Bass
-    if (this.bassGain) {
-      const accent = barStep % 4 === 0;
-      const freq = barStep % 4 === 3 && bar % 2 === 1 ? root * 2.1189 : accent ? root : root * 2;
-      this.playBass(freq, time, stepDur * (accent ? 0.95 : 0.72), accent ? 0.48 : 0.36);
+    const chordBeat = beat === 0 || beat === 8 || (pressure && (beat === 3 || beat === 6 || beat === 11 || beat === 14));
+    if (fighting && score.grit > 0.3 && chordBeat) {
+      const volume = score.grit * (pressure ? 0.33 : 0.21);
+      this.playPowerChord(rootHz * 2, time, stepDur * (beat % 4 === 0 ? 2.4 : 0.95), volume);
     }
 
-    // 3. Distorted Power-Chord Synth/Metal Guitar Chugs (always active in stage/boss combat!)
-    if (this.guitarBus) {
-      const chug = isBoss
-        ? barStep === 0 || barStep === 2 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 10 || barStep === 12 || barStep === 14
-        : barStep === 0 || barStep === 3 || barStep === 6 || barStep === 8 || barStep === 12 || barStep === 14;
-      if (chug) {
-        const heavyHold = barStep === 0 || barStep === 8;
-        this.playPowerChord(root * 2, time, stepDur * (heavyHold ? 2.1 : 1.05), heavyHold ? 0.34 : 0.24);
-      }
+    if (beat === 0) {
+      const intervals = [0, 7, third + 12, top + 12];
+      const chordTones = intervals.map((interval) => midiHz(score.tonic + root + 12 + interval));
+      this.playPad(chordTones, time, stepDur * 17.2, hangar ? 0.34 : boss ? 0.23 : 0.29, score.color);
     }
 
-    // 4. Phrygian / Tritone Tension Arpeggiator (continuous driving pulse in combat)
-    if (this.arpGain) {
-      const deg = PHRYGIAN_ARP[(bar * 2 + barStep) % PHRYGIAN_ARP.length];
-      this.playArp(root * 4 * deg, time, stepDur * 0.85, isBoss ? 0.28 : 0.22);
+    if (beat % (pressure ? 2 : 4) === (hangar ? 2 : 1)) {
+      const arpNotes = [0, 7, third + 12, top, 24, top, third + 12, 7];
+      const note = arpNotes[(Math.floor(beat / 2) + bar * 3) % arpNotes.length];
+      this.playArp(midiHz(score.tonic + root + 24 + note), time, stepDur * (hangar ? 2.4 : 1.5), hangar ? 0.16 : 0.19, score.color);
     }
 
-    // 5. Composed Emotional Cyber-Lead Melody with Vibrato
-    if (this.leadGain && (this.intensity >= 1 || isBoss || bar >= 1)) {
-      const hook = isBoss ? (bar % 4 >= 2 ? BOSS_HOOK_B : BOSS_HOOK_A) : bar % 4 >= 2 ? STAGE_HOOK_B : STAGE_HOOK_A;
-      const ratio = hook[barStep];
-      if (ratio > 0) {
-        const octave = isBoss && this.intensity >= 2 ? 8 : 6;
-        const holdSteps = hook[(barStep + 1) % 16] < 0 ? 2.6 : 1.35;
-        this.playLead(root * octave * ratio, time, stepDur * holdSteps);
-      }
-    }
-
-    // 6. Boss / Overdrive Tritone Alarm Brass Swell
-    if (this.padGain && barStep === 0 && (isBoss || this.intensity >= 2)) {
-      this.playTensionPad(root * 2 * (isBoss && bar % 2 === 1 ? 1.4142 : 1.0595), time, stepDur * 12, isBoss ? 0.26 : 0.18);
+    const phrase = score.motif.find(([at]) => at === beat);
+    if (phrase && (hangar || fighting || bar % 2 === 0)) {
+      const [, note, length] = phrase;
+      const interval = finalBar && beat >= 12 ? third + 12 : note;
+      const leadPitch = midiHz(score.tonic + root + (boss ? 24 : 36) + interval);
+      const loudness = hangar ? 0.17 : fighting ? 0.19 : 0.11;
+      this.playLead(leadPitch, time, stepDur * length, loudness, score.grit);
     }
   }
 
@@ -426,13 +487,15 @@ class MusicSynth {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(165, t);
-    osc.frequency.exponentialRampToValueAtTime(34, t + 0.11);
-    gain.gain.setValueAtTime(vol, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.043);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     osc.connect(gain).connect(this.drumGain);
     osc.start(t);
-    osc.stop(t + 0.15);
+    osc.stop(t + 0.17);
   }
 
   private playSnare(t: number, vol = 0.5) {
@@ -506,10 +569,11 @@ class MusicSynth {
 
     filter.type = "lowpass";
     filter.Q.setValueAtTime(3.2, t);
-    filter.frequency.setValueAtTime(620, t);
-    filter.frequency.exponentialRampToValueAtTime(150, t + dur);
+    filter.frequency.setValueAtTime(this.score.grit > 0.55 ? 680 : 370, t);
+    filter.frequency.exponentialRampToValueAtTime(115, t + dur);
 
-    gain.gain.setValueAtTime(vol, t);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.007);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
     osc.connect(filter).connect(gain).connect(this.bassGain);
@@ -540,26 +604,28 @@ class MusicSynth {
     }
   }
 
-  private playArp(freq: number, t: number, dur: number, vol = 0.24) {
+  private playArp(freq: number, t: number, dur: number, vol: number, color: number) {
     if (!this.ctx || !this.arpGain) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(freq, t);
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq * 1.004, t);
+    osc.frequency.exponentialRampToValueAtTime(freq, t + 0.018);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.setValueAtTime(2200, t);
-    lp.frequency.exponentialRampToValueAtTime(650, t + dur);
+    lp.frequency.setValueAtTime(1900 + color * 2300, t);
+    lp.frequency.exponentialRampToValueAtTime(780, t + dur);
 
-    gain.gain.setValueAtTime(vol, t);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(lp).connect(gain).connect(this.arpGain);
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }
 
-  private playLead(freq: number, t: number, dur: number) {
+  private playLead(freq: number, t: number, dur: number, vol: number, grit: number) {
     if (!this.ctx || !this.leadGain) return;
     const osc1 = this.ctx.createOscillator();
     const osc2 = this.ctx.createOscillator();
@@ -568,27 +634,27 @@ class MusicSynth {
     const filter = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
-    osc1.type = "sawtooth";
-    osc2.type = "square";
-    osc1.frequency.setValueAtTime(freq * 0.992, t);
-    osc1.frequency.exponentialRampToValueAtTime(freq, t + 0.018);
-    osc2.frequency.setValueAtTime(freq * 1.006, t);
+    osc1.type = grit >= 0.6 ? "sawtooth" : "triangle";
+    osc2.type = grit >= 0.6 ? "triangle" : "sine";
+    osc1.frequency.setValueAtTime(freq * 0.98, t);
+    osc1.frequency.exponentialRampToValueAtTime(freq, t + 0.032);
+    osc2.frequency.setValueAtTime(freq * 1.003, t);
 
-    // Expressive 5.6 Hz singing synth vibrato
     vib.type = "sine";
-    vib.frequency.setValueAtTime(5.6, t);
+    vib.frequency.setValueAtTime(5.2, t);
     vibGain.gain.setValueAtTime(0.1, t);
-    vibGain.gain.linearRampToValueAtTime(freq * 0.014, t + Math.min(0.12, dur * 0.5));
+    vibGain.gain.linearRampToValueAtTime(freq * 0.008, t + Math.min(0.18, dur * 0.58));
     vib.connect(vibGain);
     vibGain.connect(osc1.frequency);
     vibGain.connect(osc2.frequency);
 
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(3800, t);
-    filter.Q.setValueAtTime(1.8, t);
+    filter.frequency.setValueAtTime(1800 + grit * 1100, t);
+    filter.Q.setValueAtTime(0.65, t);
 
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(0.2, t + 0.014);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.026);
+    gain.gain.linearRampToValueAtTime(vol * 0.73, t + dur * 0.56);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
     osc1.connect(filter);
@@ -603,22 +669,29 @@ class MusicSynth {
     vib.stop(t + dur + 0.02);
   }
 
-  private playTensionPad(freq: number, t: number, dur: number, vol = 0.2) {
-    if (!this.ctx || !this.padGain) return;
-    const osc = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(freq, t);
+  private playPad(chord: number[], t: number, dur: number, vol: number, color: number) {
+    const audio = this.ctx;
+    if (!audio || !this.padGain) return;
+    const filter = audio.createBiquadFilter();
+    const gain = audio.createGain();
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(420, t);
-    filter.frequency.linearRampToValueAtTime(980, t + dur * 0.6);
+    filter.frequency.setValueAtTime(500 + color * 300, t);
+    filter.frequency.linearRampToValueAtTime(710 + color * 1100, t + dur * 0.53);
+    filter.frequency.linearRampToValueAtTime(560, t + dur);
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(vol, t + Math.min(0.12, dur * 0.25));
+    gain.gain.linearRampToValueAtTime(vol / chord.length, t + dur * 0.19);
+    gain.gain.linearRampToValueAtTime(vol / chord.length * 0.72, t + dur * 0.72);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    osc.connect(filter).connect(gain).connect(this.padGain);
-    osc.start(t);
-    osc.stop(t + dur + 0.03);
+    filter.connect(gain).connect(this.padGain);
+    chord.forEach((frequency, index) => {
+      const osc = audio.createOscillator();
+      osc.type = index % 2 === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(frequency, t);
+      osc.detune.setValueAtTime(index % 2 === 0 ? 2.1 : -2.1, t);
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    });
   }
 }
 

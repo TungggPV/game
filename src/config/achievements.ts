@@ -24,4 +24,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: "elemental_master", title: "Phù Thủy Nguyên Tố", desc: "Kích hoạt phản ứng nguyên tố (Quá Tải, Tan Chảy, Siêu Dẫn...)", icon: "🌀" },
   { id: "time_rift_crusher", title: "Kẻ Phá Vỡ Thời Gian", desc: "Phá hủy Cổng Thời Gian trong vòng 15 giây", icon: "⏳" },
   { id: "archon_zero_slayer", title: "Diệt Thần Hư Không", desc: "Tiêu diệt Cổ Thần Archon Zero ở Màn 5", icon: "🌌" },
+  { id: "rift_sealed", title: "Người Khép Khe Nứt", desc: "Vượt đủ năm đợt trong chế độ Khe Nứt", icon: "◆" },
+  { id: "frontier_guardian", title: "Người Mở Biên Giới", desc: "Hạ Vệ Binh Hoàng Hôn và hoàn thành cả bốn chặng Hành Trình.", icon: "✦" },
 ];

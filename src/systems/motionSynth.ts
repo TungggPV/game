@@ -361,32 +361,26 @@ export class RibbonTrail {
   }
 }
 
-/** Frame Pacer for 60-144FPS Dynamic Optimization */
+/** Reduce decorative effects only after frame time stays high for several frames. */
 export class FramePacer {
-  private frameTimes = new Float32Array(30);
-  private head = 0;
-  private count = 0;
-  particleBudgetScale = 1.0;
+  private averageMs = 1000 / 60;
+  private sampleTimer = 0;
+  private balanced = false;
+  private limited = false;
+  particleBudgetScale = 1;
   avgFps = 60;
 
   record(deltaMs: number) {
-    this.frameTimes[this.head] = deltaMs;
-    this.head = (this.head + 1) % 30;
-    if (this.count < 30) this.count += 1;
-
-    let sum = 0;
-    for (let i = 0; i < this.count; i += 1) {
-      sum += this.frameTimes[i];
+    const delta = Math.min(deltaMs, 55);
+    this.averageMs = expDecay(this.averageMs, delta, 4, delta / 1000);
+    this.avgFps = 1000 / Math.max(1, this.averageMs);
+    this.sampleTimer -= delta;
+    if (this.sampleTimer <= 0) {
+      this.balanced = loadSettings().graphicsQuality === "balanced";
+      this.sampleTimer = 500;
     }
-    const avgMs = sum / this.count;
-    this.avgFps = avgMs > 0 ? 1000 / avgMs : 60;
-
-    const settings = loadSettings();
-    if (settings.graphicsQuality === "balanced" || avgMs > 16.2) {
-      // Scale down particle budget if frame time dips below 60FPS
-      this.particleBudgetScale = 0.55;
-    } else {
-      this.particleBudgetScale = 1.0;
-    }
+    if (this.averageMs > 21.5) this.limited = true;
+    else if (this.averageMs < 18.2) this.limited = false;
+    this.particleBudgetScale = this.balanced || this.limited ? 0.62 : 1;
   }
 }

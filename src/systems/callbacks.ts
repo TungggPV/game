@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { GROUND_Y } from "../config/constants";
 import type { Actor, Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
+import { OperationBoss } from "../entities/OperationBoss";
 import { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
 import { PALETTE } from "./Fx";
@@ -44,7 +45,8 @@ export class EventCallbacks {
         this.scene.events.emit("toast", "Thành tựu: Khởi Đầu Chiến Binh!");
       }
     }
-    const blast = { main: 0xff8a2a, light: 0xfff0b0, dark: 0x8a1a1a };
+    const operationBoss = enemy instanceof OperationBoss;
+    const blast = operationBoss ? enemy.profile.palette : { main: 0xff8a2a, light: 0xfff0b0, dark: 0x8a1a1a };
     const size = Math.min(160, enemy.bodyH * 0.7);
     this.scene.time.delayedCall(enemy.isBoss ? 0 : 180, () => this.scene.fx.explosion(enemy.cx, enemy.cy, blast, size));
     this.scene.fx.shards(enemy.cx, enemy.cy, { main: 0x6fa8ff, light: 0xdfeaff, dark: 0x203060 }, enemy.isBoss ? 30 : 10, 600);
@@ -65,20 +67,22 @@ export class EventCallbacks {
         });
       }
       this.scene.time.delayedCall(1500, () => {
-        this.scene.fx.pillar(enemy.x, 0xffd890, 3, 1.4, 900);
-        this.scene.fx.ring(enemy.x, GROUND_Y - 4, 0xffd890, 700, 900, 0.22);
+        this.scene.fx.pillar(enemy.x, blast.light, 3, 1.4, 900);
+        this.scene.fx.ring(enemy.x, GROUND_Y - 4, blast.light, 700, 900, 0.22);
       });
       this.scene.aliveEnemies().forEach((e) => e.takeHit({ damage: 9999, dir: 1, color: 0xffffff }));
-      this.scene.events.emit("boss", null);
-      this.scene.boss = undefined;
-      if (unlockEntry("achievements", "colossus_slayer")) {
+      if (!operationBoss && unlockEntry("achievements", "colossus_slayer")) {
         this.scene.events.emit("toast", "Thành tựu: Hạ Gục Colossus!");
       }
-      if (this.scene.bossStartTime > 0 && Date.now() - this.scene.bossStartTime < 60000) {
+      if (!operationBoss && this.scene.bossStartTime > 0 && Date.now() - this.scene.bossStartTime < 60000) {
         if (unlockEntry("achievements", "fast_boss")) {
           this.scene.events.emit("toast", "Thành tựu: Tốc Chiến Bất Bại (<60s)!");
         }
       }
+    }
+    if (this.scene.boss === enemy) {
+      this.scene.boss = undefined;
+      this.scene.events.emit("boss", null);
     }
     this.scene.dropLoot(enemy);
   }
@@ -86,7 +90,7 @@ export class EventCallbacks {
   onBossEnrage(boss: Enemy) {
     this.scene.fx.flash(0xff2040, 300);
     this.scene.fx.shake(0.02, 500);
-    this.scene.events.emit("toast", "Colossus nổi giận!");
+    this.scene.events.emit("toast", `${boss.def.name} nổi giận!`);
     sfx.warn();
     this.scene.fx.ring(boss.cx, boss.cy, 0xff3355, 420, 700);
     this.scene.fx.ring(boss.x, GROUND_Y - 4, 0xff3355, 600, 800, 0.22);
@@ -97,9 +101,10 @@ export class EventCallbacks {
     this.scene.perfectDodges += 1;
     this.scene.combatSys.addStyle(130, "dodge");
     this.scene.timeScale = 0.35;
-    this.scene.setTimeScaleTimer(0.22);
+    this.scene.setTimeScaleTimer(hero.coreEffects.dodgeSlowTime);
     hero.gainEnergy(15);
     hero.cooldowns.dash = 0;
+    hero.coreEffects.perfectDodge();
     const pal = this.scene.paletteFor(hero);
     this.scene.fx.label(hero.x, hero.y - 190, "NÉ HOÀN HẢO", "#9ff8ff");
     this.scene.fx.tintScreen(pal.main, 0.35, 220);
