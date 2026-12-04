@@ -40,7 +40,7 @@ const MOBILE_MODES: {
   hint: string;
   accent?: string;
 }[] = [
-  { id: "solo", label: "Chiến Dịch", cta: "BẮT ĐẦU CHIẾN", hint: "Vượt 5 màn phiêu lưu và hạ Cổ Thần Archon Zero." },
+  { id: "solo", label: "Chiến Dịch", cta: "BẮT ĐẦU CHIẾN", hint: "Đảo Mạch · Tích xung rồi chọn cổng hồi giáp hoặc quét địch." },
   { id: "echo", label: "Ga Tàn Ảnh", cta: "VÀO GA TÀN ẢNH", hint: "Đánh trúng để ghi tàn ảnh. Lướt qua trạm để đổi thế đánh.", accent: hex(ECHO_ACCENT) },
   { id: "forge", label: "Lò Cộng Hưởng", cta: "VÀO LÒ CỘNG HƯỞNG", hint: "Chọn chốt xu hoặc nâng nhiệt giữa các đợt. Titan chờ ở đợt 4.", accent: "#ffad63" },
   { id: "rift", label: "Khe Nứt", cta: "VÀO KHE NỨT", hint: `Thử thách đơn ${RIFT_WAVES.length} đợt · Ký Khế Ước & vùng an toàn thu hẹp.`, accent: "#d7b5ff" },
@@ -317,6 +317,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
             <div class="ml-guide-tip">• Đánh trúng hoặc chịu đòn để nạp năng lượng Tuyệt kỹ nhanh hơn.</div>
             <div class="ml-guide-tip">• Quái & Boss luôn phát ánh sáng cảnh báo trước khi ra đòn — hãy bấm <b>Lướt</b> hoặc <b>Nhảy</b> đúng lúc.</div>
             <div class="ml-guide-tip">• Lướt né đúng thời điểm giúp hồi ngay lượt lướt và cường hóa đòn đánh kế tiếp.</div>
+            <div class="ml-guide-tip">• <b>Chiến dịch Đảo Mạch:</b> Đổi đòn để nạp xung, hoặc lướt đúng lúc xung nổ. Cổng xanh hồi giáp, cổng cam quét địch. Dẫn trúng hai lần để mở lối tắt.</div>
             <div class="ml-guide-tip">• <b>Khe Nứt:</b> Chọn Khế ước sau đợt 1 & 3, chú ý đứng trong vùng an toàn khi đấu trường thu hẹp.</div>
             <div class="ml-guide-tip">• <b>Biên Giới & Điều Phối:</b> Gom Xu để nâng cấp chỉ số vĩnh viễn tại <b>Xưởng giáp</b>.</div>
           </div>

@@ -111,6 +111,12 @@ export class CampaignBoss extends Enemy {
     return this.openCore(hero, true);
   }
 
+  onCircuitPulse(hero: Hero) {
+    if (this.dead || this.transforming || this.isBroken()) return;
+    if (this.armored) return this.chipArmor(hero, 1, "XUNG NGƯỢC · BONG MỘT LỚP GIÁP", "XUNG NGƯỢC · VỠ GIÁP", 2.8);
+    if (this.interruptible) return this.openCore(hero, true, "XUNG NGƯỢC · NGẮT TUYỆT KỸ", 2.8);
+  }
+
   onAerialFinisher(hero: Hero, finisher: CampaignFinisherHit) {
     if (this.dead || this.transforming || this.isBroken() || this.phase !== finisher.phase) return;
     const cast = this.attack;

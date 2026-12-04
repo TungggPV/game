@@ -439,6 +439,38 @@ export const sfx = {
     chime(1174.66, 0.255, 0.16, 0.04, 0.3);
   },
 
+  circuit: (cue: "warning" | "strike" | "catch" | "ready" | "recovery" | "overload") => {
+    if (!track(`circuit:${cue}`, 140)) return;
+    switch (cue) {
+      case "warning":
+        fmTone(182, 364, 74, 315, 0.31, 0.27, 0.005, false);
+        tone(395, 510, 0.20, { wave: "triangle", vol: 0.14, delay: 0.16 });
+        break;
+      case "strike":
+        subDrop(130, 42, 0.18, 0.42);
+        noise(0.13, 0.23, 2850, 0, "bandpass", 680, 1.1);
+        break;
+      case "catch":
+        noise(0.12, 0.21, 430, 0, "bandpass", 2820, 1.55);
+        bladeRing(1230, 0.22, 0.16, 0.035);
+        break;
+      case "ready":
+        chime(659.25, 0.13, 0.14, 0.02, -0.23);
+        chime(987.77, 0.19, 0.16, 0.12, 0.24);
+        break;
+      case "recovery":
+        chime(392, 0.22, 0.17, 0, -0.3);
+        chime(587.33, 0.24, 0.20, 0.07, 0);
+        chime(783.99, 0.31, 0.17, 0.12, 0.3);
+        break;
+      case "overload":
+        subDrop(211, 32, 0.34, 0.53);
+        noise(0.22, 0.32, 5390, 0.01, "bandpass", 980, 1.1, true);
+        fmTone(233, 98, 93, 525, 0.31, 0.26, 0.026, true);
+        break;
+    }
+  },
+
   break: () => {
     if (!track("break", 100)) return;
     music.accent(0.68, 0.18);

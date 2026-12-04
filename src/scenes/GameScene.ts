@@ -18,7 +18,7 @@ import type { AerialFinisher } from "../systems/aerialFinishers";
 import { FINISHER_CINEMATICS, FinisherShot } from "../systems/finisherCinematics";
 import { EventCallbacks } from "../systems/callbacks";
 import { CombatSystem } from "../systems/combat";
-import { CampaignObjectives } from "../systems/CampaignObjectives";
+import { CampaignCircuit } from "../systems/CampaignCircuit";
 import { BotControls, consumeTouch, type Controls, PlayerControls, setSceneFlag } from "../systems/controls";
 import { FieldSystem } from "../systems/fields";
 import { Fx, type Palette } from "../systems/Fx";
@@ -99,7 +99,7 @@ export class GameScene extends Phaser.Scene {
 
   // Subsystems
   combatSys!: CombatSystem;
-  campaignObjectives!: CampaignObjectives;
+  circuit!: CampaignCircuit;
   resonance!: Resonance;
   spawnDirector!: SpawnDirector;
   projectileSys!: ProjectileSystem;
@@ -227,7 +227,7 @@ export class GameScene extends Phaser.Scene {
     this.fx = new Fx(this);
     this.resonance = new Resonance(this);
     this.combatSys = new CombatSystem(this);
-    this.campaignObjectives = new CampaignObjectives(this);
+    this.circuit = new CampaignCircuit(this);
     this.spawnDirector = new SpawnDirector(this);
     this.projectileSys = new ProjectileSystem(this);
     this.fieldSys = new FieldSystem(this);
@@ -274,7 +274,7 @@ export class GameScene extends Phaser.Scene {
       this.scene.stop("ui");
       this.expedition?.destroy();
       this.expedition = undefined;
-      this.campaignObjectives.destroy();
+      this.circuit.destroy();
       this.resonance.destroy();
       this.combatSys.flow.destroy();
       this.clearWorldFX();
@@ -314,7 +314,7 @@ export class GameScene extends Phaser.Scene {
   buildWorld() {
     const stage = this.stage;
     this.clearWorldFX();
-    this.campaignObjectives.clear();
+    this.circuit.clear();
     this.combatSys.flow.clear();
     this.resonance.clear();
     const theme = this.mode === "training" ? "dojo" : this.mode === "rift" ? "rift" : this.mode === "forge" ? "forge"
@@ -414,8 +414,8 @@ export class GameScene extends Phaser.Scene {
     this.riftArena?.startWave(this.waveIndex);
     this.spawnDirector.startWave();
     this.echo?.startWave(this.waveIndex);
-    this.campaignObjectives.begin();
-    if (!this.expedition && !this.echo && this.mode !== "operation" && ((this.stageIndex >= 1 && this.waveIndex === 1) || (this.mode === "endless" && (this.waveIndex + 1) % 4 === 0))) {
+    this.circuit.begin();
+    if (!this.circuit.live && !this.expedition && !this.echo && this.mode !== "operation" && ((this.stageIndex >= 1 && this.waveIndex === 1) || (this.mode === "endless" && (this.waveIndex + 1) % 4 === 0))) {
       this.time.delayedCall(5000, () => this.spawnTimeRift());
     }
   }
@@ -628,7 +628,24 @@ export class GameScene extends Phaser.Scene {
   spawnMeteor(owner: Hero, x: number, radius: number, hit: Hit) { this.hazardSys.spawnMeteor(owner, x, radius, hit); }
   dropLoot(enemy: Enemy) { this.pickupSys.dropLoot(enemy); }
 
+  exitCircuitWave() {
+    if (this.phase !== "fight" || !this.circuit.exitReady || this.campaignBossProfile) return false;
+    if (!this.spawnDirector.spawnQueue.length && this.aliveEnemies().length === 0) return false;
+    this.spawnDirector.clear();
+    this.enemies.forEach((enemy) => enemy.destroy());
+    this.enemies = [];
+    this.events.emit("banner", "RÚT QUA LỐI TẮT", "Đi tiếp để vào đấu trường kế", 0x72f3df);
+    this.onWaveCleared();
+    return true;
+  }
+
   onWaveCleared() {
+    if (this.circuit.live) {
+      this.projectileSys.clear();
+      this.hazardSys.clear();
+      this.fieldSys.clear();
+    }
+    this.circuit.clear();
     if (this.echo) {
       this.echo.onWaveCleared();
       return;
@@ -861,7 +878,7 @@ export class GameScene extends Phaser.Scene {
   finish(win: boolean) {
     if (this.phase === "over") return;
     this.setPhase("over", 0);
-    this.campaignObjectives.clear();
+    this.circuit.clear();
     this.combatSys.flow.clear();
     this.resonance.clear();
     this.riftArena?.stopWave();
@@ -1059,7 +1076,7 @@ export class GameScene extends Phaser.Scene {
     this.hazardSys.update(real);
     this.pickupSys.update(real);
     this.echo?.update(real);
-    this.campaignObjectives.update(real);
+    this.circuit.update(real);
     this.spawnDirector.update(real);
     this.operation?.update(real);
     this.expedition?.update(real);
@@ -1280,7 +1297,6 @@ export class GameScene extends Phaser.Scene {
 
   // Callbacks
   onHeroHurt(hero: Hero, dealt: number) {
-    this.campaignObjectives.onHurt(hero);
     this.callbacks.onHeroHurt(hero, dealt);
   }
   onHeroDown(hero: Hero) { this.callbacks.onHeroDown(hero); }

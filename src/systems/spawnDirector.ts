@@ -39,8 +39,7 @@ export class SpawnDirector {
         this.spawnEnemy(this.spawnQueue.shift()!);
         this.spawnTimer = 0.75;
       }
-      if (!this.spawnQueue.length && this.aliveEnemies().length === 0 && this.scene.campaignObjectives.enemiesCleared()) {
-        this.scene.campaignObjectives.clear();
+      if (!this.spawnQueue.length && this.aliveEnemies().length === 0) {
         this.scene.onWaveCleared();
       }
     }

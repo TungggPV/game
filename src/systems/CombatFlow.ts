@@ -132,7 +132,7 @@ export class CombatFlow {
     pilot.reportTime = 2.3;
     this.breaks += 1;
     this.scene.resonance.onPair(hero, pair);
-    this.scene.campaignObjectives.onBreak(enemy.cx, enemy.cy);
+    this.scene.circuit.onPair(action.serial);
     this.scene.combatSys.addStyle(perfect ? 105 : 65, "flow-" + pair);
     const fx = this.scene.fx;
     const x = enemy.cx;

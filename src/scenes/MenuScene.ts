@@ -22,7 +22,7 @@ import { Button } from "../ui/widgets";
 type ModeEntry = { id: GameMode; label: string; hint: string };
 
 const STANDARD_MODES: ModeEntry[] = [
-  { id: "solo", label: "CHIẾN DỊCH", hint: "Vượt 5 màn và hạ Cổ Thần Archon Zero." },
+  { id: "solo", label: "CHIẾN DỊCH", hint: "Đảo Mạch · Đổi đòn để nạp xung, lướt qua cổng để hồi giáp hoặc quét địch." },
   { id: "coop", label: "ĐỒNG ĐỘI", hint: "Hai người phối hợp chiến đấu trên cùng một máy." },
   { id: "pk", label: "ĐỐI KHÁNG", hint: "Đấu tay đôi với người chơi khác hoặc với bot." },
   { id: "endless", label: "VÔ TẬN", hint: "Sống sót qua các đợt quái. Địa hình đổi điều kiện mỗi 5 đợt." },

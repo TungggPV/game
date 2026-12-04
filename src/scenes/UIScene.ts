@@ -11,6 +11,7 @@ import { ECHO_ACCENT, ECHO_DIFFICULTIES, ECHO_WAVES } from "../config/echo";
 import { getHeroSkinDisplay, type SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
 import { CAMPAIGN_PHASE_GATES } from "../config/campaignBosses";
+import { CIRCUIT_CAPACITY, CIRCUIT_COLOR, CIRCUIT_EXIT_HITS } from "../systems/CampaignCircuit";
 import { CampaignBoss } from "../entities/CampaignBoss";
 import { OperationBoss } from "../entities/OperationBoss";
 import type { Hero } from "../entities/Hero";
@@ -102,6 +103,12 @@ export class UIScene extends Phaser.Scene {
   private stageText!: Phaser.GameObjects.Text;
   private flowHud?: { root: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text; seals: Phaser.GameObjects.Rectangle[] };
   private objectiveHud?: { root: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Rectangle };
+  private circuitHud?: {
+    root: Phaser.GameObjects.Container;
+    summary: Phaser.GameObjects.Text;
+    instruction: Phaser.GameObjects.Text;
+    pips: Phaser.GameObjects.Rectangle[];
+  };
   private echoHud?: EchoHud;
   private riftHUD?: {
     pips: Phaser.GameObjects.Rectangle[];
@@ -166,6 +173,7 @@ export class UIScene extends Phaser.Scene {
     this.riftHUD = undefined;
     this.flowHud = undefined;
     this.objectiveHud = undefined;
+    this.circuitHud = undefined;
     this.echoHud = undefined;
     this.comboShown = 0;
     this.comboBarShown = 1;
@@ -400,13 +408,26 @@ export class UIScene extends Phaser.Scene {
       return fill;
     });
     this.flowHud = { root: flow, label: flowText, seals };
-    if (this.game_.mode !== "solo" && this.game_.mode !== "coop" && this.game_.mode !== "forge") return;
+    const campaign = (this.game_.mode === "solo" || this.game_.mode === "coop") && !this.game_.campaignBossTrial;
+    if (campaign) this.buildCircuitHud();
+    if (this.game_.mode !== "forge") return;
     const root = this.add.container(443, 87).setVisible(false);
     const label = text(this, 197, 13, "", 12, "#eafff8", "900").setOrigin(0.5);
     const track = this.add.rectangle(12, 29, 370, 3, 0x294150, 0.88).setOrigin(0, 0.5);
     const bar = this.add.rectangle(12, 29, 0, 3, MINT, 0.96).setOrigin(0, 0.5);
     root.add([plate(this.add.graphics(), 0, 0, 394, 37, MINT), label, track, bar]);
     this.objectiveHud = { root, label, bar };
+  }
+
+  private buildCircuitHud() {
+    const root = this.add.container(GAME_WIDTH / 2 - 228, 85).setVisible(false);
+    root.add(plate(this.add.graphics(), 0, 0, 456, 65, CIRCUIT_COLOR));
+    const summary = text(this, 228, 12, "", 15, "#eafff8", "900").setOrigin(0.5);
+    const instruction = text(this, 228, 51, "", 13, "#eafff8", "900").setOrigin(0.5);
+    const pips = Array.from({ length: CIRCUIT_CAPACITY }, (_, i) =>
+      this.add.rectangle(152 + i * 76, 30, 66, 5, 0x2b425a).setOrigin(0.5));
+    root.add([summary, instruction, ...pips]);
+    this.circuitHud = { root, summary, instruction, pips };
   }
 
   private updateCombatTacticsHud(game: GameScene, hero: Hero) {
@@ -436,7 +457,18 @@ export class UIScene extends Phaser.Scene {
       }
     }
     const hud = this.objectiveHud;
-    const task = game.campaignObjectives;
+    const circuitHud = this.circuitHud;
+    if (circuitHud) {
+      const circuit = game.circuit;
+      const shown = circuit.live && !this.overlay;
+      circuitHud.root.setVisible(shown);
+      if (shown) {
+        const hits = game.campaignBossProfile ? "TRÙM" : `LỐI TẮT ${Math.min(circuit.waveHits, CIRCUIT_EXIT_HITS)}/${CIRCUIT_EXIT_HITS}`;
+        this.setTextFast(circuitHud.summary, `XUNG ${circuit.charge}/${CIRCUIT_CAPACITY}    ·    ${hits}    ·    NHIỆT ${circuit.heat}/3`);
+        this.setTextFast(circuitHud.instruction, circuit.status, hex(circuit.color));
+        circuitHud.pips.forEach((pip, i) => pip.setFillStyle(i < circuit.charge ? CIRCUIT_COLOR : 0x2b425a));
+      }
+    }
     if (hud && game.forge) {
       const shown = game.phase === "fight" || game.phase === "extract";
       hud.root.setVisible(shown);
@@ -445,14 +477,6 @@ export class UIScene extends Phaser.Scene {
         this.setTextFast(hud.label, forge.status, forge.heatActive ? "#ffcf9a" : "#e2fff6");
         hud.bar.width = 370 * forge.cleared / FORGE_WAVES.length;
         hud.bar.setFillStyle(forge.heatActive ? FORGE_ACCENT : FORGE_COOL);
-      }
-    } else if (hud) {
-      const shown = game.phase === "fight" && task.objective;
-      hud.root.setVisible(!!shown);
-      if (shown) {
-        this.setTextFast(hud.label, task.done ? "ĐÃ ĐẠT MỤC TIÊU · HẠ ĐỊCH CÒN LẠI" : task.status, hex(shown.color));
-        hud.bar.width = 370 * task.progress;
-        hud.bar.setFillStyle(shown.color);
       }
     }
   }
@@ -1351,8 +1375,10 @@ export class UIScene extends Phaser.Scene {
         ? `${operation.rules.name}  ·  ${record ? `Kỷ lục ${record.bestTime}s` : "Chưa rút lui thành công"}`
         : r.score >= best && r.score > 0 ? "KỶ LỤC MỚI!" : `Kỷ lục: ${best}`;
       root.add(text(this, GAME_WIDTH / 2, 356, recordLine, 20, "#9fe8ff", "800").setOrigin(0.5));
+      const campaign = this.circuitHud ? this.game_.circuit : undefined;
       const lines = expedition ? expedition.history.map((sector) => sector.name).join("  →  ")
         : echo ? `Tàn ảnh trúng ${echo.echoHits}  ·  Qua nút trúng ${echo.relayedHits}`
+        : campaign ? `HÚT XUNG ${campaign.totalCatches}   ·   DẪN TRÚNG ${campaign.totalHits}   ·   LỐI TẮT ${campaign.shortcuts}`
         : this.game_.heroes.map((h) => `P${h.index + 1} ${h.def.name}: ${h.kills} hạ gục`).join("     ");
       root.add(text(this, GAME_WIDTH / 2, 396, lines, expedition ? 15 : 18, "#9fb8cc", "700").setOrigin(0.5));
       const statsY = r.trophy ? 461 : 435;

@@ -790,6 +790,8 @@ export class BootScene extends Phaser.Scene {
       });
     } else if (link.get("mode") === "forge") {
       this.scene.start("game", { mode: "forge", heroId: hero?.id });
+    } else if (link.get("mode") === "campaign") {
+      this.scene.start("game", { mode: "solo", heroId: hero?.id });
     } else if (bossTrial) {
       this.scene.start("game", { mode: "solo", heroId: skin?.heroId ?? hero?.id, trialSkin: skin?.id, campaignBossTrial: bossTrial });
     } else if (link.get("mode") === "dispatch") {

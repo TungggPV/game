@@ -16,9 +16,10 @@ Deploy Vercel: framework Vite, build `npm run build`, output `dist` (đã cấu 
 
 ## Chế độ
 
-- **Chiến dịch** — Thành Phố Neon → Phòng Thí Nghiệm Ngầm → Pháo Đài Dung Nham → Quỹ Đạo Tan Vỡ → Lõi Hư Không.
+- **Chiến dịch Đảo Mạch** — Chọn Chiến dịch ở sảnh hoặc vào `?mode=campaign`. Đổi đòn J, K, L trúng cùng kẻ địch để góp ba nấc xung. Lướt trong vùng cảnh báo đúng lúc xung chạm sẽ nạp đầy ngay.
+  Lướt qua cổng xanh để hồi giáp, nhận năng lượng và hạ nhiệt. Cổng cam phóng một luồng quét giữa hai cổng, tăng nhiệt và khiến xung nguy hiểm đến dồn dập hơn. Hai lần dẫn xung trúng trong cùng đợt mở lối tắt bên phải. Bạn cũng có thể hạ hết địch để đi tiếp.
+  Năm màn có xung sàn, xung trần, xung đôi, xung bám đuổi và xung chéo tầng. Đợt thứ ba của mỗi màn vẫn yêu cầu hạ boss. Nếu dẫn được luồng cam trúng boss, nó có thể bóc một lớp giáp hoặc ngắt nhịp nạp.
 - **Lò Cộng Hưởng** — Chọn ở sảnh hoặc dùng `?mode=forge`. Sau mỗi đợt, vào cổng trái để chốt xu hoặc cổng phải để nâng nhiệt. Nếu gục trước khi chốt, bạn mất xu của lượt đó. Đợt 4 có Titan Hỏa Lõi ba pha.
-  Mỗi màn có ba đợt. Một số đợt yêu cầu chiếm trạm, cắm lõi vào ổ hoặc nạp bộ điều tần. Nếu dọn hết địch trước khi nạp đủ, có thể dùng trạm dự phòng. Tiến sang khu kế tiếp khi HUD hiện “TIẾN LÊN”.
 - **Đồng đội** — Hai người cùng vượt chiến dịch. Người gục ngã tự hồi sinh sau 8 giây nếu đồng đội còn sống.
 - **Đối kháng** — Đấu với người chơi khác hoặc bot. Mỗi hiệp 99 giây, thắng hai hiệp để kết thúc trận.
 - **Vô tận**, **Liên đấu trùm** và **Hằng ngày** — Các thử thách riêng, chọn trực tiếp từ sảnh.
