@@ -4,12 +4,13 @@ import { heroById, SIGNATURE_SKINS, type ArmorSkinId } from "../config/heroes";
 import { addImg, hasTex, heroArtKey } from "../systems/assets";
 import { Button, text } from "./widgets";
 
-export type DojoDrill = "combo" | "aerial" | "range" | "dodge";
+export type DojoDrill = "combo" | "aerial" | "range" | "dodge" | "movement";
 export const DOJO_DRILLS = [
   { id: "combo", name: "Cận chiến", accent: 0x87ecef, heroX: 465, dummyX: 595, attacks: false },
   { id: "aerial", name: "Trên không", accent: 0xffd19b, heroX: 432, dummyX: 572, attacks: false },
   { id: "range", name: "Tầm xa", accent: 0x9fb9ff, heroX: 330, dummyX: 840, attacks: false },
   { id: "dodge", name: "Phản xạ né", accent: 0xffb380, heroX: 465, dummyX: 570, attacks: true },
+  { id: "movement", name: "Di chuyển", accent: 0xa6d6ff, heroX: 520, dummyX: 930, attacks: false },
 ] as const;
 
 export class DojoPanel {
@@ -37,7 +38,7 @@ export class DojoPanel {
       return button;
     });
     this.drills = DOJO_DRILLS.map((drill, index) =>
-      new Button(scene, 440 + index * 153, 210, 143, 30, drill.name, () => selectDrill(drill.id), drill.accent, true),
+      new Button(scene, 364 + index * 153, 210, 143, 30, drill.name, () => selectDrill(drill.id), drill.accent, true),
     );
     new Button(scene, 1154, 676, 180, 42, "Đặt lại lượt · R", reset, 0x7af3f1, true).setDepth(150);
   }

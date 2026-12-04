@@ -114,7 +114,7 @@ export class HeroRig {
     sprite.setVisible(false);
   }
 
-  update(motion: HeroMotion, phase: number, strideLength: number, t: number, shown: boolean, travel?: LocomotionPose, finisher?: FinisherPose) {
+  update(motion: HeroMotion, phase: number, strideLength: number, t: number, shown: boolean, yaw: number, travel?: LocomotionPose, finisher?: FinisherPose) {
     const sprite = this.sprite;
     this.mesh.setVisible(shown && sprite.alpha > 0).setActive(shown && sprite.alpha > 0);
     if (!this.mesh.visible) return;
@@ -135,6 +135,7 @@ export class HeroRig {
     const sway = travel ? travel.strideLean + travel.lean * 0.22 : gait * run * 0.026 + dash * 0.12;
     const guardDrive = finisher?.guard ?? travel?.guard ?? gait * run * 0.065;
     const poseDip = (travel?.bodyDip ?? 0) * 0.32;
+    const edge = (1 - Math.abs(yaw)) * 0.11;
 
     for (const point of this.points) {
       const { u, v, leg, lead: front, cloth, weapon, torso, guard } = point;
@@ -163,7 +164,8 @@ export class HeroRig {
       x -= (flutter + impact * 0.055) * cloth * clothSize;
       y += (Math.sin(t * 7.8 + v * 6) * 0.015 + fall * -0.05 + anticipation * 0.02 + dash * 0.025) * cloth * clothSize;
 
-      point.x = ((sprite.flipX ? 1 - x : x) - sprite.originX) * width;
+      // Project around the feet while the armor turns through its side profile.
+      point.x = ((x - this.profile.origin) * yaw + (v - 1) * edge) * width;
       point.y = (sprite.originY - y) * height;
     }
 

@@ -10,31 +10,42 @@ type LocomotionProfile = {
   bounce: number;
   crouch: number;
   carry: number;
+  push: number;
   tuck: number;
   split: number;
+  landing: number;
   pivotTime: number;
   pivotDip: number;
+  turnRate: number;
   dashLean: number;
   dashDip: number;
   dashReach: number;
   dashCarry: number;
+  dashRelease: number;
+  trail: { offset: number; spacing: number; life: number; alpha: number };
 };
 
 const PROFILES: Record<string, LocomotionProfile> = {
   nova_blade: {
-    style: "blade", stride: 1.38, stance: 0.53, lift: 0.17, bounce: 0.025, crouch: 0.026,
-    carry: -0.27, tuck: 0.16, split: 0.28, pivotTime: 0.15, pivotDip: 0.045,
-    dashLean: 0.20, dashDip: 0.12, dashReach: 0.16, dashCarry: -0.49,
+    style: "blade", stride: 1.36, stance: 0.53, lift: 0.19, bounce: 0.024, crouch: 0.036,
+    carry: -0.30, push: 1.18, tuck: 0.23, split: 0.28, landing: 0.075,
+    pivotTime: 0.16, pivotDip: 0.061, turnRate: 37,
+    dashLean: 0.23, dashDip: 0.115, dashReach: 0.20, dashCarry: -0.57, dashRelease: 0.12,
+    trail: { offset: 57, spacing: 31, life: 0.145, alpha: 0.30 },
   },
   crimson_flare: {
-    style: "furnace", stride: 1.58, stance: 0.65, lift: 0.12, bounce: 0.058, crouch: 0.064,
-    carry: 0.08, tuck: 0.26, split: 0.11, pivotTime: 0.24, pivotDip: 0.10,
-    dashLean: 0.25, dashDip: 0.19, dashReach: 0.21, dashCarry: 0.19,
+    style: "furnace", stride: 1.52, stance: 0.66, lift: 0.14, bounce: 0.049, crouch: 0.053,
+    carry: 0.15, push: 0.61, tuck: 0.32, split: 0.11, landing: 0.16,
+    pivotTime: 0.25, pivotDip: 0.125, turnRate: 25,
+    dashLean: 0.30, dashDip: 0.21, dashReach: 0.25, dashCarry: 0.24, dashRelease: 0.165,
+    trail: { offset: 47, spacing: 42, life: 0.16, alpha: 0.26 },
   },
   void_reaper: {
-    style: "shadow", stride: 1.17, stance: 0.45, lift: 0.21, bounce: 0.019, crouch: 0.043,
-    carry: 0.38, tuck: 0.11, split: 0.35, pivotTime: 0.19, pivotDip: 0.062,
-    dashLean: 0.14, dashDip: 0.16, dashReach: 0.27, dashCarry: 0.60,
+    style: "shadow", stride: 1.23, stance: 0.47, lift: 0.22, bounce: 0.014, crouch: 0.041,
+    carry: 0.35, push: 0.93, tuck: 0.18, split: 0.38, landing: 0.09,
+    pivotTime: 0.20, pivotDip: 0.078, turnRate: 31,
+    dashLean: 0.16, dashDip: 0.17, dashReach: 0.33, dashCarry: 0.62, dashRelease: 0.19,
+    trail: { offset: 79, spacing: 22, life: 0.23, alpha: 0.43 },
   },
 };
 
@@ -54,38 +65,40 @@ export function readLocomotion(
   profile: LocomotionProfile,
   motion: HeroMotion,
   stride: number,
-  dashTime: number,
+  dashTime: number | undefined,
+  releaseAge: number,
   pivotTime: number,
   pivotPower: number,
 ) {
-  const { style, stance, lift, bounce, crouch, carry, tuck, split, pivotDip, dashLean, dashDip, dashReach, dashCarry } = profile;
+  const { style, stance, lift, bounce, crouch, carry, push, tuck, split, pivotDip, dashLean, dashDip, dashReach, dashCarry } = profile;
   const gait = Math.sin(stride * Math.PI * 2);
-  const contacts = Math.cos(stride * Math.PI * 4) ** 2;
+  const compression = 0.5 + 0.5 * Math.cos((stride - 0.062) * Math.PI * 4);
   const leading = step(stride, stance);
   const trailing = step(cycle(stride + 0.5), stance);
-  const pivot = Math.sin(Math.PI * unit(pivotTime) ** 0.64) * pivotPower;
-  const dash = smooth(unit(dashTime * 7)) * (1 - smooth(unit((dashTime - 0.45) / 0.55)));
-  const brake = Math.sin(Math.PI * unit((dashTime - 0.41) / 0.59));
-  const pulse = dash + 0.44 * brake;
-  const air = motion.ascension * 0.82 + motion.apex * 0.64;
-  const stretch = air * split;
+  const pivot = Math.sin(Math.PI * unit(pivotTime) ** 0.58) * pivotPower;
+  const drive = dashTime === undefined ? 0 : smooth(unit(dashTime * 9)) * (1 - smooth(unit((dashTime - 0.36) / 0.64)) * 0.72);
+  const brake = dashTime === undefined ? 0.72 * (1 - smooth(unit(releaseAge / profile.dashRelease)))
+    : smooth(unit((dashTime - 0.53) / 0.47)) * 0.72;
+  const kick = motion.launch * push;
+  const folding = (motion.ascension * 0.61 + motion.apex * 0.94) * (1 - motion.launch * 0.65);
+  const extension = kick * 0.44 + folding * split + motion.fall * split * 0.43;
   const landing = motion.landing;
-  const drive = contacts * motion.run;
+  const run = motion.run * (1 - brake * 0.86) * (1 - pivot * 0.46);
+  const strideLean = gait * run * (style === "furnace" ? 0.064 : 0.038);
 
   return {
-    stance,
+    stance, strideLean,
     pivot,
-    strideLean: gait * motion.run * (style === "furnace" ? 0.05 : 0.027),
-    lean: motion.run * crouch + pivot * 0.12 + pulse * dashLean,
-    lift: drive * bounce,
-    bodyDip: motion.run * crouch + drive * bounce * 0.49 + pivot * pivotDip + pulse * dashDip + landing * (crouch + 0.023),
-    leadX: leading.x * motion.run + (stretch * 0.83 + pulse * dashReach + pivot * 0.057) * 1.5,
-    rearX: trailing.x * motion.run - (stretch + pulse * dashReach + pivot * 0.085) * 1.5,
-    leadY: leading.y * motion.run * lift + air * tuck * (style === "shadow" ? 0.46 : 1.12) + dash * dashDip * 0.35,
-    rearY: trailing.y * motion.run * lift + air * tuck * (style === "shadow" ? 1.23 : 0.65) + pulse * dashDip * 0.41,
-    guard: gait * motion.run * (style === "furnace" ? 0.12 : 0.064) + air * tuck * 0.27,
-    weapon: carry * (motion.run * (0.78 + 0.16 * gait) + air * 0.62) + dashCarry * pulse + pivot * carry * 0.88,
-    cloth: (motion.run * 0.06 + pulse * 0.21 + pivot * 0.09 + motion.fall * 0.08) * (style === "shadow" ? 1.45 : 0.7),
+    lean: run * (crouch + 0.037) + drive * dashLean - brake * 0.18 - pivot * 0.13 + kick * 0.05,
+    lift: (1 - compression) * run * bounce + kick * 0.034 + folding * 0.013,
+    bodyDip: run * (crouch + compression * bounce) + pivot * pivotDip + drive * dashDip + brake * dashDip * 0.38 + landing * profile.landing,
+    leadX: leading.x * run + (extension * 0.83 + drive * dashReach + brake * 0.20 + pivot * 0.15) * 1.5,
+    rearX: trailing.x * run - (extension + drive * dashReach + brake * 0.13 + pivot * 0.18) * 1.5,
+    leadY: leading.y * run * lift + folding * tuck * (style === "shadow" ? 0.47 : 1.12) + drive * dashDip * 0.5,
+    rearY: trailing.y * run * lift + folding * tuck * (style === "shadow" ? 1.24 : 0.68) + drive * dashDip * 0.59,
+    guard: gait * run * (style === "furnace" ? 0.17 : 0.085) + folding * tuck * 0.43 - brake * 0.075,
+    weapon: carry * (run * (0.82 + 0.24 * gait) + folding * 0.68 - kick * 0.35) + dashCarry * (drive + brake * 0.35) + pivot * carry * 1.36,
+    cloth: (run * 0.075 + drive * 0.22 + brake * 0.078 + pivot * 0.13 + motion.fall * 0.11) * (style === "shadow" ? 1.42 : 0.65),
   };
 }
 

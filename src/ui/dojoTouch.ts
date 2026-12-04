@@ -25,6 +25,7 @@ export class DojoTouch {
   private readonly energy: HTMLButtonElement;
 
   constructor(currentDrill: DojoDrill, actions: DojoActions) {
+    const targetDisabled = currentDrill === "movement" ? "disabled" : "";
     this.dock.innerHTML = `
       ${SIGNATURE_SKINS.map((skin, i) => `
         <button type="button" class="ml-mini-btn" data-dojo-kit="${i}" aria-pressed="false" style="--ml-accent:${hex(skin.color)}">${skin.name}</button>
@@ -48,8 +49,8 @@ export class DojoTouch {
           <div class="ml-shortcuts">
             <button type="button" class="ml-top-btn" data-dojo-option="skin">Đổi skin</button>
             <button type="button" class="ml-top-btn" data-dojo-option="charge">Nạp tuyệt kỹ</button>
-            <button type="button" class="ml-top-btn" data-dojo-option="dummy">Đổi bia tập</button>
-            <button type="button" class="ml-top-btn" data-dojo-option="dummyAttack">Bia tập tấn công</button>
+            <button type="button" class="ml-top-btn" data-dojo-option="dummy" ${targetDisabled}>Đổi bia tập</button>
+            <button type="button" class="ml-top-btn" data-dojo-option="dummyAttack" ${targetDisabled}>Bia tập tấn công</button>
             <button type="button" class="ml-top-btn" data-dojo-option="energy">Vô hạn năng lượng</button>
             <button type="button" class="ml-top-btn" data-dojo-option="cores">Lắp lõi giáp</button>
             <button type="button" class="ml-top-btn" data-dojo-option="reset">Đặt lại lượt</button>

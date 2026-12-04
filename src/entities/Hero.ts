@@ -109,6 +109,7 @@ export class Hero extends Actor {
   private freeStep?: number;
   private dashStep?: number;
   private dashFlight = 0;
+  private dashReleaseAge = Infinity;
   private ribbonStrength = 0;
   private readonly travelRibbon = new TravelRibbon();
   private readonly locomotion: ReturnType<typeof heroLocomotion>;
@@ -208,6 +209,7 @@ export class Hero extends Actor {
     this.anim.poseFamily = "";
     this.travelRibbon.clear();
     this.locomotionCues.clear();
+    this.dashReleaseAge = Infinity;
     this.skinPal = display.palette;
     const idleK = this.poseKey("idle");
     setTex(this.sprite, idleK);
@@ -391,7 +393,8 @@ export class Hero extends Actor {
   }
 
   private updateTrail() {
-    if (!this.dodging && this.state !== "sweep" && this.overdriveTimer <= 0) {
+    const dashed = this.dodging || this.dashFlight > 0;
+    if (!dashed && this.state !== "sweep" && this.overdriveTimer <= 0) {
       this.trailDistance = 0;
       return;
     }
@@ -399,15 +402,17 @@ export class Hero extends Actor {
     const dy = this.y - this.prevY;
     const distance = Math.hypot(dx, dy);
     const sprite = this.sprite;
-    for (let step = TRAIL_SPACING - this.trailDistance; step <= distance; step += TRAIL_SPACING) {
+    const trail = dashed ? this.locomotion?.trail : undefined;
+    const spacing = trail?.spacing ?? TRAIL_SPACING;
+    for (let step = spacing - this.trailDistance % spacing; step <= distance; step += spacing) {
       const progress = step / distance;
       this.afterimages.push(
         this.prevX + dx * progress, this.prevY + dy * progress,
         sprite.texture.key, sprite.frame.name, this.pal.main, sprite.scaleX, sprite.scaleY, sprite.rotation,
-        this.dodging ? 0.36 : 0.25, sprite.flipX, sprite.originX, sprite.originY, 0.18,
+        trail?.alpha ?? (dashed ? 0.36 : 0.25), sprite.flipX, sprite.originX, sprite.originY, trail?.life ?? 0.18,
       );
     }
-    this.trailDistance = (this.trailDistance + distance) % TRAIL_SPACING;
+    this.trailDistance = (this.trailDistance + distance) % spacing;
   }
 
   private take(a: Action) {
@@ -460,6 +465,10 @@ export class Hero extends Actor {
           const traveled = this.dashStep ?? 0;
           const flight = this.dashFlight;
           const tail = Math.max(0, this.scene.dt - flight);
+          if (this.locomotion && Math.abs(traveled) > 0.5) {
+            this.dashReleaseAge = 0;
+            this.locomotionCues.mark("brake", this.x + traveled, this.y - (this.onGround ? 2 : 34), this.facing, this.onGround ? 0.86 : 0.57);
+          }
           this.setState("free", 0);
           this.dashStep = undefined;
           this.dashFlight = 0;
@@ -558,10 +567,10 @@ export class Hero extends Actor {
     const accel = this.onGround ? (reverse ? 35 : dir === 0 ? 23 : 25) : (dir === 0 ? 6 : 15);
     if (dir !== 0 && dir !== this.facing && this.onGround) {
       const power = unit(Math.abs(from) / this.speed);
-      if (this.locomotion) this.locomotionCues.mark("pivot", this.x, GROUND_Y - 2, dir, 0.25 + power * 0.75);
+      if (this.locomotion) this.locomotionCues.mark("pivot", this.x + from * 0.023, GROUND_Y - 2, dir, 0.18 + power * 0.82);
       if (Math.abs(from) > 165) {
-        this.scene.fx.dust(this.x - dir * 10, -dir, 0.95);
-        this.impulse(0.95, 1.04);
+        if (!this.locomotion) this.scene.fx.dust(this.x - dir * 10, -dir, 0.95);
+        this.impulse(1.04, 0.955);
       }
     }
     this.vx = expDecay(from, target, accel, dt);
@@ -600,20 +609,21 @@ export class Hero extends Actor {
     }
     this.anim.airAge = 0;
     this.anim.launchAge = 0;
-    this.impulse(0.91, 1.13);
+    const push = this.locomotion?.push ?? 1;
+    this.impulse(1 - 0.09 * push, 1 + 0.13 * push);
     sfx.jump();
     this.afterimages.push(
       this.x, this.y, this.sprite.texture.key, this.sprite.frame?.name,
       this.pal.main, this.sprite.scaleX, this.sprite.scaleY, this.sprite.rotation,
       air ? 0.29 : 0.19, this.sprite.flipX, this.sprite.originX, this.sprite.originY, 0.18,
     );
-    if (air) {
+    if (air && !this.locomotion) {
       this.scene.fx.ring(this.x, this.y - 4, this.pal.light, 83, 270, 0.29, "ring", 0.56);
       this.scene.fx.particles(this.x, this.y - 10, "streak", {
         speed: { min: 130, max: 280 }, angle: { min: 60, max: 120 }, lifespan: 230,
         scale: { start: 0.52, end: 0 }, color: [0xffffff, this.pal.light, this.pal.main], blendMode: Phaser.BlendModes.ADD, rotate: 90,
       }, 7);
-    } else {
+    } else if (!air && !this.locomotion) {
       this.scene.fx.dust(this.x, 1, 0.85);
       this.scene.fx.dust(this.x, -1, 0.85);
     }
@@ -637,16 +647,19 @@ export class Hero extends Actor {
     this.vy = 0;
     this.dodgeRegistered = false;
     this.coreEffects.beginDash();
-    this.trailDistance = TRAIL_SPACING * 0.6;
+    this.trailDistance = (this.locomotion?.trail.spacing ?? TRAIL_SPACING) * 0.68;
+    this.dashReleaseAge = Infinity;
     this.queuedBasic = false;
     this.setState("dash", DASH_TIME);
     this.stateTime = Math.min(dt, DASH_TIME);
     this.advanceDash(0, this.stateTime);
-    if (this.locomotion) this.locomotionCues.mark("dash", this.x - this.facing * 12, this.y - (this.onGround ? 19 : 62), this.facing, 1);
+    if (this.locomotion) this.locomotionCues.mark("dash", this.x - this.facing * 12, this.y - this.locomotion.trail.offset * 0.65, this.facing, 1);
     this.scene.resonance.spend(this, "dash");
     this.impulse(1.16, 0.89);
-    if (this.onGround) this.scene.fx.dust(this.x - this.facing * 15, -this.facing, 0.86);
-    this.scene.fx.ring(this.x, this.y - (this.onGround ? 3 : 40), this.pal.light, 91, 240, 0.26, "ring", 0.57);
+    if (!this.locomotion) {
+      if (this.onGround) this.scene.fx.dust(this.x - this.facing * 15, -this.facing, 0.86);
+      this.scene.fx.ring(this.x, this.y - (this.onGround ? 3 : 40), this.pal.light, 91, 240, 0.26, "ring", 0.57);
+    }
     sfx.dash();
     return true;
   }
@@ -1343,6 +1356,7 @@ export class Hero extends Actor {
     a.clock += dt;
     a.launchAge += dt;
     a.landingAge += dt;
+    this.dashReleaseAge += dt;
     this.locomotionCues.update(dt);
     if (grounded) a.airAge = 0;
     else a.airAge += dt;
@@ -1354,7 +1368,7 @@ export class Hero extends Actor {
       if (this.locomotion && a.landingPower > 0.22) {
         this.locomotionCues.mark("land", this.x, GROUND_Y - 2, this.facing, a.landingPower);
       }
-      if (a.landingPower >= 0.18) {
+      if (a.landingPower >= 0.18 && !this.locomotion) {
         const power = 0.37 + 0.5 * a.landingPower;
         this.scene.fx.dust(this.x, 1, power);
         this.scene.fx.dust(this.x, -1, power);
@@ -1378,8 +1392,8 @@ export class Hero extends Actor {
         a.lastStepHalf = stepHalf;
         const bootX = this.x + this.facing * (stepHalf === 0 ? 21 : 12);
         const power = unit(speed / this.speed);
-        if (this.locomotion && power > 0.3) this.locomotionCues.mark("step", bootX, GROUND_Y - 1, this.facing, power * 0.57);
-        if (power > 0.36) this.scene.fx.dust(bootX, this.facing, 0.42 + 0.24 * power);
+        if (this.locomotion && power > 0.3) this.locomotionCues.mark("step", bootX, GROUND_Y - 1, this.facing, power * 0.75);
+        if (!this.locomotion && power > 0.36) this.scene.fx.dust(bootX, this.facing, 0.42 + 0.24 * power);
         if (this.index === 0 || this.scene.mode !== "pk") sfx.step(this.def.id === "obsidian_warden" || this.locomotion?.style === "furnace");
       }
     }
@@ -1390,8 +1404,8 @@ export class Hero extends Actor {
     const pose = this.resolvePose(frames, touchdown);
     const key = this.poseKey(pose);
     const poseFamily = this.state === "free" || this.state === "dash" ? pose.replace(/_\d+$/, "") : "";
-    const turnTarget = this.state === "free" && speed > 50 ? Math.sign(this.vx) || this.facing : this.facing;
-    a.turn = expDecay(a.turn, turnTarget, 25, dt);
+    const turnTarget = !this.skinRig && this.state === "free" && speed > 50 ? Math.sign(this.vx) || this.facing : this.facing;
+    a.turn = expDecay(a.turn, turnTarget, this.skinRig ? this.locomotion?.turnRate ?? 30 : 25, dt);
     const finisher = this.equipmentEffects.bossUltimate?.pose ?? this.sampleFinisher();
     const sign = finisher?.facing ?? (this.state === "free" ? Math.sign(a.turn) || this.facing : this.facing);
     const flip = (sign < 0) !== artFacesLeft(key);
@@ -1424,7 +1438,7 @@ export class Hero extends Actor {
       combo: this.comboStep,
       finisher: this.comboStep === this.def.basic.combo.length,
       facing: this.facing,
-      run: a.runWeight,
+      run: grounded ? a.runWeight : 0,
       vxFraction: Phaser.Math.Clamp(this.vx / this.speed, -1.4, 1.4),
       vy: this.vy,
       grounded,
@@ -1435,11 +1449,11 @@ export class Hero extends Actor {
     });
     const pivot = this.locomotionCues.pivot;
     const travel = this.locomotion && (this.state === "free" || this.state === "dash")
-      ? readLocomotion(this.locomotion, motion, a.stride, this.state === "dash" ? this.stateTime / DASH_TIME : 1,
-        pivot ? pivot.age / this.locomotion.pivotTime : 1, pivot?.power ?? 0)
+      ? readLocomotion(this.locomotion, motion, a.stride, this.state === "dash" ? this.stateTime / DASH_TIME : undefined,
+        this.dashReleaseAge, pivot ? pivot.age / this.locomotion.pivotTime : 1, pivot?.power ?? 0)
       : undefined;
     const striking = motion.attack || motion.cast;
-    const travelLean = travel ? (travel.lean - travel.pivot * 0.23) * this.facing : 0;
+    const travelLean = travel ? travel.lean * this.facing : 0;
     const aerialLean = this.airStrike ? this.airStrike.tilt * this.facing * (motion.impact * 0.22 - motion.anticipation * 0.10) : 0;
     a.lean = expDecay(a.lean, motion.lean + travelLean + aerialLean, striking ? 33 : 18, dt);
     a.offset = expDecay(a.offset, motion.offset, striking ? 38 : 20, dt);
@@ -1458,7 +1472,7 @@ export class Hero extends Actor {
     this.renderCommon();
 
     const baseAlpha =
-      this.invuln > 0 && !this.dead && !finisher && this.state !== "dash" && this.state !== "sweep" && this.state !== "cast"
+      this.invuln > 0 && !this.dead && !finisher && this.dashReleaseAge > 0.09 && this.state !== "dash" && this.state !== "sweep" && this.state !== "cast"
         ? 0.55 + Math.sin(this.scene.time.now / 35) * 0.35
         : this.dead
         ? 0.55
@@ -1477,8 +1491,10 @@ export class Hero extends Actor {
 
     if (this.skinRig) {
       const camera = this.scene.cameras.main.worldView;
+      const yaw = !finisher && (this.state === "free" || this.state === "dash")
+        ? a.turn * (artFacesLeft(key) ? -1 : 1) : flip ? -1 : 1;
       this.skinRig.update(motion, a.stride, strideLength, t, this.x >= camera.x - 180 && this.x <= camera.right + 180,
-        finisher ? undefined : travel, finisher);
+        yaw, finisher ? undefined : travel, finisher);
     }
 
     if (this.skinId === "legendary" && !this.dead && this.flashTime <= 0) {
@@ -1501,7 +1517,7 @@ export class Hero extends Actor {
     this.ribbonStrength = this.dead || this.locked ? 0 : this.state === "dash" ? unit(speed / (DASH_SPEED * 0.88))
       : this.state === "free" && !grounded ? 0.52 * Math.exp(-a.launchAge * 6)
         : running ? 0.22 * unit((speed - 110) / 250) : 0;
-    const ribbonY = this.y - (this.locomotion?.style === "shadow" ? 68 : this.locomotion?.style === "furnace" ? 43 : 52);
+    const ribbonY = this.y - (this.locomotion?.trail.offset ?? 52);
     this.travelRibbon.update(this.x, ribbonY, this.ribbonStrength, dt);
     this.drawProceduralRig(t, yOff, grounded, ribbonY);
 

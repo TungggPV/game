@@ -783,9 +783,10 @@ export class BootScene extends Phaser.Scene {
     const bossTrial = link.get("mode") === "campaign-boss" ? parseCampaignBoss(link.get("boss")) : undefined;
     if (link.get("mode") === "training") {
       const heroId = skin?.heroId ?? hero?.id;
+      const drill = link.get("drill");
       this.scene.start("training", {
         heroes: heroId ? [heroId] : undefined, trialSkin: skin?.id,
-        dojoDrill: link.get("drill") === "aerial" ? "aerial" : undefined,
+        dojoDrill: drill === "aerial" || drill === "movement" ? drill : undefined,
       });
     } else if (link.get("mode") === "echo") {
       this.scene.start("game", {

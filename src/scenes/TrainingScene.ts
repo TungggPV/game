@@ -167,9 +167,11 @@ export class TrainingScene extends GameScene {
     if (this.dummy) {
       this.enemies = this.enemies.filter((enemy) => enemy !== this.dummy);
       this.dummy.destroy();
+      this.dummy = undefined;
     }
     this.strike = undefined;
     this.warning.clear();
+    if (this.drillId === "movement") return;
     this.dummy = new Enemy(this, this.dummyType, this.drill.dummyX, 1);
     this.dummy.practiceTarget = true;
     this.dummy.facing = -1;
@@ -278,6 +280,10 @@ export class TrainingScene extends GameScene {
         : "NHẢY W  ·  J → K → L → U  /  J → L → K → U";
       text(this, 670, mobile ? 136 : 239, hint, mobile ? 19 : 12, "#ffdfa9", "800").setOrigin(0.5).setStroke("#0b1420", 3);
     }
+    if (this.drillId === "movement") {
+      const hint = mobile ? "Đổi hướng bằng joystick · Nhảy rồi lướt trên không" : "A / D đổi hướng · W nhảy · Shift lướt trên không";
+      text(this, 670, mobile ? 110 : 239, hint, mobile ? 19 : 14, "#c5e1ff", "800").setOrigin(0.5);
+    }
     this.refreshTrainingSkin();
     this.maxComboDamage = this.records.get(this.recordKey()) ?? 0;
 
@@ -321,6 +327,7 @@ export class TrainingScene extends GameScene {
   }
 
   private toggleDummyAttack() {
+    if (!this.dummy) return;
     this.dummyAttack = !this.dummyAttack;
     this.strike = undefined;
     this.warning.clear();
@@ -338,6 +345,7 @@ export class TrainingScene extends GameScene {
   }
 
   private cycleDummyType() {
+    if (!this.dummy) return;
     this.dummyTypeIndex = (this.dummyTypeIndex + 1) % this.dummyTypes.length;
     this.dummyType = this.dummyTypes[this.dummyTypeIndex];
     sfx.confirm();

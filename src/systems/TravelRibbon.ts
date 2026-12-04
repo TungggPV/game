@@ -60,16 +60,17 @@ export class TravelRibbon {
       const endX = to?.x ?? x;
       const endY = to?.y ?? y;
       if (style === "furnace") {
-        g.lineStyle(width * 2.9, main, opacity * 0.28).lineBetween(from.x, from.y, endX, endY);
+        g.lineStyle(width * 3.4, main, opacity * 0.35).lineBetween(from.x, from.y, endX, endY);
         g.lineStyle(width * 0.88, light, opacity * 0.8).lineBetween(from.x, from.y, endX, endY);
         g.lineStyle(width * 0.54, light, opacity * 0.48).lineBetween(from.x, from.y - 18, endX, endY - 18);
-        if (i % 2 === 0) g.fillStyle(light, opacity * 0.7).fillCircle(from.x, from.y + 7, Math.max(0.5, width * 0.23));
+        if (i % 2 === 0) g.fillStyle(light, opacity * 0.78).fillCircle(from.x, from.y + 7 + (1 - life) * 20, Math.max(0.5, width * 0.28));
       } else if (style === "shadow") {
-        const wing = (1 - life) * 28;
-        const nextWing = to ? (this.time - to.time) / LIFETIME * 28 : 0;
+        const wing = (1 - life) * 43;
+        const nextWing = to ? (this.time - to.time) / LIFETIME * 43 : 0;
         g.lineStyle(width * 3.4, main, opacity * 0.30).lineBetween(from.x, from.y - wing, endX, endY - nextWing);
         g.lineStyle(width * 0.6, light, opacity * 0.69).lineBetween(from.x, from.y - wing, endX, endY - nextWing);
         g.lineStyle(width * 0.78, main, opacity * 0.48).lineBetween(from.x, from.y + wing * 0.7, endX, endY + nextWing * 0.7);
+        if (i % 2 === 0) g.fillStyle(main, opacity * 0.34).fillTriangle(from.x, from.y, from.x, from.y - wing, endX, endY - nextWing);
       } else {
         const narrow = style === "blade" ? 0.70 : 1;
         g.lineStyle(width * 2.7, main, opacity * 0.22).lineBetween(from.x, from.y, endX, endY);
