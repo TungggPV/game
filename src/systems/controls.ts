@@ -4,10 +4,9 @@ export type Action = "left" | "right" | "jump" | "dash" | "basic" | "skill1" | "
 export const ACTIONS: Action[] = ["left", "right", "jump", "dash", "basic", "skill1", "skill2", "ultimate", "setUltimate"];
 
 export interface Controls {
-  poll(): void;
+  poll(): Iterable<Action>;
   axisX(): number;
   down(action: Action): boolean;
-  just(action: Action): boolean;
 }
 
 const K = Phaser.Input.Keyboard.KeyCodes;
@@ -39,7 +38,11 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
 
 // ---- Touch (Virtual thumbstick and action pad, P1 only) ----
 const touchHeld = new Set<string>();
-const touchPressed = new Set<string>();
+const touchPressed = new Map<string, number>();
+let inputOrder = 0;
+const pressTouch = (action: string) => {
+  if (!touchPressed.has(action)) touchPressed.set(action, ++inputOrder);
+};
 let touchAxis = 0;
 let stickJumpHeld = false;
 const buttonPointers = new Map<number, { action: string; button: HTMLButtonElement }>();
@@ -56,9 +59,12 @@ export type TouchHudSync = {
   skill2Max: number;
   dashCd: number;
   dashMax: number;
+  comboQueue?: ReadonlyMap<Action, number>;
 };
 
 let touchNavEl: HTMLElement | null = null;
+const COMBO_ACTIONS = ["basic", "skill1", "skill2", "ultimate"] as const;
+const touchComboButtons = new Map<Action, HTMLButtonElement>();
 const touchCdEls: Partial<Record<"skill1" | "skill2" | "dash", { btn: HTMLButtonElement; cd: HTMLElement | null }>> = {};
 let touchUltBtn: HTMLButtonElement | null = null;
 let touchSetUltBtn: HTMLButtonElement | null = null;
@@ -73,6 +79,10 @@ const formatCd = (cd: number) => (cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1
 
 export const bindTouchControls = () => {
   touchNavEl = document.querySelector<HTMLElement>(".touch-controls");
+  for (const action of COMBO_ACTIONS) {
+    const button = touchNavEl?.querySelector<HTMLButtonElement>(`[data-touch-action="${action}"]`);
+    if (button) touchComboButtons.set(action, button);
+  }
   document.querySelectorAll<HTMLButtonElement>("[data-touch-action]").forEach((button) => {
     const action = button.dataset.touchAction!;
     if (action === "skill1" || action === "skill2" || action === "dash") {
@@ -94,7 +104,7 @@ export const bindTouchControls = () => {
       }
       buttonPointers.set(event.pointerId, { action, button });
       touchHeld.add(action);
-      touchPressed.add(action);
+      pressTouch(action);
       button.classList.add("is-pressed");
       navigator.vibrate?.(8);
     };
@@ -114,7 +124,7 @@ export const bindTouchControls = () => {
     button.addEventListener("pointercancel", end);
     button.addEventListener("lostpointercapture", end);
     button.addEventListener("click", (event) => {
-      if (event.detail === 0) touchPressed.add(action);
+      if (event.detail === 0) pressTouch(action);
     });
     button.addEventListener("contextmenu", (e) => e.preventDefault());
   });
@@ -171,7 +181,7 @@ export const bindTouchControls = () => {
         stick.classList.add("dir-up");
         if (!stickJumpLatched) {
           stickJumpLatched = true;
-          touchPressed.add("jump");
+          pressTouch("jump");
           stickJumpHeld = true;
         }
       } else if (dy > -radius * 0.32) {
@@ -241,6 +251,7 @@ export const setTouchOverlayHidden = (hidden: boolean) => {
 
 export const syncTouchHud = (state: TouchHudSync) => {
   if (!touchNavEl) return;
+  for (const [action, button] of touchComboButtons) button.classList.toggle("is-buffered", state.comboQueue?.has(action) ?? false);
   if (state.accentHex !== lastAccentHex) {
     lastAccentHex = state.accentHex;
     touchNavEl.style.setProperty("--touch-accent", state.accentHex);
@@ -300,9 +311,7 @@ export const syncTouchHud = (state: TouchHudSync) => {
 };
 
 export const consumeTouch = (action: string) => {
-  const had = touchPressed.has(action);
-  touchPressed.delete(action);
-  return had;
+  return touchPressed.delete(action);
 };
 
 export const setSceneFlag = (scene: string) => {
@@ -323,8 +332,7 @@ export const isMobileUi = (): boolean => {
 
 export class PlayerControls implements Controls {
   private keys: Record<Action, Phaser.Input.Keyboard.Key[]>;
-  private pending = new Set<Action>();
-  private pressed = new Set<Action>();
+  private pending = new Map<Action, number>();
 
   constructor(scene: Phaser.Scene, private index: 0 | 1) {
     const kb = scene.input.keyboard!;
@@ -333,18 +341,26 @@ export class PlayerControls implements Controls {
       ACTIONS.map((a) => [a, map[a].map((code) => kb.addKey(code, true, false))]),
     ) as Record<Action, Phaser.Input.Keyboard.Key[]>;
     for (const action of ACTIONS) {
-      for (const key of this.keys[action]) key.on("down", () => this.pending.add(action));
+      for (const key of this.keys[action]) key.on("down", () => {
+        if (!this.pending.has(action)) this.pending.set(action, ++inputOrder);
+      });
     }
   }
 
   /** Call once per frame before reading. */
   poll() {
-    this.pressed.clear();
-    for (const a of ACTIONS) {
-      if (this.pending.has(a)) this.pressed.add(a);
-      if (this.index === 0 && consumeTouch(a)) this.pressed.add(a);
+    if (this.index === 0 && touchPressed.size) {
+      for (const action of ACTIONS) {
+        const order = touchPressed.get(action);
+        if (order === undefined) continue;
+        touchPressed.delete(action);
+        this.pending.set(action, Math.min(order, this.pending.get(action) ?? order));
+      }
     }
+    if (!this.pending.size) return [];
+    const pressed = [...this.pending].sort((a, b) => a[1] - b[1]).map(([action]) => action);
     this.pending.clear();
+    return pressed;
   }
 
   down(a: Action) {
@@ -359,9 +375,6 @@ export class PlayerControls implements Controls {
     return this.index === 0 ? touchAxis : 0;
   }
 
-  just(a: Action) {
-    return this.pressed.has(a);
-  }
 }
 
 export interface BotEntityRef {
@@ -406,6 +419,7 @@ export class BotControls implements Controls {
       this.timer = this.interval;
       this.decide();
     }
+    return this.pressed;
   }
 
   down(action: Action): boolean {
@@ -414,10 +428,6 @@ export class BotControls implements Controls {
 
   axisX() {
     return Number(this.held.has("right")) - Number(this.held.has("left"));
-  }
-
-  just(action: Action): boolean {
-    return this.pressed.has(action);
   }
 
   private trigger(action: Action) {

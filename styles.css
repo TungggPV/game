@@ -1292,6 +1292,11 @@ body.mobile-ui .mobile-modal.is-open {
   box-shadow: 0 0 22px var(--touch-accent);
 }
 
+.touch-action-pad .touch-btn.is-buffered {
+  outline: 2px solid #fff0bd;
+  outline-offset: -4px;
+}
+
 .touch-btn.is-pressed .touch-main {
   color: var(--surface);
 }

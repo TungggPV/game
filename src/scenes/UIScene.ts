@@ -540,6 +540,7 @@ export class UIScene extends Phaser.Scene {
         skill2Max: s2.cooldown * p1.mods.cooldown * p1.coreEffects.skillRecovery,
         dashCd: p1.cooldowns.dash,
         dashMax: 0.55 * p1.mods.dashCooldown * p1.coreEffects.dashRecovery,
+        comboQueue: p1.comboQueue,
       });
     }
 

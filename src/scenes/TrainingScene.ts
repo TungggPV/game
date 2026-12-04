@@ -275,10 +275,14 @@ export class TrainingScene extends GameScene {
     }
     if (this.drillId === "aerial") {
       const usesChain = aerialChain(this.heroes[0].skinId);
-      const hint = !usesChain ? "Chọn một trong ba skin ở dưới để tập combo trên không"
-        : mobile ? "NHẢY → ĐÁNH → 1 → 2 → TUYỆT KỸ  ·  ĐẢO 1 VÀ 2 ĐỂ ĐỔI ĐÒN KẾT"
-        : "NHẢY W  ·  J → K → L → U  /  J → L → K → U";
-      text(this, 670, mobile ? 136 : 239, hint, mobile ? 19 : 12, "#ffdfa9", "800").setOrigin(0.5).setStroke("#0b1420", 3);
+      const hint = !usesChain ? "Chọn một trong ba skin để tập combo trên không"
+        : mobile ? "NHẢY HOẶC LƯỚT → ĐÁNH → 1 → 2 → TUYỆT KỸ"
+        : "W HOẶC SHIFT → J → K → L → U";
+      const timing = mobile ? "Chạm sớm để giữ chiêu kế · Đảo 1 và 2 để đổi đòn kết"
+        : "Bấm sớm để giữ chiêu kế · Đảo K và L để đổi đòn kết";
+      const y = mobile ? 110 : 239;
+      text(this, 670, y, hint, mobile ? 20 : 14, "#ffdfa9", "800").setOrigin(0.5).setStroke("#0b1420", 3);
+      if (usesChain) text(this, 670, y + 24, timing, mobile ? 17 : 12, "#d0e6fa", "700").setOrigin(0.5);
     }
     if (this.drillId === "movement") {
       const hint = mobile ? "Đổi hướng bằng joystick · Nhảy rồi lướt trên không" : "A / D đổi hướng · W nhảy · Shift lướt trên không";

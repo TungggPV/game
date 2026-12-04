@@ -45,6 +45,8 @@ type Point = {
   torso: number;
   x: number;
   y: number;
+  fromX: number;
+  fromY: number;
 };
 
 const centered = (value: number, at: number, width: number) => unit(1 - Math.abs(value - at) / width);
@@ -66,6 +68,7 @@ export class HeroRig {
   private readonly indices: number[] = [];
   private readonly profile: RigProfile;
   private tint = 0xffffff;
+  private strikeBlend = 0;
 
   constructor(scene: Phaser.Scene, private readonly sprite: Phaser.GameObjects.Image, skinKey: string) {
     this.profile = RIGS[skinKey] ?? RIGS.nova_blade_moonsteel_idle;
@@ -92,7 +95,7 @@ export class HeroRig {
           u, v, leg, lead: footMix, cloth, weapon,
           guard: centered(u, guardX, 0.24) * centered(v, guard[1] + 0.12, 0.37),
           torso: (1 - ease(unit((v - 0.27) / 0.51))) * (1 - cloth * 0.7),
-          x: 0, y: 0,
+          x: 0, y: 0, fromX: 0, fromY: 0,
         });
         verts.push((u - sprite.originX) * sprite.width, (sprite.originY - v) * sprite.height);
         uvs.push(u, v);
@@ -114,9 +117,20 @@ export class HeroRig {
     sprite.setVisible(false);
   }
 
-  update(motion: HeroMotion, phase: number, strideLength: number, t: number, shown: boolean, yaw: number, travel?: LocomotionPose, finisher?: FinisherPose) {
+  blendIntoStrike() {
+    if (!this.mesh.visible) return;
+    for (const point of this.points) {
+      point.fromX = point.x;
+      point.fromY = point.y;
+    }
+    this.strikeBlend = 0.072;
+  }
+
+  update(motion: HeroMotion, phase: number, strideLength: number, t: number, dt: number, shown: boolean, yaw: number, travel?: LocomotionPose, finisher?: FinisherPose) {
     const sprite = this.sprite;
     this.mesh.setVisible(shown && sprite.alpha > 0).setActive(shown && sprite.alpha > 0);
+    const blend = motion.impact > 0 ? 0 : ease(this.strikeBlend / 0.072) * 0.80;
+    this.strikeBlend = Math.max(0, this.strikeBlend - dt);
     if (!this.mesh.visible) return;
     const { run, anticipation, impact, dash, ascension, fall, apex, hurt, collapse, landing, launch, strikeDirection, attack, cast } = motion;
     const { shoulder, cloth: clothSize, weapon: swingPower } = this.profile;
@@ -167,6 +181,8 @@ export class HeroRig {
       // Project around the feet while the armor turns through its side profile.
       point.x = ((x - this.profile.origin) * yaw + (v - 1) * edge) * width;
       point.y = (sprite.originY - y) * height;
+      point.x += (point.fromX - point.x) * blend;
+      point.y += (point.fromY - point.y) * blend;
     }
 
     for (let i = 0; i < this.indices.length; i++) {
