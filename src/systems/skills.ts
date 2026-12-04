@@ -1063,6 +1063,9 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
   const flow = slot === "skill1" || slot === "skill2" ? scene.combatSys.flow.action(slot === "skill1" ? "K" : "L") : undefined;
   const base: Hit = { damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1", flow };
 
+  // A predicted interrupt opening goes straight to the signature pose instead of playing the full ultimate prelude.
+  if (finisher?.counter?.signature !== undefined) return scheduleAerialFinisher(scene, hero, finisher, base, 0);
+
   switch (activeSkill.kind) {
     case "projectile":
       return castProjectile(scene, hero, activeSkill, pal, dir, base);

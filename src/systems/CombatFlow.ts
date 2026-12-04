@@ -170,10 +170,9 @@ export class CombatFlow {
       pilot.reportTime = Math.max(0, pilot.reportTime - dt);
     }
     for (const [hero, pair] of this.bossPairs) {
-      pair.time -= dt;
       if (hero.dead || pair.boss.dead || pair.boss.phase !== pair.phase || this.scene.phase !== "fight") {
         this.bossPairs.delete(hero);
-      } else if (pair.time <= 0) {
+      } else if (!hero.holdsBossFinisher(pair.boss) && (pair.time -= dt) <= 0) {
         this.bossPairs.delete(hero);
         const report = pair.boss.onFlow(pair.previous, pair.current, pair.perfect, hero);
         if (report) {

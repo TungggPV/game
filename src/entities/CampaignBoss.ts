@@ -7,7 +7,8 @@ import type { StatusEffect } from "../config/heroes";
 import type { GameScene } from "../scenes/GameScene";
 import { isMobileUi } from "../systems/controls";
 import type { FlowKey } from "../systems/CombatFlow";
-import type { CampaignFinisherHit } from "../systems/aerialFinishers";
+import type { CampaignFinisherHit, CampaignCounterSound } from "../systems/aerialFinishers";
+import { playCampaignCounterFx } from "../systems/campaignCounterFx";
 import { sfx } from "../systems/sfx";
 import type { Hit } from "./Actor";
 import { Enemy } from "./Enemy";
@@ -17,6 +18,7 @@ type Lane = { left: number; right: number; height: number };
 type Attack = {
   move: CampaignMove;
   beat?: number;
+  sequence?: number;
   lanes: Lane[];
   safe?: Lane;
   start: number;
@@ -41,7 +43,8 @@ export class CampaignBoss extends Enemy {
   private elapsed = 0;
   private plates = 1;
   private brokenMax = 1;
-  private meltingArmor?: { hero: Hero; time: number };
+  private signatureSerial = 0;
+  private meltingArmor?: { hero: Hero; time: number; counter: CampaignFinisherHit };
 
   constructor(scene: GameScene, readonly profile: CampaignBossDef, x: number, scale: number) {
     const artwork = profile.artKey && scene.textures.exists(profile.artKey) ? profile.artKey : undefined;
@@ -138,53 +141,95 @@ export class CampaignBoss extends Enemy {
       : this.openCore(hero, true, "THIÊN PHÁ · CẮT TUYỆT KỸ", 3.7);
   }
 
+  behind(hero: Hero) { return (hero.cx - this.cx) * this.facing < -22; }
+
+  aerialOpening(id: CampaignFinisherHit["id"], hero: Hero, lead: number): { ready: boolean; text: string; signature?: number } {
+    if (this.dead || this.transforming || this.isBroken() || this.invuln > 0) {
+      return { ready: false, text: this.isBroken() ? "LÕI ĐANG LỘ" : "CHỜ BOSS ỔN ĐỊNH" };
+    }
+    if (id === "silver-rail" || id === "forge-meteor" || id === "blood-cross") {
+      if (!this.armored) return { ready: false, text: "CẦN BOSS CÒN GIÁP" };
+      if (id === "forge-meteor") return { ready: true, text: "NUNG GIÁP HAI NHỊP" };
+      if (id === "blood-cross" && !this.behind(hero)) return { ready: true, text: "PHÁ 1 LỚP · RA SAU ĐỂ PHÁ 2" };
+      return { ready: true, text: id === "blood-cross" ? "SAU LƯNG · PHÁ 2 LỚP" : "XUYÊN TỐI ĐA 2 LỚP GIÁP" };
+    }
+    const cast = this.attack;
+    if (!cast || cast.beat === undefined || cast.sequence === undefined) return { ready: false, text: "CHỜ BOSS NẠP TUYỆT KỸ" };
+    const next = this.phaseSpec.signature[cast.beat + 1];
+    const guardedLead = lead + 0.035;
+    if (id === "forge-eruption" && this.state === "active" && next && this.timer + next.warning > guardedLead) {
+      return { ready: true, text: "CẮT NHỊP KẾ", signature: cast.sequence };
+    }
+    if (!this.signatureWindup) return { ready: false, text: "NHỊP NGẮT ĐÃ QUA" };
+    if (this.timer <= guardedLead) {
+      if (id === "forge-eruption" && next && this.timer + (cast.move.shape === "rush" ? RUSH : IMPACT) + next.warning > guardedLead) {
+        return { ready: true, text: "CẮT NHỊP KẾ", signature: cast.sequence };
+      }
+      return { ready: false, text: "NHỊP NGẮT ĐÃ QUA" };
+    }
+    if (id === "blood-collapse" && this.castProgress + (lead - 0.025) / cast.move.warning < 0.5) {
+      return { ready: false, text: "CHỜ QUA NỬA THANH NẠP" };
+    }
+    return { ready: true, text: id === "blood-collapse" ? "KHÓA LÕI SAU NỬA THANH" : "NGẮT TUYỆT KỸ", signature: cast.sequence };
+  }
+
   onAerialFinisher(hero: Hero, finisher: CampaignFinisherHit) {
     if (this.dead || this.transforming || this.isBroken() || this.phase !== finisher.phase) return;
+    if (finisher.signature !== undefined && finisher.signature !== this.attack?.sequence) return;
     const cast = this.attack;
     const winding = this.signatureWindup;
     switch (finisher.id) {
       case "silver-rail":
-        if (this.armored) return this.chipArmor(hero, 2, "GIÁP THỦNG", "NGUYỆT QUANG · XUYÊN GIÁP", 2.7);
+        if (this.armored) return this.chipArmor(hero, 2, "GIÁP THỦNG", "NGUYỆT QUANG · XUYÊN GIÁP", 2.7, finisher);
         break;
       case "silver-crescents":
-        if (winding) return this.openCore(hero, true, "HỘI TỤ · NGẮT NHỊP NẠP", 2.7);
+        if (winding) return this.openCore(hero, true, "HỘI TỤ · NGẮT NHỊP NẠP", 2.7, finisher);
         break;
       case "forge-meteor": {
         if (!this.armored) break;
-        const report = this.chipArmor(hero, 1, "LAM HỎA · NUNG LỚP GIÁP CÒN LẠI", "LAM HỎA · GIÁP TAN CHẢY", 3.0);
-        if (!this.isBroken()) this.meltingArmor = { hero, time: MELT_TIME };
+        const report = this.chipArmor(hero, 1, "LAM HỎA · NUNG LỚP GIÁP CÒN LẠI", "LAM HỎA · GIÁP TAN CHẢY", 3.0, finisher);
+        if (!this.isBroken()) this.meltingArmor = { hero, time: MELT_TIME, counter: finisher };
         return report;
       }
       case "forge-eruption": {
         const nextBeat = this.state === "active" && cast?.beat !== undefined && cast.beat + 1 < this.phaseSpec.signature.length;
-        if ((winding && cast?.beat === 0) || nextBeat) {
-          return this.openCore(hero, true, nextBeat ? "SONG TRỤ · CẮT NHỊP KẾ" : "SONG TRỤ · DỘI NGƯỢC XUNG", 3.1);
+        if (winding || nextBeat) {
+          const cutsChain = nextBeat || (cast?.beat ?? 0) > 0;
+          return this.openCore(hero, true, cutsChain ? "SONG TRỤ · CẮT NHỊP KẾ" : "SONG TRỤ · DỘI NGƯỢC XUNG", 3.1, finisher);
         }
         break;
       }
       case "blood-cross":
         if (this.armored) return this.chipArmor(hero, finisher.rear ? 2 : 1, "HUYẾT LIỀM · XÉ MỘT LỚP GIÁP",
-          finisher.rear ? "HUYẾT LIỀM · XÉ GIÁP TỪ SAU" : "HUYẾT LIỀM · GIÁP VỠ", finisher.rear ? 3.4 : 2.35);
+          finisher.rear ? "HUYẾT LIỀM · XÉ GIÁP TỪ SAU" : "HUYẾT LIỀM · GIÁP VỠ", finisher.rear ? 3.4 : 2.35, finisher);
         break;
       case "blood-collapse":
-        if (winding && this.castProgress >= 0.5) return this.openCore(hero, true, "HUYẾT NGUYỆT · KHÓA LÕI", 4.0);
+        if (winding && this.castProgress >= 0.5) return this.openCore(hero, true, "HUYẾT NGUYỆT · KHÓA LÕI", 4.0, finisher);
         break;
     }
   }
 
-  private chipArmor(hero: Hero, count: number, partial: string, notice?: string, duration?: number) {
+  private finisherFx(hero: Hero, counter: CampaignFinisherHit, kind: CampaignCounterSound) {
+    counter.sound = kind;
+    playCampaignCounterFx(this.scene, hero, this, counter, kind);
+  }
+
+  private chipArmor(hero: Hero, count: number, partial: string, notice?: string, duration?: number, counter?: CampaignFinisherHit) {
     this.plates = Math.max(0, this.plates - count);
-    if (this.plates === 0) return this.openCore(hero, this.state === "windup" && this.attack?.beat !== undefined, notice, duration);
+    if (this.plates === 0) return this.openCore(hero, this.signatureWindup, notice, duration, counter);
     const { fx } = this.scene;
     const { light } = this.profile.palette;
-    fx.shards(this.cx, this.cy, this.profile.palette, 12, 440);
-    fx.ring(this.x, this.cy, light, 145, 290);
-    sfx.campaignBoss(this.profile.note, "break");
+    if (counter) this.finisherFx(hero, counter, "chip");
+    else {
+      fx.shards(this.cx, this.cy, this.profile.palette, 12, 440);
+      fx.ring(this.x, this.cy, light, 145, 290);
+      sfx.campaignBoss(this.profile.note, "break");
+    }
     fx.label(this.x, this.y - this.bodyH - 60, partial, hex(light));
     return partial;
   }
 
-  protected openCore(hero: Hero, interrupted: boolean, notice?: string, duration = interrupted ? 3.2 : 2.5) {
+  protected openCore(hero: Hero, interrupted: boolean, notice?: string, duration = interrupted ? 3.2 : 2.5, counter?: CampaignFinisherHit) {
     const { fx } = this.scene;
     const { main, light } = this.profile.palette;
     this.plates = 0;
@@ -198,15 +243,18 @@ export class CampaignBoss extends Enemy {
     hero.gainEnergy(interrupted ? 22 : 12);
     this.scene.combatSys.addStyle(interrupted ? 240 : 165, "boss-counter");
     this.scene.score += interrupted ? 950 : 400;
-    fx.impactFrame(light, 65);
-    fx.shockRing(this.cx, this.cy, interrupted ? 360 : 250, main, 420);
-    fx.shards(this.cx, this.cy, this.profile.palette, interrupted ? 26 : 18, 660);
-    fx.lightning(hero.cx, hero.cy, this.cx, this.cy, light, 1.3, 3, 240);
-    fx.shake(interrupted ? 0.017 : 0.011, 220);
-    fx.zoomPunch(0.032, 245);
+    if (counter) this.finisherFx(hero, counter, "counter");
+    else {
+      fx.impactFrame(light, 65);
+      fx.shockRing(this.cx, this.cy, interrupted ? 360 : 250, main, 420);
+      fx.shards(this.cx, this.cy, this.profile.palette, interrupted ? 26 : 18, 660);
+      fx.lightning(hero.cx, hero.cy, this.cx, this.cy, light, 1.3, 3, 240);
+      fx.shake(interrupted ? 0.017 : 0.011, 220);
+      fx.zoomPunch(0.032, 245);
+      sfx.campaignBoss(this.profile.note, "break");
+    }
     const label = notice ?? (interrupted ? "ĐÃ NGẮT TUYỆT KỸ" : "GIÁP VỠ · LỘ LÕI");
     fx.label(this.x, this.y - this.bodyH - 67, label, hex(light));
-    sfx.campaignBoss(this.profile.note, "break");
     return label;
   }
 
@@ -215,7 +263,9 @@ export class CampaignBoss extends Enemy {
     const gate = Math.ceil(this.maxHp * ratio);
     const prelude = hit.campaignPrelude;
     // This ultimate's opening hits leave room for its final strike and the burn ticks during its windup.
-    const reserve = prelude?.target === this && prelude.phase === this.phase ? FINISHER_HEALTH_RESERVE : 0;
+    const preludeReserve = prelude?.target === this && prelude.phase === this.phase ? FINISHER_HEALTH_RESERVE : 0;
+    // Let the second Lam Hỏa beat finish while these plates still exist.
+    const reserve = Math.max(preludeReserve, this.meltingArmor ? 1 : 0);
     return Math.max(0, Math.min(damage, this.hp - gate - reserve));
   }
 
@@ -267,11 +317,8 @@ export class CampaignBoss extends Enemy {
       melt.time -= dt;
       if (melt.time <= 0) {
         this.meltingArmor = undefined;
-        const { fx } = this.scene;
-        const pal = melt.hero.activePal;
-        fx.lightning(this.cx, this.cy - 65, this.cx, this.cy + 60, pal.light, 1.65, 3, 280);
-        fx.embers(this.cx, this.cy, pal, 16, 195);
-        const report = this.chipArmor(melt.hero, 1, "LAM HỎA · GIÁP NỨT", "LAM HỎA · GIÁP TAN CHẢY", 3.0);
+        const report = this.chipArmor(melt.hero, 1, "LAM HỎA · GIÁP NỨT", "LAM HỎA · GIÁP TAN CHẢY", 3.0, melt.counter);
+        sfx.playAerialFinisher("forge-meteor", melt.counter.sound ?? "counter", 1, 0);
         this.scene.combatSys.flow.reportBossFinisher(melt.hero, report);
       }
     }
@@ -330,7 +377,8 @@ export class CampaignBoss extends Enemy {
       left: Phaser.Math.Clamp(x, min, max), right: Phaser.Math.Clamp(x2, min, max), height,
     });
     const end = Phaser.Math.Clamp(this.x + this.facing * move.reach, min + this.bodyW * 0.3, max - this.bodyW * 0.3);
-    const cast: Attack = { move, start: this.x, end, lanes: [], beat, hit: new Set() };
+    const sequence = beat === 0 ? ++this.signatureSerial : beat === undefined ? undefined : this.attack?.sequence;
+    const cast: Attack = { move, start: this.x, end, lanes: [], beat, sequence, hit: new Set() };
     if (move.shape === "rush") cast.lanes.push(lane(Math.min(this.x, end) - 58, Math.max(this.x, end) + 58, 96));
     else if (move.shape === "quake") cast.lanes.push(lane(this.x - move.reach, this.x + move.reach, 78));
     else if (move.shape === "pillars") {

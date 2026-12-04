@@ -7,7 +7,7 @@ import { type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
 import { aerialChain, aerialContact, aerialSkill, aerialSkillSwing, aerialSwing, aerialUltimate, type AerialKey,
   type AerialLink, type AerialSkill, type AerialSkillSlot, type AerialStrike } from "../systems/aerialCombo";
-import { aerialFinisherFor, campaignFinisherTarget, prepareAerialFinisher, type AerialFinisher, type AerialFinisherCast } from "../systems/aerialFinishers";
+import { aerialFinisherFor, campaignCounterTiming, campaignFinisherTarget, LINKED_ULTIMATE_WINDUP, prepareAerialFinisher, type AerialFinisher, type AerialFinisherCast } from "../systems/aerialFinishers";
 import { FINISHER_CINEMATICS, sampleFinisherPose } from "../systems/finisherCinematics";
 import { fxSeq, PALETTE, type Palette } from "../systems/Fx";
 import { actionFrame, dashSpeedAt, dashTravelBetween, jumpFrame, readHeroMotion, settleScale, unit, type HeroMotionState as State } from "../systems/heroMotion";
@@ -305,12 +305,18 @@ export class Hero extends Actor {
   get comboQueue(): ReadonlyMap<Action, number> | undefined { return this.airChain ? this.buffer : undefined; }
 
   get aerialReadout() {
+    const finisher = aerialFinisherFor(this.skinId, this.aerialLink?.route);
+    const boss = campaignFinisherTarget(this.scene, this.aerialLink);
     return {
       step: this.airStep, hits: this.airConfirmed, ready: !!this.aerialLink,
       title: this.airStrike?.name, route: this.aerialLink?.route ?? this.airRoute,
-      finisher: aerialFinisherFor(this.skinId, this.aerialLink?.route),
-      campaignCounter: !!campaignFinisherTarget(this.scene, this.aerialLink),
+      finisher,
+      campaignCounter: boss && finisher ? campaignCounterTiming(boss, this, finisher.id) : undefined,
     };
+  }
+
+  holdsBossFinisher(target: Actor) {
+    return campaignFinisherTarget(this.scene, this.aerialLink) === target && !!aerialFinisherFor(this.skinId, this.aerialLink?.route);
   }
 
   /** Runs every frame, including hitstop frames, so presses during freeze-frames aren't lost. */
@@ -1180,7 +1186,9 @@ export class Hero extends Actor {
         this.aerialLink = {
           target, x: target.cx, y: target.cy, time: 0.72, credit: this.airCredit,
           route: [...this.airRoute], sameTarget: this.airRouteTarget === target,
+          bossPhase: target === this.scene.boss ? this.scene.boss?.phase : undefined,
         };
+        if (this.holdsBossFinisher(target)) this.aerialLink.time = 1.9;
         this.scene.combatSys.addStyle(135, "aerial-combo");
       }
     }
@@ -1213,7 +1221,7 @@ export class Hero extends Actor {
     this.castAnim = slot === "ultimate" || !isBlastKind ? "ult" : "blast";
     this.castUltimate = slot === "ultimate";
     this.castSlot = slot;
-    const windup = slot === "ultimate" ? link ? 0.205 : 0.32 : 0.085;
+    const windup = slot === "ultimate" ? link ? LINKED_ULTIMATE_WINDUP : 0.32 : 0.085;
     if (
       skill.kind === "charge" ||
       skill.kind === "eruption_wave" ||

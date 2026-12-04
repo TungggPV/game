@@ -60,7 +60,7 @@ export function aerialSkill(skin: ArmorSkinId, slot: AerialSkillSlot) {
   if (skin === "moonsteel" || skin === "tideforge" || skin === "bloodmoon") return SKILLS[skin][slot];
 }
 
-export type AerialLink = { x: number; y: number; target: Actor; time: number; credit: number; route: readonly AerialKey[]; sameTarget: boolean };
+export type AerialLink = { x: number; y: number; target: Actor; time: number; credit: number; route: readonly AerialKey[]; sameTarget: boolean; bossPhase?: number };
 
 export function aerialSkillSwing(scene: GameScene, hero: Hero, move: AerialSkill, x: number, y: number, fromX: number) {
   const { fx } = scene;

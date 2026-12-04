@@ -870,11 +870,12 @@ export const sfx = {
     chime(root * 1.4983, 0.54, 0.13, 0.121, 0.31);
   },
 
-  prepareAerialFinisher: (id: FinisherId, dir: number) => {
+  prepareAerialFinisher: (id: FinisherId, dir: number, boss = false) => {
     if (muted || currentVolume <= 0) return;
     const ac = audio();
     if (!ac) return;
     for (const kind of ["windup", "hit", "release"] as const) finisherBuffer(ac, id, kind, dir < 0);
+    if (boss) for (const kind of ["counter", "chip"] as const) finisherBuffer(ac, id, kind, dir < 0);
   },
 
   playAerialFinisher: (id: FinisherId, kind: FinisherSoundKind, dir: number, offset: number) => {
@@ -894,7 +895,7 @@ export const sfx = {
     reserve(src);
     src.start(now, offset);
     const end = now + buffer.duration - offset;
-    if (kind === "hit" && offset === 0) music.accent(.28, FINISHER_CINEMATICS[id].slow.duration);
+    if ((kind === "hit" || kind === "counter" || kind === "chip") && offset === 0) music.accent(.28, FINISHER_CINEMATICS[id].slow.duration);
     return () => {
       const at = ac.currentTime;
       if (at >= end) return;

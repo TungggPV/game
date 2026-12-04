@@ -480,10 +480,13 @@ export class UIScene extends Phaser.Scene {
         const air = hero.aerialReadout;
         const route = air.ready ? air.route.map((key) => isMobileUi() ? { J: "ĐÁNH", K: "1", L: "2" }[key] : key).join(" → ") : "";
         const finish = hero.canUse("ultimate") ? isMobileUi() ? "NỐI TUYỆT KỸ" : "NỐI U" : "3 ĐÒN TRÚNG";
-        const finisherLabel = air.campaignCounter ? air.finisher?.bossHint : air.finisher?.name.toUpperCase();
-        const airLabel = air.ready ? [route, finisherLabel, finish].filter(Boolean).join(" · ")
-          : air.title && air.step ? `${air.title.toUpperCase()} · TRÊN KHÔNG ${air.step}/3 · TRÚNG ${air.hits}/3` : "";
-        this.setTextFast(flow.label, airLabel || (ready > 0 ? readyLabel : report || guide), airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
+        const counter = air.campaignCounter;
+        const canBreak = counter?.ready && hero.canUse("ultimate");
+        const airLabel = counter ? `${canBreak ? "BẺ MẠCH · " : ""}${counter.text}${counter.ready && !canBreak ? " · THIẾU NL" : ""}`
+          : air.ready ? [route, air.finisher?.name.toUpperCase(), finish].filter(Boolean).join(" · ")
+            : air.title && air.step ? `${air.title.toUpperCase()} · TRÊN KHÔNG ${air.step}/3 · TRÚNG ${air.hits}/3` : "";
+        this.setTextFast(flow.label, airLabel || (ready > 0 ? readyLabel : report || guide),
+          canBreak ? "#9dffe0" : airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
         flow.seals.forEach((seal, i) => {
           const ratio = ready > 0 ? ready / RESONANCE_READY : charge?.seals.has(RESONANCE_PAIRS[i]) ? charge.window / RESONANCE_WINDOW : 0;
           seal.width = 100 * ratio;
@@ -533,6 +536,7 @@ export class UIScene extends Phaser.Scene {
         accentHex: hex(skinDisp.color),
         energy: p1.energy,
         ultimateReady: p1.canUse("ultimate"),
+        ultimateCounterReady: p1.aerialReadout.campaignCounter?.ready,
         setUltimate: p1.equipmentEffects.bossUltimate?.hud,
         skill1Cd: p1.cooldowns.skill1,
         skill1Max: s1.cooldown * p1.mods.cooldown * p1.coreEffects.skillRecovery,

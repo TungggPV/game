@@ -14,22 +14,27 @@ import { sfx } from "./sfx";
 
 const FINISHERS = {
   moonsteel: {
-    JKL: { id: "silver-rail", name: "Nguyệt Quang Xuyên Trận", bossHint: "XUYÊN HAI LỚP GIÁP" },
-    JLK: { id: "silver-crescents", name: "Vành Trăng Hội Tụ", bossHint: "NGẮT KHI BOSS ĐANG NẠP" },
+    JKL: { id: "silver-rail", name: "Nguyệt Quang Xuyên Trận" },
+    JLK: { id: "silver-crescents", name: "Vành Trăng Hội Tụ" },
   },
   tideforge: {
-    JKL: { id: "forge-meteor", name: "Thiên Thạch Lam Tâm", bossHint: "NUNG GIÁP HAI NHỊP" },
-    JLK: { id: "forge-eruption", name: "Song Trụ Lam Hỏa", bossHint: "CẮT CẢ NHỊP KẾ CỦA TUYỆT KỸ" },
+    JKL: { id: "forge-meteor", name: "Thiên Thạch Lam Tâm" },
+    JLK: { id: "forge-eruption", name: "Song Trụ Lam Hỏa" },
   },
   bloodmoon: {
-    JKL: { id: "blood-cross", name: "Huyết Liềm Giao Thoa", bossHint: "CHÉM SAU LƯNG PHÁ HAI LỚP" },
-    JLK: { id: "blood-collapse", name: "Huyết Nguyệt Co Sập", bossHint: "NGẮT KHI ĐÃ NẠP NỬA THANH" },
+    JKL: { id: "blood-cross", name: "Huyết Liềm Giao Thoa" },
+    JLK: { id: "blood-collapse", name: "Huyết Nguyệt Co Sập" },
   },
 } as const;
 
 type Branches = (typeof FINISHERS)[keyof typeof FINISHERS];
 export type AerialFinisher = Branches[keyof Branches];
-export type CampaignFinisherHit = { id: AerialFinisher["id"]; target: CampaignBoss; phase: number; rear: boolean };
+export const LINKED_ULTIMATE_WINDUP = 0.205;
+export type CampaignCounterSound = "counter" | "chip";
+export type CampaignFinisherHit = {
+  id: AerialFinisher["id"]; target: CampaignBoss; phase: number; rear: boolean;
+  signature?: number; sound?: CampaignCounterSound;
+};
 export type AerialFinisherCast = { link: AerialLink; finisher: AerialFinisher; counter?: CampaignFinisherHit };
 
 export function aerialFinisherFor(skin: ArmorSkinId, route?: readonly AerialKey[]): AerialFinisher | undefined {
@@ -40,15 +45,20 @@ export function aerialFinisherFor(skin: ArmorSkinId, route?: readonly AerialKey[
 
 export function campaignFinisherTarget(scene: GameScene, link?: AerialLink): CampaignBoss | undefined {
   const boss = link?.target;
-  if (link?.sameTarget && boss instanceof CampaignBoss && boss === scene.boss &&
+  if (link?.sameTarget && boss instanceof CampaignBoss && boss === scene.boss && link.bossPhase === boss.phase &&
     (scene.mode === "solo" || scene.mode === "coop")) return boss;
+}
+
+export function campaignCounterTiming(boss: CampaignBoss, hero: Hero, id: AerialFinisher["id"]) {
+  return boss.aerialOpening(id, hero, LINKED_ULTIMATE_WINDUP + FINISHER_CINEMATICS[id].windup / 1000);
 }
 
 export function prepareAerialFinisher(scene: GameScene, hero: Hero, link: AerialLink, finisher: AerialFinisher): AerialFinisherCast {
   const boss = campaignFinisherTarget(scene, link);
   if (!boss) return { link, finisher };
   return { link, finisher, counter: {
-    id: finisher.id, target: boss, phase: boss.phase, rear: (hero.cx - boss.cx) * boss.facing < -22,
+    id: finisher.id, target: boss, phase: boss.phase, rear: boss.behind(hero),
+    signature: campaignCounterTiming(boss, hero, finisher.id).signature,
   } };
 }
 
@@ -208,11 +218,12 @@ function playUntil(scene: GameScene, clock: Phaser.Time.TimerEvent, id: AerialFi
   return dispose;
 }
 
-function impact(scene: GameScene, hero: Hero, x: number, y: number, finisher: AerialFinisher, hits: number, dir: number) {
-  scene.finishFinisherShot(hero, finisher.id, { x, y }, hits > 0);
-  const clock = scene.time.delayedCall(finisherImpactMs(finisher.id, hits > 0) + 180, () => stop());
-  const stop = playUntil(scene, clock, finisher.id, hits > 0 ? "hit" : "release", dir);
-  if (hits > 0) scene.fx.flashCore(x, y, finisher.id === "forge-meteor" ? 1.24 : 0.83, 120);
+function impact(scene: GameScene, hero: Hero, x: number, y: number, finisher: AerialFinisher, hits: number, dir: number, counter?: CampaignFinisherHit) {
+  const connected = hits > 0 || !!counter?.sound;
+  scene.finishFinisherShot(hero, finisher.id, { x, y }, connected);
+  const clock = scene.time.delayedCall(finisherImpactMs(finisher.id, connected) + 180, () => stop());
+  const stop = playUntil(scene, clock, finisher.id, counter?.sound ?? (connected ? "hit" : "release"), dir);
+  if (connected) scene.fx.flashCore(x, y, finisher.id === "forge-meteor" ? 1.24 : 0.83, 120);
 }
 
 export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCast, base: Hit, finalBeat: number, release?: () => void) {
@@ -220,8 +231,9 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
   const cue = FINISHER_CINEMATICS[id];
   const forgeCast = id === "forge-meteor" || id === "forge-eruption";
   const audioDir = forgeCast ? 1 : base.dir;
-  sfx.prepareAerialFinisher(id, audioDir);
-  scene.time.delayedCall(forgeCast ? finalBeat : finalBeat - cue.windup, () => {
+  sfx.prepareAerialFinisher(id, audioDir, !!cast.counter);
+  const delay = cast.counter?.signature !== undefined ? 0 : forgeCast ? finalBeat : finalBeat - cue.windup;
+  scene.time.delayedCall(delay, () => {
     if (hero.dead || hero.locked) return;
     const aim = focus(scene, hero, cast.link);
     const forge = forgeCast ? forgeZone(scene, aim.x, id === "forge-eruption") : undefined;
@@ -270,7 +282,7 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
           fragments(g, x, y, t, pal, { direction: base.dir > 0 ? 0 : Math.PI, spread: 1.25, range: 390, count: 14, aspect: 0.66 });
         }
       });
-      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir, base.campaignFinisher);
       return;
     }
     case "silver-crescents": {
@@ -290,7 +302,7 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
           fragments(g, x, y + 20, t, pal, { direction: -Math.PI / 2, spread: 1.75, range: 224, count: 15, aspect: 1.3 });
         }
       });
-      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir, base.campaignFinisher);
       return;
     }
     case "blood-cross": {
@@ -315,7 +327,7 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
         }
         if (hits) fragments(g, x, y, t, pal, { direction: -0.62, spread: Math.PI * 2, range: 250, count: 17, aspect: 0.87 });
       });
-      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir, base.campaignFinisher);
       return;
     }
     case "blood-collapse": {
@@ -338,7 +350,7 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
           if (nova > 0) pressure(g, x, y, 20 + nova * 108, 10 + nova * 27, (1 - nova) * 0.65, pal);
         }
       });
-      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir, base.campaignFinisher);
       return;
     }
   }
@@ -409,7 +421,7 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
         if (hits) fragments(g, v, floor, age, pal, { direction: -Math.PI / 2 + out * 0.23, spread: 1.03, range: 288, count: 9, aspect: 1.27 });
       }
     });
-    impact(scene, hero, x, y, finisher, hits, 1);
+    impact(scene, hero, x, y, finisher, hits, 1, base.campaignFinisher);
   } else {
     const hits = scene.areaHit(hero, x, y, radius, { ...base, damage: base.damage * 1.5, knock: 530, launch: 410, postureMult: 1.4 });
     fx.playAnim(x, y, fxSeq("fx_boom_energy", 8), { scale: 1.0, endScale: 1.48, tint: pal.main, duration: 370 });
@@ -423,6 +435,6 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
       cut(g, burst.setTo(x + 7, floor, x - 67 * alpha, floor - 202 - 90 * alpha), pal, 61 * alpha, alpha * 0.68);
       if (hits) fragments(g, x, y + 30, t, pal, { direction: -Math.PI / 2, spread: 3.13, range: 342, count: 20, aspect: 0.82 });
     });
-    impact(scene, hero, x, y, finisher, hits, 1);
+    impact(scene, hero, x, y, finisher, hits, 1, base.campaignFinisher);
   }
 }

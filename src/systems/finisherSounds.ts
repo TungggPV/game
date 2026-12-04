@@ -1,7 +1,7 @@
 import type { AerialFinisher } from "./aerialFinishers";
 
 export type FinisherId = AerialFinisher["id"];
-export type FinisherSoundKind = "windup" | "hit" | "release";
+export type FinisherSoundKind = "windup" | "hit" | "release" | "counter" | "chip";
 export type FinisherSoundTiming = {
   windup: number;
   gather: number;
@@ -123,6 +123,46 @@ function contact({ tone, noise }: Synth, id: FinisherId, { slow, accent }: Finis
   }
 }
 
+function counter({ tone, noise }: Synth, id: FinisherId, full: boolean) {
+  const level = full ? 1 : 0.67;
+  switch (id) {
+    case "silver-rail":
+      noise(5300, 650, 0.10, { level: 0.68 * level, pan: -0.35, panTo: 0.56, q: 1.58 });
+      tone(220, 72, 0.22, { level: 0.60 * level, harmonics: 0.49 });
+      tone(1880, 1080, 0.14, { level: 0.36 * level, pan: -0.26 });
+      tone(2920, 2160, 0.21, { level: 0.26 * level, delay: 0.045, pan: 0.39 });
+      break;
+    case "silver-crescents":
+      noise(3850, 1040, 0.12, { level: 0.61, q: 1.6 });
+      tone(930, 660, 0.17, { level: 0.29, pan: -0.48, panTo: 0 });
+      tone(1190, 660, 0.20, { level: 0.30, pan: 0.48, panTo: 0 });
+      tone(380, 141, 0.22, { level: 0.61, delay: 0.027, harmonics: 0.43 });
+      break;
+    case "forge-meteor":
+      noise(full ? 3830 : 1910, full ? 435 : 760, 0.31, { level: 0.55 * level, attack: full ? 0.004 : 0.059, q: 1.25 });
+      tone(full ? 260 : 440, full ? 62 : 178, 0.27, { level: 0.71 * level, harmonics: 0.57 });
+      noise(4800, 2140, 0.19, { level: 0.33 * level, delay: 0.094, attack: 0.045, pan: -0.22, panTo: 0.32 });
+      break;
+    case "forge-eruption":
+      tone(250, 85, 0.23, { level: 0.70, harmonics: 0.50, pan: -0.32 });
+      noise(3100, 710, 0.19, { level: 0.61, pan: -0.51, panTo: -0.20 });
+      tone(340, 90, 0.22, { level: 0.62, harmonics: 0.60, delay: 0.052, pan: 0.35 });
+      noise(4300, 590, 0.21, { level: 0.55, delay: 0.052, pan: 0.49, panTo: 0.20 });
+      break;
+    case "blood-cross":
+      noise(4300, 430, 0.15, { level: 0.71 * level, pan: -0.40, panTo: 0.38, q: 1.4 });
+      noise(2640, 310, 0.22, { level: 0.57 * level, delay: 0.047, pan: 0.40, panTo: -0.37, q: 1.3 });
+      tone(208, 67, 0.28, { level: 0.67 * level, harmonics: 0.62, delay: 0.022 });
+      break;
+    case "blood-collapse":
+      tone(274, 41, 0.36, { level: 0.76, harmonics: 0.37, bend: 1.6 });
+      noise(2450, 200, 0.26, { level: 0.65, q: 1.04 });
+      noise(1200, 350, 0.22, { level: 0.54, delay: 0.085, attack: 0.092, pan: 0.44, panTo: 0 });
+      tone(163, 54, 0.20, { level: 0.47, harmonics: 0.38, delay: 0.257 });
+      break;
+  }
+}
+
 export function renderFinisherSound(id: FinisherId, kind: FinisherSoundKind, timing: FinisherSoundTiming) {
   const rate = FINISHER_SAMPLE_RATE;
   const length = kind === "windup" ? timing.windup : Math.max(.49, timing.accent + .15 + timing.slow * .45);
@@ -180,6 +220,7 @@ export function renderFinisherSound(id: FinisherId, kind: FinisherSoundKind, tim
   };
 
   if (kind === "windup") windup(synth, id, timing);
+  else if (kind === "counter" || kind === "chip") counter(synth, id, kind === "counter");
   else contact(synth, id, timing);
   const edge = Math.round(rate * .009);
   for (let i = 0; i < frameCount; i++) {

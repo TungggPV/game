@@ -52,6 +52,7 @@ export type TouchHudSync = {
   accentHex: string;
   energy: number;
   ultimateReady: boolean;
+  ultimateCounterReady?: boolean;
   setUltimate?: { charge: number; ready: boolean; counterReady: boolean; name: string; color: string };
   skill1Cd: number;
   skill1Max: number;
@@ -67,12 +68,14 @@ const COMBO_ACTIONS = ["basic", "skill1", "skill2", "ultimate"] as const;
 const touchComboButtons = new Map<Action, HTMLButtonElement>();
 const touchCdEls: Partial<Record<"skill1" | "skill2" | "dash", { btn: HTMLButtonElement; cd: HTMLElement | null }>> = {};
 let touchUltBtn: HTMLButtonElement | null = null;
+let touchUltLabel: HTMLElement | null = null;
 let touchSetUltBtn: HTMLButtonElement | null = null;
 let touchSetUltPct: HTMLElement | null = null;
 let lastSetUltimateState = "";
 let lastAccentHex = "";
 let lastEnergyPct = -1;
 let lastUltReady: boolean | null = null;
+let lastUltCounterReady = false;
 const lastCdText: Record<string, string> = {};
 
 const formatCd = (cd: number) => (cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1));
@@ -89,6 +92,7 @@ export const bindTouchControls = () => {
       touchCdEls[action] = { btn: button, cd: button.querySelector<HTMLElement>(".touch-cd") };
     } else if (action === "ultimate") {
       touchUltBtn = button;
+      touchUltLabel = button.querySelector<HTMLElement>(".touch-label");
     } else if (action === "setUltimate") {
       touchSetUltBtn = button;
       touchSetUltPct = button.querySelector<HTMLElement>(".touch-main");
@@ -288,6 +292,13 @@ export const syncTouchHud = (state: TouchHudSync) => {
     if (ready !== lastUltReady) {
       lastUltReady = ready;
       touchUltBtn.classList.toggle("is-ready", ready);
+    }
+    const counterReady = ready && !!state.ultimateCounterReady;
+    if (lastUltCounterReady !== counterReady) {
+      lastUltCounterReady = counterReady;
+      touchUltBtn.classList.toggle("is-counter-ready", counterReady);
+      touchUltBtn.setAttribute("aria-label", counterReady ? "Tuyệt kỹ Bẻ Mạch" : "Tuyệt kỹ");
+      if (touchUltLabel) touchUltLabel.textContent = counterReady ? "BẺ MẠCH" : "TUYỆT KỸ";
     }
   }
   if (touchSetUltBtn) {

@@ -1264,6 +1264,15 @@ body.mobile-ui .mobile-modal.is-open {
   animation: ultPulse 1.35s ease-in-out infinite;
 }
 
+.touch-action-pad .act-ultimate.is-counter-ready {
+  --button-accent: #9dffe0;
+  border-color: #b5ffe5;
+  background: #153b34;
+  color: #e9fff7;
+  animation: none;
+  box-shadow: 0 0 14px #78f1bba6;
+}
+
 .touch-action-pad .act-set-ultimate {
   position: absolute;
   right: 0;
