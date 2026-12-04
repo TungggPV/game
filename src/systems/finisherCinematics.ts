@@ -16,6 +16,7 @@ type Cinematic = {
   windup: number;
   recovery: number;
   slow: { rate: number; duration: number };
+  impact: { artMs: number; accent: number };
   timing: { gather: number; plant: number; follow: number };
   poses: [gather: PoseKey, plant: PoseKey, contact: PoseKey, follow: PoseKey];
   views: [opening: View, charge: View, contact: View, follow: View];
@@ -25,6 +26,7 @@ type Cinematic = {
 export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
   "silver-rail": {
     windup: 148, recovery: 0.31, slow: { rate: 0.32, duration: 0.20 },
+    impact: { artMs: 490, accent: 0.15 },
     timing: { gather: 0.37, plant: 0.78, follow: 0.28 },
     poses: [
       { shift: -22, tilt: -0.13, height: -0.12, weapon: -0.57, reach: -0.10, guard: 0.07, stance: 0.12 },
@@ -42,6 +44,7 @@ export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
   },
   "silver-crescents": {
     windup: 195, recovery: 0.34, slow: { rate: 0.39, duration: 0.24 },
+    impact: { artMs: 570, accent: 0.19 },
     timing: { gather: 0.43, plant: 0.70, follow: 0.47 },
     poses: [
       { shift: -13, lift: 18, tilt: -0.25, width: -0.10, height: 0.05, weapon: -0.91, guard: 0.12, stance: -0.07 },
@@ -59,6 +62,7 @@ export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
   },
   "forge-meteor": {
     windup: 390, recovery: 0.36, slow: { rate: 0.27, duration: 0.23 },
+    impact: { artMs: 625, accent: 0.17 },
     timing: { gather: 0.52, plant: 0.80, follow: 0.33 },
     poses: [
       { shift: -12, lift: 31, tilt: -0.25, height: 0.15, weapon: -0.85, reach: 0.12, guard: 0.08, stance: -0.03 },
@@ -76,6 +80,7 @@ export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
   },
   "forge-eruption": {
     windup: 390, recovery: 0.34, slow: { rate: 0.40, duration: 0.20 },
+    impact: { artMs: 654, accent: 0.079 },
     timing: { gather: 0.32, plant: 0.68, follow: 0.55 },
     poses: [
       { lift: -5, tilt: 0.16, width: 0.19, height: -0.18, weapon: 0.36, reach: -0.14, guard: -0.08, stance: 0.24 },
@@ -93,6 +98,7 @@ export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
   },
   "blood-cross": {
     windup: 160, recovery: 0.32, slow: { rate: 0.31, duration: 0.21 },
+    impact: { artMs: 580, accent: 0.065 },
     timing: { gather: 0.41, plant: 0.76, follow: 0.31 },
     poses: [
       { shift: -21, lift: 6, tilt: -0.27, height: -0.08, weapon: -0.88, reach: -0.11, guard: 0.08, stance: 0.13 },
@@ -110,6 +116,7 @@ export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
   },
   "blood-collapse": {
     windup: 220, recovery: 0.39, slow: { rate: 0.25, duration: 0.28 },
+    impact: { artMs: 600, accent: 0.54 },
     timing: { gather: 0.47, plant: 0.83, follow: 0.46 },
     poses: [
       { shift: -5, lift: 20, tilt: -0.09, width: 0.13, height: 0.10, weapon: -0.66, guard: 0.19, stance: 0.09 },
@@ -126,6 +133,12 @@ export const FINISHER_CINEMATICS: Record<FinisherId, Cinematic> = {
     recoil: { x: -5, y: 7, zoom: 0.115, roll: 0.021 },
   },
 };
+
+export function finisherImpactMs(id: FinisherId, connected: boolean) {
+  const cue = FINISHER_CINEMATICS[id];
+  const air = id === "forge-meteor" || id === "forge-eruption" ? 0 : cue.slow.duration * 550;
+  return cue.impact.artMs + (connected ? air : 0);
+}
 
 const lerp = Phaser.Math.Linear;
 const smooth = (t: number) => t * t * (3 - 2 * t);

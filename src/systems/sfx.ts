@@ -1,9 +1,9 @@
 import type { HeroElement } from "./Fx";
-import type { AerialFinisher } from "./aerialFinishers";
 import type { EchoKind } from "../config/echo";
 import type { OperationId } from "../config/operations";
 import type { CoreRank, SynergyTag } from "./armorCores";
-import { finisherContact, finisherWindup, type FinisherSynth } from "./finisherSounds";
+import { FINISHER_SAMPLE_RATE, renderFinisherSound, type FinisherId, type FinisherSoundKind } from "./finisherSounds";
+import { FINISHER_CINEMATICS, finisherImpactMs } from "./finisherCinematics";
 import { getGameAudioContext, music } from "./music";
 import { loadSettings, saveSettings } from "./settings";
 
@@ -320,11 +320,34 @@ const chime = (note: number, duration: number, volume: number, delay = 0, pan = 
   tone(note * 2.004, note * 1.99, duration * 0.48, { vol: volume * 0.28, delay, pan, wet: true });
 };
 
-const finisherSynth: FinisherSynth = {
-  tone: (from, to, seconds, { level, ...motion }) => tone(from, to, seconds, { ...motion, vol: level, priority: true }),
-  noise: (from, to, seconds, { level, delay, filter = "bandpass", q, wet, pan, attack, panTo }) =>
-    noise(seconds, level, from, delay, filter, to, q, wet, pan, { attack, panTo, priority: true }),
-};
+const finisherBuffers = new Map<string, AudioBuffer>();
+
+function finisherBuffer(ac: AudioContext, id: FinisherId, kind: FinisherSoundKind, mirrored = false): AudioBuffer {
+  const key = `${id}:${kind}:${mirrored}`;
+  const cached = finisherBuffers.get(key);
+  if (cached) return cached;
+  if (mirrored) {
+    const normal = finisherBuffer(ac, id, kind);
+    const buffer = ac.createBuffer(2, normal.length, normal.sampleRate);
+    buffer.copyToChannel(normal.getChannelData(1), 0);
+    buffer.copyToChannel(normal.getChannelData(0), 1);
+    finisherBuffers.set(key, buffer);
+    return buffer;
+  }
+  const cue = FINISHER_CINEMATICS[id];
+  const { left, right } = renderFinisherSound(id, kind, {
+    windup: cue.windup / 1000,
+    gather: cue.timing.gather,
+    plant: cue.timing.plant,
+    slow: kind === "hit" ? cue.slow.duration : 0,
+    accent: finisherImpactMs(id, kind === "hit") / 1000 * cue.impact.accent,
+  });
+  const buffer = ac.createBuffer(2, left.length, FINISHER_SAMPLE_RATE);
+  buffer.copyToChannel(left, 0);
+  buffer.copyToChannel(right, 1);
+  finisherBuffers.set(key, buffer);
+  return buffer;
+}
 
 const PICKUP_INTERVALS = {
   coin: [1174.66, 1567.98],
@@ -847,15 +870,38 @@ export const sfx = {
     chime(root * 1.4983, 0.54, 0.13, 0.121, 0.31);
   },
 
-  aerialFinisherWindup: (id: AerialFinisher["id"], windupMs: number, dir: number) => {
-    if (!track(`finisher:windup:${id}`, 0, true)) return;
-    finisherWindup(finisherSynth, id, windupMs / 1000, dir);
+  prepareAerialFinisher: (id: FinisherId, dir: number) => {
+    if (muted || currentVolume <= 0) return;
+    const ac = audio();
+    if (!ac) return;
+    for (const kind of ["windup", "hit", "release"] as const) finisherBuffer(ac, id, kind, dir < 0);
   },
 
-  aerialFinisherContact: (id: AerialFinisher["id"], slow: number, dir: number) => {
-    if (!track(`finisher:${slow > 0 ? "hit" : "release"}:${id}`, 0, true)) return;
-    if (slow > 0) music.accent(0.36, slow);
-    finisherContact(finisherSynth, id, slow, dir);
+  playAerialFinisher: (id: FinisherId, kind: FinisherSoundKind, dir: number, offset: number) => {
+    if (muted || currentVolume <= 0 || document.hidden) return;
+    const ac = audio();
+    if (!ac || ac.state !== "running") return;
+    const buffer = finisherBuffer(ac, id, kind, dir < 0);
+    if (offset >= buffer.duration || !track(`finisher:${offset > 0 ? "resume:" : ""}${kind}:${id}`, 0, true)) return;
+    const now = ac.currentTime;
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(offset > 0 ? 0 : 1, now);
+    if (offset > 0) gain.gain.linearRampToValueAtTime(1, now + .008);
+    const src = ac.createBufferSource();
+    src.buffer = buffer;
+    src.connect(gain);
+    route(gain, false);
+    reserve(src);
+    src.start(now, offset);
+    const end = now + buffer.duration - offset;
+    if (kind === "hit" && offset === 0) music.accent(.28, FINISHER_CINEMATICS[id].slow.duration);
+    return () => {
+      const at = ac.currentTime;
+      if (at >= end) return;
+      gain.gain.cancelScheduledValues(at);
+      gain.gain.setTargetAtTime(0, at, .004);
+      src.stop(at + .016);
+    };
   },
 
   echoRelay: (kind: EchoKind, dir: number) => {

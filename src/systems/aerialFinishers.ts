@@ -6,7 +6,8 @@ import { CampaignBoss } from "../entities/CampaignBoss";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
 import type { AerialKey, AerialLink } from "./aerialCombo";
-import { FINISHER_CINEMATICS } from "./finisherCinematics";
+import { FINISHER_CINEMATICS, finisherImpactMs } from "./finisherCinematics";
+import type { FinisherSoundKind } from "./finisherSounds";
 import { fxSeq, type Palette } from "./Fx";
 import { unit } from "./heroMotion";
 import { sfx } from "./sfx";
@@ -180,10 +181,37 @@ function across(lines: readonly Line[], bounds: Rect, width: number) {
   return lines.some((line) => Phaser.Geom.Intersects.LineToRectangle(line, padded));
 }
 
-function impact(scene: GameScene, hero: Hero, x: number, y: number, finisher: AerialFinisher, hits: number) {
+function playUntil(scene: GameScene, clock: Phaser.Time.TimerEvent, id: AerialFinisher["id"], kind: FinisherSoundKind, dir: number) {
+  let fadeOut: (() => void) | undefined;
+  const pause = () => {
+    fadeOut?.();
+    fadeOut = undefined;
+  };
+  const resume = () => {
+    if (!fadeOut && !document.hidden && !scene.scene.isPaused()) {
+      fadeOut = sfx.playAerialFinisher(id, kind, dir, clock.getElapsedSeconds());
+    }
+  };
+  const visibility = () => document.hidden ? pause() : resume();
+  const dispose = () => {
+    pause();
+    scene.events.off(Phaser.Scenes.Events.PAUSE, pause);
+    scene.events.off(Phaser.Scenes.Events.RESUME, resume);
+    scene.events.off(Phaser.Scenes.Events.SHUTDOWN, dispose);
+    document.removeEventListener("visibilitychange", visibility);
+  };
+  scene.events.on(Phaser.Scenes.Events.PAUSE, pause);
+  scene.events.on(Phaser.Scenes.Events.RESUME, resume);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, dispose);
+  document.addEventListener("visibilitychange", visibility);
+  resume();
+  return dispose;
+}
+
+function impact(scene: GameScene, hero: Hero, x: number, y: number, finisher: AerialFinisher, hits: number, dir: number) {
   scene.finishFinisherShot(hero, finisher.id, { x, y }, hits > 0);
-  const slow = hits > 0 ? FINISHER_CINEMATICS[finisher.id].slow.duration : 0;
-  sfx.aerialFinisherContact(finisher.id, slow, Math.sign(x - hero.cx) || hero.facing);
+  const clock = scene.time.delayedCall(finisherImpactMs(finisher.id, hits > 0) + 180, () => stop());
+  const stop = playUntil(scene, clock, finisher.id, hits > 0 ? "hit" : "release", dir);
   if (hits > 0) scene.fx.flashCore(x, y, finisher.id === "forge-meteor" ? 1.24 : 0.83, 120);
 }
 
@@ -191,12 +219,15 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
   const { id } = cast.finisher;
   const cue = FINISHER_CINEMATICS[id];
   const forgeCast = id === "forge-meteor" || id === "forge-eruption";
+  const audioDir = forgeCast ? 1 : base.dir;
+  sfx.prepareAerialFinisher(id, audioDir);
   scene.time.delayedCall(forgeCast ? finalBeat : finalBeat - cue.windup, () => {
     if (hero.dead || hero.locked) return;
     const aim = focus(scene, hero, cast.link);
     const forge = forgeCast ? forgeZone(scene, aim.x, id === "forge-eruption") : undefined;
     const dir = Math.sign(aim.x - hero.cx) || base.dir;
     const beat = scene.time.delayedCall(cue.windup, () => {
+      stopWindup();
       if (hero.dead || hero.locked) return;
       release?.();
       hero.releaseFinisherPose(id);
@@ -206,7 +237,7 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
     });
     hero.prepareFinisherPose(id, dir, beat);
     scene.beginFinisherShot(hero, id, forge ?? aim, dir, beat, forge ? undefined : cast.link.target);
-    sfx.aerialFinisherWindup(id, cue.windup, dir);
+    const stopWindup = playUntil(scene, beat, id, "windup", audioDir);
     if (forge) forgeTelegraph(scene, hero, forge, cue.windup);
     else leadIn(scene, hero, aim, cast.finisher, dir);
   });
@@ -214,15 +245,17 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
 
 function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCast, base: Hit, { x, y }: { x: number; y: number }) {
   const pal = hero.activePal;
-  const artHold = FINISHER_CINEMATICS[cast.finisher.id].slow.duration * 550;
+  const id = cast.finisher.id;
+  const accent = FINISHER_CINEMATICS[id].impact.accent;
+  const duration = (hits: number) => finisherImpactMs(id, hits > 0);
   const outward = (targetX: number) => Math.sign(targetX - x) || base.dir;
-  switch (cast.finisher.id) {
+  switch (id) {
     case "silver-rail": {
       const line = new Phaser.Geom.Line(x - 380 * base.dir, y, x + 380 * base.dir, y);
       const hits = strike(scene, hero, { ...base, damage: base.damage * 0.42, knock: 720, launch: 170 }, (bounds) => across([line], bounds, 48));
       const core = new Phaser.Geom.Line();
       const edge = new Phaser.Geom.Line();
-      animate(scene, 490 + (hits ? artHold : 0), (g, t) => {
+      animate(scene, duration(hits), (g, t) => {
         const alpha = (1 - t) ** 1.38;
         const travel = (1 - (1 - unit(t / 0.28)) ** 2);
         const tip = Phaser.Math.Linear(x + base.dir * 160, line.x2 + base.dir * 150, travel);
@@ -237,14 +270,14 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
           fragments(g, x, y, t, pal, { direction: base.dir > 0 ? 0 : Math.PI, spread: 1.25, range: 390, count: 14, aspect: 0.66 });
         }
       });
-      impact(scene, hero, x, y, cast.finisher, hits);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
       return;
     }
     case "silver-crescents": {
       const radius = 178;
       const hits = scene.areaHit(hero, x, y, radius, { ...base, damage: base.damage * 0.52, knock: 90, launch: 690 });
       const spine = new Phaser.Geom.Line();
-      animate(scene, 570 + (hits ? artHold : 0), (g, t) => {
+      animate(scene, duration(hits), (g, t) => {
         const turn = 1 - (1 - t) ** 2;
         const alpha = (1 - t) ** 1.23;
         for (const side of [-1, 1]) {
@@ -257,20 +290,20 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
           fragments(g, x, y + 20, t, pal, { direction: -Math.PI / 2, spread: 1.75, range: 224, count: 15, aspect: 1.3 });
         }
       });
-      impact(scene, hero, x, y, cast.finisher, hits);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
       return;
     }
     case "blood-cross": {
       const lines = [-1, 1].map((side) => new Phaser.Geom.Line(x - 245, y + side * 149, x + 245, y - side * 149));
       const hits = strike(scene, hero, { ...base, damage: base.damage * 0.72, knock: 510, launch: 360 }, (bounds) => across(lines, bounds, 52), outward);
       const seam = new Phaser.Geom.Line();
-      animate(scene, 580 + (hits ? artHold : 0), (g, t) => {
+      animate(scene, duration(hits), (g, t) => {
         g.fillStyle(0x150615, 0.59 * (1 - t)).fillEllipse(x, y, 294, 160);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
-          const age = unit((t - i * 0.065) / 0.92);
+          const age = unit((t - i * accent) / 0.92);
           const streak = Math.min(1, 0.66 + age * 6);
-          if (i && t < 0.065) continue;
+          if (i && t < accent) continue;
           const alpha = (1 - age) ** 1.27;
           const side = i ? -base.dir : base.dir;
           const startX = side > 0 ? line.x1 : line.x2;
@@ -282,7 +315,7 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
         }
         if (hits) fragments(g, x, y, t, pal, { direction: -0.62, spread: Math.PI * 2, range: 250, count: 17, aspect: 0.87 });
       });
-      impact(scene, hero, x, y, cast.finisher, hits);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
       return;
     }
     case "blood-collapse": {
@@ -290,7 +323,7 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
       const well = new Phaser.Geom.Circle(x, y, radius);
       const hits = strike(scene, hero, { ...base, damage: base.damage * 0.55, knock: 650, launch: 185, stun: 0.45 },
         (bounds) => Phaser.Geom.Intersects.CircleToRectangle(well, bounds), (targetX) => Math.sign(x - targetX));
-      animate(scene, 600 + (hits ? artHold : 0), (g, t) => {
+      animate(scene, duration(hits), (g, t) => {
         const collapse = unit(t / 0.59);
         const rim = 14 + radius * (1 - collapse) ** 2.25;
         const alpha = (1 - t) ** 1.20;
@@ -301,11 +334,11 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
         }
         if (hits) {
           fragments(g, x, y, collapse, pal, { direction: -0.24, spread: Math.PI * 2, range: 316, count: 17, aspect: 0.86, inward: true });
-          const nova = unit((t - 0.54) / 0.46);
+          const nova = unit((t - accent) / (1 - accent));
           if (nova > 0) pressure(g, x, y, 20 + nova * 108, 10 + nova * 27, (1 - nova) * 0.65, pal);
         }
       });
-      impact(scene, hero, x, y, cast.finisher, hits);
+      impact(scene, hero, x, y, cast.finisher, hits, base.dir);
       return;
     }
   }
@@ -350,6 +383,7 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
   const { x, y, radius, vents, split } = zone;
   const { fx } = scene;
   const pal = hero.activePal;
+  const accent = FINISHER_CINEMATICS[finisher.id].impact.accent;
   for (const vent of vents) {
     fx.groundScorch(vent, pal.main, split ? 0.96 : 1.46, 1200);
     fx.embers(vent, y, pal, split ? 6 : 15, 275);
@@ -359,15 +393,15 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
     const hits = strike(scene, hero, { ...base, damage: base.damage * 1.2, knock: 245, launch: 620 },
       (bounds) => Phaser.Geom.Intersects.RectangleToRectangle(band, bounds), (targetX) => Math.sign(targetX - x) || base.dir);
     const jet = new Phaser.Geom.Line();
-    animate(scene, 654, (g, t) => {
+    animate(scene, finisherImpactMs(finisher.id, hits > 0), (g, t) => {
       const alpha = (1 - t) ** 1.22;
       const floor = GROUND_Y - 6;
       pressure(g, x, floor, 76 + radius * t * 0.92, 10 + t * 21, alpha * 0.85, pal);
       for (let i = 0; i < vents.length; i++) {
         const v = vents[i];
-        const age = unit((t - i * 0.079) / 0.91);
+        const age = unit((t - i * accent) / 0.91);
         const rise = 1 - (1 - unit(0.29 + age * 3.9)) ** 2;
-        const power = t < i * 0.079 ? 0.27 : (1 - age) ** 1.3;
+        const power = t < i * accent ? 0.27 : (1 - age) ** 1.3;
         const out = i === 0 ? -1 : 1;
         cut(g, jet.setTo(v, floor, v + out * rise * 27, floor - 423 * rise), pal, 9 + 53 * power, power);
         cut(g, jet.setTo(v + out * 19, floor - 11, v + out * 81, floor - 286 * rise), pal, 17 * power, power * 0.74);
@@ -375,12 +409,12 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
         if (hits) fragments(g, v, floor, age, pal, { direction: -Math.PI / 2 + out * 0.23, spread: 1.03, range: 288, count: 9, aspect: 1.27 });
       }
     });
-    impact(scene, hero, x, y, finisher, hits);
+    impact(scene, hero, x, y, finisher, hits, 1);
   } else {
     const hits = scene.areaHit(hero, x, y, radius, { ...base, damage: base.damage * 1.5, knock: 530, launch: 410, postureMult: 1.4 });
     fx.playAnim(x, y, fxSeq("fx_boom_energy", 8), { scale: 1.0, endScale: 1.48, tint: pal.main, duration: 370 });
     const burst = new Phaser.Geom.Line();
-    animate(scene, 625, (g, t) => {
+    animate(scene, finisherImpactMs(finisher.id, hits > 0), (g, t) => {
       const alpha = (1 - t) ** 1.45;
       const floor = GROUND_Y - 6;
       const push = 1 - (1 - t) ** 2.4;
@@ -389,6 +423,6 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
       cut(g, burst.setTo(x + 7, floor, x - 67 * alpha, floor - 202 - 90 * alpha), pal, 61 * alpha, alpha * 0.68);
       if (hits) fragments(g, x, y + 30, t, pal, { direction: -Math.PI / 2, spread: 3.13, range: 342, count: 20, aspect: 0.82 });
     });
-    impact(scene, hero, x, y, finisher, hits);
+    impact(scene, hero, x, y, finisher, hits, 1);
   }
 }
