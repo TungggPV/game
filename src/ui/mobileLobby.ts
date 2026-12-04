@@ -60,6 +60,12 @@ const STAT_META: [keyof HeroDef["stats"], string][] = [
 ];
 
 const SCORE_FMT = new Intl.NumberFormat("vi-VN");
+const MOBILE_SHORTCUTS = [
+  { id: "workshop", label: "Xưởng giáp" },
+  { id: "codex", label: "Sổ tay" },
+  { id: "board", label: "Bảng xếp hạng" },
+  { id: "guide", label: "Hướng dẫn cảm ứng" },
+] as const;
 const textureUrlCache = new Map<string, string>();
 let cleanupFn: (() => void) | null = null;
 
@@ -112,6 +118,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
   let botDiff: "easy" | "normal" | "hard" = "normal";
   let echoDifficulty: EchoDifficulty = "normal";
   let audioUnlocked = false;
+  let returnFocus: HTMLElement | null = null;
 
   const ensureAudio = () => {
     if (audioUnlocked) return;
@@ -123,28 +130,41 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
 
   const getHero = () => roster[selectedHeroIdx] ?? roster[0];
 
-  const closeModal = () => {
+  const closeModal = (restoreFocus = true) => {
     modal.classList.remove("is-open");
     modal.innerHTML = "";
     modal.setAttribute("aria-hidden", "true");
+    root.inert = false;
+    if (restoreFocus) returnFocus?.focus({ preventScroll: true });
+    returnFocus = null;
   };
 
   const openModal = (title: string, bodyHtml: string, accentHex = "#7af3f1") => {
     ensureAudio();
     sfx.select();
+    if (!modal.classList.contains("is-open")) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
     modal.innerHTML = `
-      <div class="ml-sheet" role="dialog" aria-modal="true" style="--ml-accent:${accentHex}">
+      <div class="ml-sheet" role="dialog" aria-modal="true" aria-labelledby="ml-sheet-title" style="--ml-accent:${accentHex}">
         <div class="ml-sheet-head">
-          <h2>${title}</h2>
+          <h2 id="ml-sheet-title">${title}</h2>
           <button type="button" class="ml-close-btn" data-ml-close>Đóng</button>
         </div>
         <div class="ml-sheet-body">${bodyHtml}</div>
       </div>
     `;
     modal.classList.add("is-open");
-    modal.setAttribute("aria-hidden", "false");
-    modal.querySelector("[data-ml-close]")?.addEventListener("click", closeModal);
+    modal.removeAttribute("aria-hidden");
+    root.inert = true;
+    const close = modal.querySelector<HTMLButtonElement>("[data-ml-close]");
+    close?.addEventListener("click", () => closeModal());
+    close?.focus({ preventScroll: true });
   };
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && modal.classList.contains("is-open")) closeModal();
+  };
+  modal.addEventListener("keydown", closeOnEscape);
 
   const showSkinSheet = () => {
     const hero = getHero();
@@ -159,16 +179,16 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
         const ultDesc = skin.signature?.description ?? hero.skills.ultimate.desc;
         const selected = id === activeSkin;
         return `
-          <div class="ml-skin-card ${selected ? "is-active" : ""}" data-ml-skin-pick="${id}" style="--card-accent:${hex(skin.color)}">
-            <div class="ml-skin-badge">${selected ? "ĐANG DÙNG" : "CHẠM CHỌN"}</div>
-            <img class="ml-skin-art" src="${imgUrl}" alt="${skin.name}" />
-            <div class="ml-skin-name">${skin.name}</div>
-            <div class="ml-skin-ult">
+          <button type="button" class="ml-skin-card ${selected ? "is-active" : ""}" data-ml-skin-pick="${id}" aria-pressed="${selected}" style="--card-accent:${hex(skin.color)}">
+            <span class="ml-skin-badge">${selected ? "ĐANG DÙNG" : "CHỌN SKIN"}</span>
+            <img class="ml-skin-art" src="${imgUrl}" alt="" />
+            <span class="ml-skin-name">${skin.name}</span>
+            <span class="ml-skin-ult">
               ${crestUrl ? `<img src="${crestUrl}" alt="" />` : "★"}
               <span>${ultTitle}</span>
-            </div>
-            <div class="ml-skin-desc">${ultDesc}</div>
-          </div>
+            </span>
+            <span class="ml-skin-desc">${ultDesc}</span>
+          </button>
         `;
       })
       .join("");
@@ -184,13 +204,21 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
       hex(getHeroSkinDisplay(hero, activeSkin).color),
     );
 
-    modal.querySelectorAll<HTMLElement>("[data-ml-skin-pick]").forEach((el) => {
+    const skinButtons = modal.querySelectorAll<HTMLButtonElement>("[data-ml-skin-pick]");
+    skinButtons.forEach((el) => {
       el.addEventListener("click", () => {
-        const id = el.dataset.mlSkinPick!;
-        setSelectedSkin(hero.id, id as ReturnType<typeof getSelectedSkin>);
+        const id = el.dataset.mlSkinPick as ReturnType<typeof getSelectedSkin>;
+        setSelectedSkin(hero.id, id);
         sfx.confirm();
         renderLobby();
-        showSkinSheet();
+        returnFocus = root.querySelector("[data-ml-open='skins']");
+        modal.querySelector<HTMLElement>(".ml-sheet")?.style.setProperty("--ml-accent", hex(getHeroSkinDisplay(hero, id).color));
+        skinButtons.forEach((button) => {
+          const selected = button === el;
+          button.classList.toggle("is-active", selected);
+          button.setAttribute("aria-pressed", String(selected));
+          button.querySelector(".ml-skin-badge")!.textContent = selected ? "ĐANG DÙNG" : "CHỌN SKIN";
+        });
       });
     });
     modal.querySelector("[data-ml-try-dojo]")?.addEventListener("click", () => {
@@ -298,6 +326,47 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
     );
   };
 
+  const showModeSheet = () => {
+    openModal("Chọn chế độ", `
+      <div class="ml-modes-grid">
+        ${MOBILE_MODES.map((mode) => `
+          <button type="button" class="ml-mode-btn ${mode.id === selectedModeId ? "is-active" : ""}"
+            data-ml-mode="${mode.id}" aria-pressed="${mode.id === selectedModeId}" style="--mode-accent:${mode.accent ?? "#7af3f1"}">
+            <strong>${mode.label}</strong>
+            <span>${mode.hint}</span>
+          </button>
+        `).join("")}
+      </div>
+    `);
+    modal.querySelectorAll<HTMLButtonElement>("[data-ml-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        selectedModeId = button.dataset.mlMode as MobileModeId;
+        sfx.select();
+        renderLobby();
+        returnFocus = root.querySelector("[data-ml-open='modes']");
+        closeModal();
+      });
+    });
+  };
+
+  const showMoreSheet = () => {
+    const p = loadProgress();
+    openModal("Tiện ích", `
+      <p class="ml-progress">Kỷ lục <b>${SCORE_FMT.format(p.bestScore)}</b> · Thành tựu <b>${p.achievements.length}</b></p>
+      <div class="ml-shortcuts">
+        ${MOBILE_SHORTCUTS.map(({ id, label }) => `<button type="button" class="ml-top-btn" data-ml-nav="${id}">${label}</button>`).join("")}
+      </div>
+    `);
+    modal.querySelector("[data-ml-nav='board']")?.addEventListener("click", showLeaderboardSheet);
+    modal.querySelector("[data-ml-nav='guide']")?.addEventListener("click", showMobileGuideSheet);
+    for (const id of ["workshop", "codex"]) {
+      modal.querySelector(`[data-ml-nav='${id}']`)?.addEventListener("click", () => {
+        closeModal(false);
+        host.scene.start(id);
+      });
+    }
+  };
+
   const renderLobby = () => {
     const p = loadProgress();
     const hero = getHero();
@@ -356,23 +425,17 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
           active: curDiff === lvl,
         }));
 
+    const oldRosterScroll = root.querySelector(".ml-roster")?.scrollLeft ?? 0;
     root.style.setProperty("--ml-accent", accentColor);
     root.innerHTML = `
       <header class="ml-topbar">
         <div class="ml-brand">
           <span class="ml-title">HÀO QUANG GIÁP</span>
-          <div class="ml-stat-pills">
-            <span class="ml-stat-pill"><i>KỶ LỤC</i><b>${SCORE_FMT.format(p.bestScore)}</b></span>
-            <span class="ml-stat-pill is-coin"><i>XU</i><b>${SCORE_FMT.format(p.coins)}</b></span>
-            <span class="ml-stat-pill"><i>THÀNH TỰU</i><b>${p.achievements.length}</b></span>
-          </div>
+          <span class="ml-stat-pill is-coin"><i>Xu</i><b>${SCORE_FMT.format(p.coins)}</b></span>
         </div>
         <div class="ml-top-actions">
           <button type="button" class="ml-top-btn" data-ml-nav="training">Võ đường</button>
-          <button type="button" class="ml-top-btn" data-ml-nav="workshop">Xưởng giáp</button>
-          <button type="button" class="ml-top-btn" data-ml-nav="codex">Sổ tay</button>
-          <button type="button" class="ml-top-btn" data-ml-nav="board">BXH</button>
-          <button type="button" class="ml-top-btn" data-ml-nav="guide">Hướng dẫn</button>
+          <button type="button" class="ml-top-btn" data-ml-open="more" aria-haspopup="dialog">Tiện ích</button>
         </div>
       </header>
 
@@ -386,28 +449,25 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
               <div class="ml-hero-sub">${isRift ? `Trùm cuối Khe Nứt · Đã chọn: ${hero.name}` : skin.isSkin ? `✦ ${skin.name}` : hero.role}</div>
             </div>
             <div class="ml-hero-btns">
-              <button type="button" class="ml-mini-btn" data-ml-open="skins">✦ Skin ${skinNum}/${skins.length}</button>
-              <button type="button" class="ml-mini-btn" data-ml-open="skills">⚡ Kỹ năng</button>
+              <button type="button" class="ml-mini-btn" data-ml-open="skins" aria-haspopup="dialog">Skin ${skinNum}/${skins.length}</button>
+              <button type="button" class="ml-mini-btn" data-ml-open="skills" aria-haspopup="dialog">Kỹ năng</button>
             </div>
           </div>
         </section>
 
         <section class="ml-play-panel">
-          <div class="ml-modes-grid">
-            ${MOBILE_MODES.map((m) => `
-              <button type="button" class="ml-mode-btn ${m.id === selectedModeId ? "is-active" : ""}" data-ml-mode="${m.id}" aria-pressed="${m.id === selectedModeId}" ${m.accent ? `style="--mode-accent:${m.accent}${m.id === "echo" ? ";grid-column:span 2" : ""}"` : ""}>
-                ${m.label}
-              </button>
-            `).join("")}
-          </div>
+          <button type="button" class="ml-mode-select" data-ml-open="modes" aria-haspopup="dialog">
+            <span><small>Chế độ</small><strong>${activeMode.label}</strong></span>
+            <span class="ml-mode-caret" aria-hidden="true">⌄</span>
+          </button>
 
           <div class="ml-mode-hint">${modeMeta}</div>
 
           <div class="ml-diff-row">
             <span class="ml-diff-label">${selectedModeId === "pk" ? "ĐỐI THỦ" : "ĐỘ KHÓ"}</span>
-            <div class="ml-diff-seg">
+            <div class="ml-diff-seg" role="group" aria-label="Độ khó" style="--difficulty-count:${segItems.length}">
               ${segItems.map((s) => `
-                <button type="button" class="ml-seg-btn ${s.active ? "is-active" : ""}" data-ml-diff="${s.id}">${s.label}</button>
+                <button type="button" class="ml-seg-btn ${s.active ? "is-active" : ""}" data-ml-diff="${s.id}" aria-pressed="${s.active}">${s.label}</button>
               `).join("")}
             </div>
           </div>
@@ -425,8 +485,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
             const thumbUrl = extractTextureUrl(scene, thumbKey) || extractTextureUrl(scene, heroKey(h.id, "idle"));
             const active = idx === selectedHeroIdx;
             return `
-              <button type="button" class="ml-roster-card ${active ? "is-active" : ""}" data-ml-hero="${idx}" style="--card-accent:${hex(hSkin.color)}">
-                <img src="${thumbUrl}" alt="${h.name}" />
+              <button type="button" class="ml-roster-card ${active ? "is-active" : ""}" data-ml-hero="${idx}" aria-pressed="${active}" style="--card-accent:${hex(hSkin.color)}">
+                <img src="${thumbUrl}" alt="" />
                 <span>${h.name}</span>
               </button>
             `;
@@ -434,6 +494,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
           .join("")}
       </footer>
     `;
+    root.querySelector(".ml-roster")?.scrollTo({ left: oldRosterScroll });
 
     root.querySelectorAll<HTMLElement>("[data-ml-hero]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -443,15 +504,6 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
         selectedHeroIdx = idx;
         sfx.select();
         voice.playSelect(roster[idx].id);
-        renderLobby();
-      });
-    });
-
-    root.querySelectorAll<HTMLElement>("[data-ml-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        ensureAudio();
-        selectedModeId = btn.dataset.mlMode as MobileModeId;
-        sfx.select();
         renderLobby();
       });
     });
@@ -470,24 +522,13 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
 
     root.querySelector("[data-ml-open='skins']")?.addEventListener("click", showSkinSheet);
     root.querySelector("[data-ml-open='skills']")?.addEventListener("click", showSkillsSheet);
-    root.querySelector("[data-ml-nav='board']")?.addEventListener("click", showLeaderboardSheet);
-    root.querySelector("[data-ml-nav='guide']")?.addEventListener("click", showMobileGuideSheet);
+    root.querySelector("[data-ml-open='modes']")?.addEventListener("click", showModeSheet);
+    root.querySelector("[data-ml-open='more']")?.addEventListener("click", showMoreSheet);
     root.querySelector("[data-ml-nav='training']")?.addEventListener("click", () => {
       ensureAudio();
       sfx.confirm();
       host.launchTrainingFromMobile(getHero().id);
     });
-    root.querySelector("[data-ml-nav='workshop']")?.addEventListener("click", () => {
-      ensureAudio();
-      sfx.select();
-      host.scene.start("workshop");
-    });
-    root.querySelector("[data-ml-nav='codex']")?.addEventListener("click", () => {
-      ensureAudio();
-      sfx.select();
-      host.scene.start("codex");
-    });
-
     root.querySelector("[data-ml-start]")?.addEventListener("click", () => {
       ensureAudio();
       sfx.confirm();
@@ -507,7 +548,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
   renderLobby();
 
   cleanupFn = () => {
-    closeModal();
+    closeModal(false);
+    modal.removeEventListener("keydown", closeOnEscape);
     root.innerHTML = "";
     root.style.removeProperty("--ml-accent");
   };

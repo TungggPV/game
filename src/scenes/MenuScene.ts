@@ -104,6 +104,7 @@ export class MenuScene extends Phaser.Scene {
   private skinChoices: { id: ArmorSkinId; button: Button }[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private transitioning = false;
+  private mobileLobby = false;
 
   // PK & Difficulty options
   private pkBotLevel: "none" | "easy" | "normal" | "hard" = "none";
@@ -117,6 +118,12 @@ export class MenuScene extends Phaser.Scene {
   create() {
     setSceneFlag("menu");
     this.transitioning = false;
+    this.mobileLobby = isMobileUi();
+    if (this.mobileLobby) {
+      mountMobileLobby(this, this);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, unmountMobileLobby);
+      return;
+    }
     this.cards = [];
     this.modeButtons = [];
     this.diffButtons = [];
@@ -251,18 +258,15 @@ export class MenuScene extends Phaser.Scene {
     this.input.once("pointerdown", unlockSound);
     this.input.keyboard?.once("keydown", unlockSound);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      unmountMobileLobby();
       this.input.off("pointerdown", unlockSound);
       this.input.keyboard?.off("keydown", unlockSound);
     });
 
     this.setMode(this.mode, true);
-    if (isMobileUi()) {
-      mountMobileLobby(this, this);
-    }
   }
 
   update(timeMs: number) {
+    if (this.mobileLobby) return;
     const t = timeMs / 1000;
     const bob = Math.sin(t * 2.1) * 2.5;
     this.art.setY(HERO_FLOOR + bob).setScale(this.artScale, this.artScale * (1 + Math.sin(t * 2.1) * 0.003));

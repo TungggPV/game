@@ -130,6 +130,7 @@ export class UIScene extends Phaser.Scene {
     statusTag?: Phaser.GameObjects.Text;
     cueTag?: Phaser.GameObjects.Text;
     boss: Enemy;
+    width: number;
     t: number;
     hpShown: number;
     postureShown: number;
@@ -286,7 +287,7 @@ export class UIScene extends Phaser.Scene {
     const bx = right ? px0 + 14 : x + 96;
     const titleStr = (skin.isSkin ? skin.name : hero.def.name).toUpperCase();
     const alignX = right ? bx + BAR_W : bx;
-    const title = text(this, alignX, 25, titleStr, 15, "#eaf5f7", "900").setOrigin(right ? 1 : 0, 0);
+    const title = text(this, alignX, 25, titleStr, mobile ? 19 : 15, "#eaf5f7", "900").setOrigin(right ? 1 : 0, 0);
     title.setScale(Math.min(1, BAR_W / title.width));
     root.add(title);
     const hpH = mobile ? 9 : 6;
@@ -294,11 +295,11 @@ export class UIScene extends Phaser.Scene {
     root.add(this.add.rectangle(bx, 49, BAR_W, hpH, 0x273440).setOrigin(0, 0));
     const hpTrail = this.add.rectangle(bx, 49, BAR_W, hpH, 0xff6a73).setOrigin(0, 0);
     const hp = this.add.rectangle(bx, 49, BAR_W, hpH, MINT).setOrigin(0, 0);
-    const hpText = text(this, bx, mobile ? 62 : 59, "", mobile ? 12 : 11, "#e0ebf1", "800").setOrigin(0, 0);
+    const hpText = text(this, bx, mobile ? 61 : 59, "", mobile ? 17 : 11, "#e0ebf1", "800").setOrigin(0, 0);
     root.add([hpTrail, hp, hpText]);
     root.add(this.add.rectangle(bx, mobile ? 82 : 77, BAR_W, enH, 0x273440).setOrigin(0, 0));
     const energy = this.add.rectangle(bx, mobile ? 82 : 77, BAR_W, enH, color).setOrigin(0, 0);
-    const energyText = text(this, bx + BAR_W, mobile ? 62 : 59, "", mobile ? 12 : 11, "#a8c6d8", "800").setOrigin(1, 0);
+    const energyText = text(this, bx + BAR_W, mobile ? 61 : 59, "", mobile ? 17 : 11, "#a8c6d8", "800").setOrigin(1, 0);
     root.add([energy, energyText]);
 
     const coinText = this.game_.mode === "training" || this.game_.mode === "pk"
@@ -627,10 +628,10 @@ export class UIScene extends Phaser.Scene {
       const b = this.bossBar;
       const ratio = Math.max(0, b.boss.hp / b.boss.maxHp);
       b.hpShown = expDecay(b.hpShown, ratio, 14, dt);
-      b.fill.width = 620 * b.hpShown;
+      b.fill.width = b.width * b.hpShown;
       b.t = expDecay(b.t, ratio, 3.2, dt);
       if (b.t < ratio) b.t = ratio;
-      b.trail.width = 620 * b.t;
+      b.trail.width = b.width * b.t;
       const encounter = b.boss instanceof OperationBoss ? b.boss : undefined;
       const campaign = b.boss instanceof CampaignBoss ? b.boss : undefined;
       const color = campaign?.profile.palette.main ?? encounter?.profile.palette.main ?? (b.boss.enraged ? 0xff6372 : b.boss.def.type === "archon_zero" ? 0xc168f4 : 0xff936d);
@@ -638,13 +639,13 @@ export class UIScene extends Phaser.Scene {
       if (b.postureFill && campaign) {
         const charging = campaign.signatureWindup;
         b.postureShown = charging ? campaign.castProgress : expDecay(b.postureShown, campaign.meter, 17, dt);
-        b.postureFill.width = 620 * b.postureShown;
+        b.postureFill.width = b.width * b.postureShown;
         b.postureFill.setFillStyle(campaign.isBroken() ? MINT : charging ? 0xffd27e : color);
         b.chargeMidpoint?.setVisible(charging);
       } else if (b.postureFill && b.boss.maxPosture > 0) {
         const pRatio = b.boss.isBroken() ? 0 : Math.max(0, b.boss.posture / b.boss.maxPosture);
         b.postureShown = expDecay(b.postureShown, pRatio, 14, dt);
-        b.postureFill.width = 620 * b.postureShown;
+        b.postureFill.width = b.width * b.postureShown;
         b.postureFill.setFillStyle(b.boss.isBroken() ? 0xff3355 : 0x38bdf8);
       }
       if (b.statusTag) {
@@ -787,31 +788,39 @@ export class UIScene extends Phaser.Scene {
     this.bossBar?.root.destroy();
     this.bossBar = undefined;
     if (!boss) return;
-    const y = GAME_HEIGHT - 44;
-    const root = this.add.container(GAME_WIDTH / 2, y);
+    const mobile = isMobileUi();
+    const y = GAME_HEIGHT - (mobile ? 53 : 44);
+    const width = mobile ? 470 : 620;
+    const half = width / 2;
+    const root = this.add.container(GAME_WIDTH / 2 - (mobile ? 24 : 0), y);
     const encounter = boss instanceof OperationBoss ? boss : undefined;
     const campaign = boss instanceof CampaignBoss ? boss : undefined;
     const tint = campaign?.profile.palette.main ?? encounter?.profile.palette.main ?? (boss.def.type === "archon_zero" ? 0xc168f4 : 0xff936d);
-    const frame = plate(this.add.graphics(), -328, -37, 656, 61, tint);
-    const track = this.add.rectangle(-310, 1, 620, 8, 0x2b2a37).setOrigin(0, 0.5);
-    const trail = this.add.rectangle(-310, 1, 620, 8, 0xfae0dd, 0.75).setOrigin(0, 0.5);
-    const fill = this.add.rectangle(-310, 1, 620, 8, tint).setOrigin(0, 0.5);
+    const frame = plate(this.add.graphics(), -half - 18, -37, width + 36, 61, tint);
+    const track = this.add.rectangle(-half, 1, width, 8, 0x2b2a37).setOrigin(0, 0.5);
+    const trail = this.add.rectangle(-half, 1, width, 8, 0xfae0dd, 0.75).setOrigin(0, 0.5);
+    const fill = this.add.rectangle(-half, 1, width, 8, tint).setOrigin(0, 0.5);
     const gates = campaign ? CAMPAIGN_PHASE_GATES : encounter ? OPERATION_PHASE_GATES : [0.5];
     const ticks = gates.map((ratio) =>
-      this.add.rectangle(-310 + 620 * ratio, 1, campaign || encounter ? 2 : 1, 10, INK, 0.9),
+      this.add.rectangle(-half + width * ratio, 1, campaign || encounter ? 2 : 1, 10, INK, 0.9),
     );
-    const postureFill = this.add.rectangle(-310, 12, 620, 2, MINT).setOrigin(0, 0.5);
-    const nameLbl = text(this, -310, -18, boss.def.name.toUpperCase(), 15, "#f4ebfb", "900").setOrigin(0, 0.5);
-    const statusTag = text(this, 310, -18, "", 12, "#ff887d", "900").setOrigin(1, 0.5);
+    const postureFill = this.add.rectangle(-half, 12, width, mobile ? 4 : 2, MINT).setOrigin(0, 0.5);
+    const nameLbl = text(this, -half, -18, boss.def.name.toUpperCase(), mobile ? 18 : 15, "#f4ebfb", "900").setOrigin(0, 0.5);
+    const statusTag = text(this, half, -18, "", mobile ? 15 : 12, "#ff887d", "900").setOrigin(1, 0.5);
+    if (mobile) {
+      nameLbl.setScale(Math.min(1, half / nameLbl.width));
+      statusTag.setWordWrapWidth(half - 4).setAlign("right");
+    }
     root.add([frame, track, trail, fill, ...ticks, postureFill, nameLbl, statusTag]);
     const chargeMidpoint = campaign ? this.add.rectangle(0, 12, 2, 7, 0xffe3b5).setVisible(false) : undefined;
     if (chargeMidpoint) root.add(chargeMidpoint);
-    const cueTag = campaign || encounter ? text(this, 0, -49, "", 16, "#f6edff", "900").setOrigin(0.5) : undefined;
-    if (campaign) root.add(plate(this.add.graphics(), -410, -59, 820, 20, tint));
+    const cueTag = campaign || encounter ? text(this, 0, mobile ? -64 : -49, "", mobile ? 20 : 16, "#f6edff", "900").setOrigin(0.5) : undefined;
+    if (mobile) cueTag?.setWordWrapWidth(width).setAlign("center");
+    if (campaign && !mobile) root.add(plate(this.add.graphics(), -410, -59, 820, 20, tint));
     if (cueTag) root.add(cueTag);
     root.setAlpha(0).setY(y + 20);
     this.tweens.add({ targets: root, alpha: 1, y, duration: 360, ease: "Cubic.easeOut" });
-    this.bossBar = { root, fill, trail, postureFill, chargeMidpoint, statusTag, cueTag, boss, t: 1, hpShown: 1, postureShown: 1 };
+    this.bossBar = { root, fill, trail, postureFill, chargeMidpoint, statusTag, cueTag, boss, width, t: 1, hpShown: 1, postureShown: 1 };
   }
 
   // ---------- announcements ----------

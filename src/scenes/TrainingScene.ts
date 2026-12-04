@@ -11,6 +11,7 @@ import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { Button, text } from "../ui/widgets";
 import { DojoPanel, DOJO_DRILLS, type DojoDrill } from "../ui/dojoPanel";
+import { DojoTouch } from "../ui/dojoTouch";
 import { GameScene, type GameData } from "./GameScene";
 
 type HitRecord = { time: number; damage: number };
@@ -48,7 +49,8 @@ export class TrainingScene extends GameScene {
   private records = new Map<string, number>();
   private warning!: Phaser.GameObjects.Graphics;
   private strike?: { direction: number; remaining: number };
-  private dojoPanel!: DojoPanel;
+  private dojoPanel?: DojoPanel;
+  private dojoTouch?: DojoTouch;
 
   // Metrics
   private recentHits: HitRecord[] = [];
@@ -60,12 +62,10 @@ export class TrainingScene extends GameScene {
   // UI elements
   private dpsText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
-  private shortcutBar!: Phaser.GameObjects.Container;
-  private skinButton!: Button;
+  private shortcutText?: Phaser.GameObjects.Text;
+  private skinButton?: Button;
   private ultimatePreview!: Phaser.GameObjects.Text;
   private coreModal?: Phaser.GameObjects.Container;
-  private dummyAttackBtn?: Button;
-  private infiniteEnergyBtn?: Button;
   private dojoHud!: Phaser.GameObjects.Layer;
   private dojoCamera!: Phaser.Cameras.Scene2D.Camera;
 
@@ -100,6 +100,7 @@ export class TrainingScene extends GameScene {
 
   override create() {
     super.create();
+    setSceneFlag("training");
 
     // Replace default stage setup with Dojo
     this.spawnDirector.clear();
@@ -121,6 +122,11 @@ export class TrainingScene extends GameScene {
     if (this.enteringPractice) this.cameras.main.fadeIn(155, 2, 7, 13);
 
     this.events.once("shutdown", () => {
+      this.dojoTouch?.destroy();
+      this.dojoTouch = undefined;
+      this.dojoPanel = undefined;
+      this.shortcutText = undefined;
+      this.skinButton = undefined;
       setTouchOverlayHidden(false);
       if (this.scene.isActive("ui")) this.scene.setVisible(true, "ui");
     });
@@ -211,62 +217,68 @@ export class TrainingScene extends GameScene {
 
   private setupTrainingUI() {
     const mobile = isMobileUi();
-    // Back Button: top-left below Hero HUD on mobile so it clears #touchStick, bottom-left on desktop
-    new Button(this, mobile ? 92 : 88, mobile ? 148 : 684, 128, 34, "← Về sảnh", () => this.toMenu()).setDepth(150);
-
-    // Top Center Header: clear of Hero HUD (24..394) and DPS Box (955..1175)
     this.add.rectangle(670, 57, 465, 84, 0x090f19, 0.92).setStrokeStyle(1, 0x354552);
     text(this, 670, 33, "VÕ ĐƯỜNG", 22, "#eaf5f7", "900").setOrigin(0.5);
 
-    this.shortcutBar = this.add.container(670, 57);
     if (mobile) {
-      this.dummyAttackBtn = new Button(this, -152, 16, 138, 30, "", () => this.toggleDummyAttack(), 0xff9aae, true);
-      this.infiniteEnergyBtn = new Button(this, 0, 16, 146, 30, "", () => this.toggleInfiniteEnergy(), 0x7af3f1, true);
-      const cycleDummyBtn = new Button(this, 152, 16, 138, 30, "Đổi bia tập", () => this.cycleDummyType(), 0xffc276, true);
-      this.shortcutBar.add([this.dummyAttackBtn, this.infiniteEnergyBtn, cycleDummyBtn]);
+      const drill = DOJO_DRILLS.find(({ id }) => id === this.drillId);
+      text(this, 670, 57, drill?.name ?? "", 18, "#9fb8cc", "800").setOrigin(0.5);
+      this.ultimatePreview = text(this, 670, 79, "", 16, "#eaf5f7", "800").setOrigin(0.5);
+      this.dojoTouch = new DojoTouch(this.drillId, {
+        kit: (index) => this.selectKit(index),
+        drill: (id) => this.selectDrill(id),
+        skin: () => this.cycleTrainingSkin(),
+        charge: () => this.primeUltimate(),
+        dummy: () => this.cycleDummyType(),
+        dummyAttack: () => this.toggleDummyAttack(),
+        energy: () => this.toggleInfiniteEnergy(),
+        cores: () => this.openQuickCoreSelector(),
+        reset: () => this.restartPractice(),
+        menu: () => this.toMenu(),
+      });
     } else {
-      const guide1 = text(
+      new Button(this, 88, 684, 128, 34, "← Về sảnh", () => this.toMenu()).setDepth(150);
+      this.shortcutText = text(
         this,
-        0,
-        0,
+        670,
+        57,
         "[F1] Quái đánh: TẮT  ·  [F2] Vô hạn NL: TẮT",
         13,
         "#9fb8cc",
         "700",
       ).setOrigin(0.5);
-      const guide2 = text(
+      text(
         this,
-        0,
-        20,
+        670,
+        77,
         "[F3] Lắp lõi · [F4] Đổi quái · [Esc] Về sảnh",
         12,
         "#9fb8cc",
         "700",
       ).setOrigin(0.5);
-      this.shortcutBar.add([guide1, guide2]);
+      this.skinButton = new Button(this, 548, 126, 220, 38, "", () => this.cycleTrainingSkin(), 0x7af3f1, true);
+      new Button(this, 734, 126, 140, 38, "Nạp tuyệt kỹ", () => this.primeUltimate(), 0xffc276, true);
+      new Button(this, 864, 126, 108, 38, "Lắp lõi", () => this.openQuickCoreSelector(), 0x9cf0b7, true);
+      this.add.rectangle(670, 169, 461, 34, 0x090f19, 0.84).setStrokeStyle(1, 0x354552, 0.7);
+      this.ultimatePreview = text(this, 670, 169, "", 12, "#eaf5f7", "700")
+        .setWordWrapWidth(440).setAlign("center").setOrigin(0.5);
+      this.dojoPanel = new DojoPanel(this, (index) => this.selectKit(index), (drill) => this.selectDrill(drill), () => this.restartPractice());
     }
-    this.skinButton = new Button(this, 548, 126, 220, 38, "", () => this.cycleTrainingSkin(), 0x7af3f1, true);
-    new Button(this, 734, 126, 140, 38, "Nạp tuyệt kỹ", () => this.primeUltimate(), 0xffc276, true);
-    new Button(this, 864, 126, 108, 38, "Lắp lõi", () => this.openQuickCoreSelector(), 0x9cf0b7, true);
-    this.add.rectangle(670, 169, 461, 34, 0x090f19, 0.84).setStrokeStyle(1, 0x354552, 0.7);
-    this.ultimatePreview = text(this, 670, 169, "", 12, "#eaf5f7", "700")
-      .setWordWrapWidth(440).setAlign("center").setOrigin(0.5);
-    this.dojoPanel = new DojoPanel(this, (index) => this.selectKit(index), (drill) => this.selectDrill(drill), () => this.restartPractice());
     if (this.drillId === "aerial") {
       const usesChain = aerialChain(this.heroes[0].skinId);
       const hint = !usesChain ? "Chọn một trong ba skin ở dưới để tập combo trên không"
         : mobile ? "NHẢY → ĐÁNH → 1 → 2 → TUYỆT KỸ  ·  ĐẢO 1 VÀ 2 ĐỂ ĐỔI ĐÒN KẾT"
         : "NHẢY W  ·  J → K → L → U  /  J → L → K → U";
-      text(this, 670, 239, hint, 12, "#ffdfa9", "800").setOrigin(0.5).setStroke("#0b1420", 3);
+      text(this, 670, mobile ? 136 : 239, hint, mobile ? 19 : 12, "#ffdfa9", "800").setOrigin(0.5).setStroke("#0b1420", 3);
     }
     this.refreshTrainingSkin();
     this.maxComboDamage = this.records.get(this.recordKey()) ?? 0;
 
     // DPS & Combo metrics box at top right (clear of DOM fullscreen button / pause pill)
-    const box = this.add.container(mobile ? 1050 : 1065, 52);
+    const box = this.add.container(mobile ? 1033 : 1065, 52);
     const bg = this.add.rectangle(0, 4, 220, 84, 0x090f19, 0.92).setStrokeStyle(1, 0x354552);
-    this.dpsText = text(this, -96, -24, "DPS  0", 18, "#7af3f1", "900");
-    this.statusText = text(this, -96, 0, "Sát thương combo  0\nKỷ lục bộ này  0", 12, "#afc0cb", "700");
+    this.dpsText = text(this, -96, -24, "DPS  0", mobile ? 22 : 18, "#7af3f1", "900");
+    this.statusText = text(this, -96, 0, "", mobile ? 16 : 12, "#afc0cb", "700");
     box.add([bg, this.dpsText, this.statusText]);
   }
 
@@ -295,7 +307,8 @@ export class TrainingScene extends GameScene {
     [keys.one, keys.two, keys.three].forEach((key, index) => key.on("down", () => this.selectKit(index)));
     keys.reset.on("down", () => this.restartPractice());
     keys.esc.on("down", () => {
-      if (this.coreSelectorOpen) this.closeCoreSelector();
+      if (this.dojoTouch?.isOpen) this.dojoTouch.close();
+      else if (this.coreSelectorOpen) this.closeCoreSelector();
       else this.toMenu();
     });
   }
@@ -373,14 +386,16 @@ export class TrainingScene extends GameScene {
     const hero = this.heroes[0];
     if (!hero) return;
     const skin = getHeroSkinDisplay(hero.def, hero.skinId);
-    this.dojoPanel.select(hero.def.id, hero.skinId, this.drillId);
+    if (this.dojoTouch) {
+      this.dojoTouch.select(hero.skinId);
+      this.ultimatePreview.setText(skin.signature?.name ?? hero.def.skills.ultimate.name).setColor(hex(skin.light));
+      return;
+    }
+    this.dojoPanel?.select(hero.def.id, hero.skinId, this.drillId);
     const skins = getHeroSkins(hero.def.id);
     const number = skins.findIndex((choice) => choice.id === skin.skinId) + 1;
-    const mobile = isMobileUi();
-    this.skinButton.setCaption(
-      mobile ? `SKIN ${number}/${skins.length} · ${skin.name}` : `SKIN ${number}/${skins.length} · ${skin.name} [F5]`,
-    ).setAccent(skin.color);
-    const ultimate = `${mobile ? "Tuyệt kỹ" : "U / I"} · ${hero.def.skills.ultimate.name}`;
+    this.skinButton?.setCaption(`SKIN ${number}/${skins.length} · ${skin.name} [F5]`).setAccent(skin.color);
+    const ultimate = `U / I · ${hero.def.skills.ultimate.name}`;
     const signature = skin.signature ? `  ·  Tuyệt kỹ skin: ${skin.signature.name}` : "";
     this.ultimatePreview.setText(`${ultimate}${signature}`).setColor(hex(skin.light));
   }
@@ -393,17 +408,10 @@ export class TrainingScene extends GameScene {
   }
 
   private updateShortcutText() {
-    if (isMobileUi()) {
-      this.dummyAttackBtn?.setCaption(`Quái đánh: ${this.dummyAttack ? "BẬT" : "TẮT"}`).setSelected(this.dummyAttack);
-      this.infiniteEnergyBtn?.setCaption(`Vô hạn NL: ${this.infiniteEnergy ? "BẬT" : "TẮT"}`).setSelected(this.infiniteEnergy);
-      return;
-    }
-    const guide = this.shortcutBar.getAt(0) as Phaser.GameObjects.Text;
-    if (guide) {
-      guide.setText(
-        `[F1] Quái đánh: ${this.dummyAttack ? "BẬT" : "TẮT"}  ·  [F2] Vô hạn NL: ${this.infiniteEnergy ? "BẬT" : "TẮT"}`,
-      );
-    }
+    this.dojoTouch?.syncOptions(this.dummyAttack, this.infiniteEnergy);
+    this.shortcutText?.setText(
+      `[F1] Quái đánh: ${this.dummyAttack ? "BẬT" : "TẮT"}  ·  [F2] Vô hạn NL: ${this.infiniteEnergy ? "BẬT" : "TẮT"}`,
+    );
   }
 
   private openQuickCoreSelector() {
@@ -534,6 +542,7 @@ export class TrainingScene extends GameScene {
   }
 
   override update(time: number, deltaMs: number) {
+    if (this.dojoTouch?.isOpen) return;
     super.update(time, deltaMs);
     const real = Math.min(deltaMs / 1000, 1 / 30);
     const hero = this.heroes[0];
@@ -579,7 +588,9 @@ export class TrainingScene extends GameScene {
     if (this.dpsText && this.dpsText.text !== dpsStr) {
       this.dpsText.setText(dpsStr);
     }
-    const statusStr = `Sát thương combo  ${Math.round(this.currentComboDamage)}\nKỷ lục bộ này  ${Math.round(this.maxComboDamage)}`;
+    const combo = Math.round(this.currentComboDamage);
+    const record = Math.round(this.maxComboDamage);
+    const statusStr = this.dojoTouch ? `Combo  ${combo}\nKỷ lục  ${record}` : `Sát thương combo  ${combo}\nKỷ lục bộ này  ${record}`;
     if (this.statusText && this.statusText.text !== statusStr) {
       this.statusText.setText(statusStr);
     }

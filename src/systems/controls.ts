@@ -35,7 +35,7 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
   },
 };
 
-// ---- Touch (Virtual thumbstick + curved action pad in index.html, P1 only) ----
+// ---- Touch (Virtual thumbstick and action pad, P1 only) ----
 const touchHeld = new Set<string>();
 const touchPressed = new Set<string>();
 let touchAxis = 0;
@@ -92,13 +92,11 @@ export const bindTouchControls = () => {
 
     const end = (event: PointerEvent) => {
       const tracked = buttonPointers.get(event.pointerId);
-      if (tracked) {
-        buttonPointers.delete(event.pointerId);
-        const stillHeldByOther = Array.from(buttonPointers.values()).some((v) => v.action === tracked.action);
-        if (!stillHeldByOther) touchHeld.delete(tracked.action);
-      } else {
-        touchHeld.delete(action);
-      }
+      if (tracked?.button !== button) return;
+      buttonPointers.delete(event.pointerId);
+      const stillHeldByOther = Array.from(buttonPointers.values()).some((v) => v.action === tracked.action);
+      if (stillHeldByOther) return;
+      touchHeld.delete(tracked.action);
       button.classList.remove("is-pressed");
     };
 
@@ -106,6 +104,9 @@ export const bindTouchControls = () => {
     button.addEventListener("pointerup", end);
     button.addEventListener("pointercancel", end);
     button.addEventListener("lostpointercapture", end);
+    button.addEventListener("click", (event) => {
+      if (event.detail === 0) touchPressed.add(action);
+    });
     button.addEventListener("contextmenu", (e) => e.preventDefault());
   });
 
@@ -275,6 +276,7 @@ export const consumeTouch = (action: string) => {
 };
 
 export const setSceneFlag = (scene: string) => {
+  if (document.body.dataset.scene !== scene) resetTouchInputFn?.();
   document.body.dataset.scene = scene;
 };
 
