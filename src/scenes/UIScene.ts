@@ -330,7 +330,7 @@ export class UIScene extends Phaser.Scene {
     const portraitSigil = hasTex(this, runeKey)
       ? addImg(this, px, 62, runeKey).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKey === "fx_arcane_rune" ? 0.25 : 0.19).setAlpha(0.25)
       : undefined;
-    const ring = this.add.circle(px, 62, 31, 0x172a44).setStrokeStyle(mobile ? 1.5 : 1, color);
+    const ring = this.add.circle(px, 62, 31, mobile ? 0x172a44 : 0x101e2b).setStrokeStyle(mobile ? 1.5 : 1, color);
     const portraitKey = hasTex(this, skin.artKey) ? skin.artKey : heroArtKey(hero.def.id, "default");
     const portrait = addImg(this, px, 62, portraitKey).setFlipX(right);
     portrait.setScale(Math.min(65 / portrait.width, 65 / portrait.height));
@@ -394,8 +394,6 @@ export class UIScene extends Phaser.Scene {
         root.add([frame, icon, cdMask, cdLine, cd, keyBg, keyLabel]);
         slots.push({ icon, baseScaleX, baseScaleY, sx, sy, cdMask, cdLine, cd, frame, ultHalo, slot });
       });
-    } else {
-      root.setScale(0.90);
     }
 
     const initHpRatio = Math.max(0, hero.hp / hero.maxHp);
@@ -511,7 +509,9 @@ export class UIScene extends Phaser.Scene {
         const airLabel = counter ? `${canBreak ? "BẺ MẠCH · " : ""}${counter.text}${counter.ready && !canBreak ? " · THIẾU NL" : ""}`
           : air.ready ? [route, air.finisher?.name.toUpperCase(), finish].filter(Boolean).join(" · ")
             : air.title && air.step ? `${air.title.toUpperCase()} · TRÊN KHÔNG ${air.step}/3 · TRÚNG ${air.hits}/3` : "";
-        if (isMobileUi() && this.bossBar && !airLabel && !report && ready === 0) flow.root.setVisible(false);
+        if (isMobileUi() && (this.bossBar || game.mode === "training") && !airLabel && !report && ready === 0) {
+          flow.root.setVisible(false);
+        }
         this.setTextFast(flow.label, airLabel || (ready > 0 ? readyLabel : report || guide),
           canBreak ? "#9dffe0" : airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
         flow.seals.forEach((seal, i) => {
@@ -787,6 +787,7 @@ export class UIScene extends Phaser.Scene {
 
   private updatePanel(p: Panel, dt: number) {
     const h = p.hero;
+    const mobile = isMobileUi();
     const ratio = Math.max(0, h.hp / h.maxHp);
     p.hpShown = expDecay(p.hpShown, ratio, 14, dt);
     p.hp.width = BAR_W * p.hpShown;
@@ -808,7 +809,7 @@ export class UIScene extends Phaser.Scene {
     p.lastHp = h.hp;
     p.shakeX = expDecay(p.shakeX, 0, 18, dt);
     p.shakeY = expDecay(p.shakeY, 0, 18, dt);
-    const edge = !isMobileUi() ? 0 : h.index === 0 ? -this.wideHudInset + this.hudSafeLeft
+    const edge = !mobile ? 0 : h.index === 0 ? -this.wideHudInset + this.hudSafeLeft
       : GAME_WIDTH * (1 - p.root.scaleX) + this.wideHudInset - this.hudSafeRight;
     p.root.setPosition(edge + p.shakeX, p.shakeY);
 
@@ -826,7 +827,7 @@ export class UIScene extends Phaser.Scene {
     p.energy.setFillStyle(ultimateReady ? MINT : skinCol);
     this.setTextFast(
       p.energyText,
-      ultimateReady ? "TUYỆT KỸ SẴN SÀNG" : `NL ${Math.floor(h.energy)}%`,
+      ultimateReady ? mobile ? "NL ĐẦY" : "TUYỆT KỸ SẴN SÀNG" : `NL ${Math.floor(h.energy)}%`,
       ultimateReady ? "#7af3f1" : "#a8c6d8",
     );
     this.setTextFast(p.playerTag, h.counterReady ? "PHẢN KÍCH" : `P${h.index + 1}`, h.counterReady ? "#ffc276" : hex(skinCol));
@@ -841,7 +842,7 @@ export class UIScene extends Phaser.Scene {
       }
       if (set) {
         meter.fill.width = BAR_W * set.charge / 100;
-        const key = isMobileUi() ? "" : h.index === 0 ? " · O" : " · NUM 5";
+        const key = mobile ? "" : h.index === 0 ? " · O" : " · NUM 5";
         const label = set.casting ? "ĐANG TUNG CỘNG HƯỞNG" : set.counterReady ? `BẺ MẠCH · RA ĐÒN${key}`
           : set.ready ? `CỘNG HƯỞNG SẴN SÀNG${key}`
           : `CỘNG HƯỞNG · ${Math.floor(set.charge)}%`;

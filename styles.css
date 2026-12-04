@@ -1242,6 +1242,8 @@ body.mobile-ui .mobile-modal.is-open {
   --button-accent: #f3c879;
 }
 
+.act-ultimate .touch-label { bottom: 8px; font-size: 8px; }
+
 .act-ultimate:not(.is-on-cd) .touch-ring,
 .act-set-ultimate .touch-ring {
   background: conic-gradient(var(--button-accent) calc(var(--energy-pct, 0) * 100%), #10182084 0);
@@ -1266,7 +1268,7 @@ body.mobile-ui .mobile-modal.is-open {
 
 .touch-action-pad .act-set-ultimate[hidden] { display: none; }
 .act-set-ultimate .touch-main { font-size: 14px; transform: translateY(-4px); }
-.act-set-ultimate .touch-label { font-size: 7px; letter-spacing: 0; }
+.act-set-ultimate .touch-label { bottom: 7px; font-size: 8px; }
 .touch-action-pad .act-set-ultimate.is-ready { box-shadow: 0 0 14px var(--button-accent); }
 .touch-action-pad .act-set-ultimate.is-counter-ready { border-color: #aaffdf; }
 
