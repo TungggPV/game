@@ -2,8 +2,8 @@ import { loadBest, setBestScoreProfile } from "../config/constants";
 import type { EchoDifficulty } from "../config/echo";
 import {
   DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, MAX_EQUIPMENT_LEVEL,
-  canCraftEquipment, canUpgradeLegendary, equipmentCost, equipmentRecipe, equipmentSalvage, LEGENDARY_ITEMS, LEGENDARY_UPGRADES,
-  normalizeEquipment, supplyDay, type Equipment, type GearAction, type LegendaryRank,
+  bossSetPieces, canCraftEquipment, canUpgradeLegendary, equipmentCost, equipmentRecipe, equipmentSalvage, LEGENDARY_ITEMS, LEGENDARY_UPGRADES,
+  normalizeEquipment, supplyDay, type Equipment, type EquipmentSet, type GearAction, type LegendaryRank,
 } from "../config/equipment";
 import type { EquipmentDrop } from "../config/equipmentLoot";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
@@ -199,6 +199,16 @@ export function changeEquipment(id: string, action: GearAction) {
       materials: { ...equipment.materials, alloy: alloy - requirements.alloy, prism: prism - requirements.prism },
     },
   });
+  return true;
+}
+
+export function equipBossSet(set: EquipmentSet) {
+  const { equipment } = loadProgress();
+  const pieces = bossSetPieces(set);
+  if (!pieces.length || pieces.some((piece) => !equipment.owned[piece.id])) return false;
+  const equipped = { ...equipment.equipped };
+  for (const piece of pieces) equipped[piece.slot] = piece.id;
+  saveProgress({ equipment: { ...equipment, equipped } });
   return true;
 }
 

@@ -520,6 +520,26 @@ export const sfx = {
     }
   },
 
+  bossSetResonance: (set: "forge" | "rift" | "orbit", beat = 0) => {
+    if (!track(`boss-set:${set}:${beat}`, 110)) return;
+    if (set === "forge") {
+      subDrop(165, 33, 0.36, 0.46);
+      noise(0.235, 0.31, 1420, 0.012, "bandpass", 280, 1.3, true);
+      chime(293.66, 0.22, 0.14, 0.085);
+    } else if (set === "rift") {
+      fmTone(1950, 426, 202, 838, 0.145, 0.23, 0, false);
+      chime(1174.66, 0.24, 0.16, 0.036, -0.38);
+      chime(1567.98, 0.26, 0.18, 0.102, 0.38);
+    } else if (beat < 0) {
+      fmTone(240, 891, 158, 431, 0.2, 0.15, 0, true);
+    } else {
+      const final = beat === 2;
+      fmTone(530 + beat * 156, 117, 210, 556, 0.25, final ? 0.27 : 0.16, 0, true);
+      chime(659.25 + beat * 195, 0.23, 0.16, 0.048, 0.28 * (beat - 1));
+      if (final) subDrop(124, 38, 0.35, 0.37);
+    }
+  },
+
   hurt: () => {
     if (!track("hurt", 57)) return;
     subDrop(192, 58, 0.15, 0.36);

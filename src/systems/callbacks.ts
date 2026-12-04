@@ -99,7 +99,7 @@ export class EventCallbacks {
     this.scene.fx.embers(boss.cx, boss.cy, PALETTE.enemy, 30, 140);
   }
 
-  onPerfectDodge(hero: Hero) {
+  onPerfectDodge(hero: Hero, attacker?: Enemy) {
     this.scene.perfectDodges += 1;
     this.scene.combatSys.addStyle(130, "dodge");
     this.scene.combatSys.flow.onDefense(hero);
@@ -108,7 +108,7 @@ export class EventCallbacks {
     hero.gainEnergy(15);
     hero.cooldowns.dash = 0;
     hero.coreEffects.perfectDodge();
-    hero.equipmentEffects.onDodge();
+    hero.equipmentEffects.onDodge(attacker);
     const pal = this.scene.paletteFor(hero);
     this.scene.fx.label(hero.x, hero.y - 190, "NÉ HOÀN HẢO", "#9ff8ff");
     this.scene.fx.tintScreen(pal.main, 0.35, 220);

@@ -132,6 +132,34 @@ export const EQUIPMENT_SETS = {
 } as const;
 export type EquipmentSet = keyof typeof EQUIPMENT_SETS;
 
+export const BOSS_SET_RESONANCE = {
+  forge: {
+    title: "Nung Giáp", hud: "NUNG GIÁP", cooldown: 14, window: 5,
+    trigger: "Dùng cả Chiêu 1 và Chiêu 2 đánh trúng cùng boss trong 5 giây.",
+    detail: "Nổ cột dung nham, bào thế thủ hoặc bóc một lớp giáp của boss Chiến dịch.",
+  },
+  rift: {
+    title: "Phản Ảnh", hud: "PHẢN ẢNH", cooldown: 13, window: 3.5,
+    trigger: "Né chuẩn đòn của boss rồi đánh trúng chính boss đó trong 3,5 giây.",
+    detail: "Tàn ảnh phản kích làm lộ mạch. Boss nhận thêm 22% sát thương từ bạn trong 4 giây.",
+  },
+  orbit: {
+    title: "Vệ Tinh Tam Điểm", hud: "TAM ĐIỂM", cooldown: 16, window: 6,
+    trigger: "Đánh thường, Chiêu 1 và Chiêu 2 cùng trúng một boss trong 6 giây. Thực hiện ít nhất một đòn trên không.",
+    detail: "Ba tia liên tiếp bám theo boss. Tia cuối bào thế thủ mạnh hơn.",
+  },
+} as const;
+
+export function bossSetPieces(set: EquipmentSet): EquipmentItem[] {
+  const legendary = LEGENDARY_ITEMS.find((item) => item.set === set);
+  if (!legendary) return [];
+  return EQUIPMENT_CATALOG.filter((item) => item.set === set && item.id !== legendary.craft.base);
+}
+
+export function hasBossSetEquipped(equipment: Equipment, set: EquipmentSet) {
+  return bossSetPieces(set).every((piece) => equipment.owned[piece.id] && equipment.equipped[piece.slot] === piece.id);
+}
+
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value)
   ? value as Record<string, unknown> : {};
 

@@ -116,13 +116,14 @@ export class MenuScene extends Phaser.Scene {
     super("menu");
   }
 
-  create(data?: { openCraft?: boolean }) {
+  create(data?: { equipmentPanel?: "craft" | "sets" }) {
     setSceneFlag("menu");
     this.transitioning = false;
     this.mobileLobby = isMobileUi();
-    if (data?.openCraft) {
-      data.openCraft = false;
-      this.time.delayedCall(0, () => openPlayerPanel("craft", () => this.scene.restart()));
+    if (data?.equipmentPanel) {
+      const panel = data.equipmentPanel;
+      data.equipmentPanel = undefined;
+      this.time.delayedCall(0, () => openPlayerPanel(panel, () => this.scene.restart()));
     }
     if (this.mobileLobby) {
       mountMobileLobby(this, this);

@@ -1,17 +1,18 @@
 import {
-  DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
+  BOSS_SET_RESONANCE, DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
   LEGENDARY_ITEMS, LEGENDARY_UPGRADES, MAX_EQUIPMENT_LEVEL, canCraftEquipment, canUpgradeLegendary,
-  equipmentBonus, equipmentCost, equipmentRecipe, equipmentSalvage, equipmentSetCounts, nextLegendaryRank, supplyDay,
-  type Equipment, type EquipmentItem, type EquipmentMaterial, type GearAction, type LegendaryRecipe,
+  bossSetPieces, equipmentBonus, equipmentCost, equipmentRecipe, equipmentSalvage, equipmentSetCounts, hasBossSetEquipped,
+  nextLegendaryRank, supplyDay, type Equipment, type EquipmentItem, type EquipmentMaterial, type EquipmentSet, type GearAction, type LegendaryRecipe,
 } from "../config/equipment";
 import {
   accountView, authenticateAccount, getPlayers, onAccountChanged, resolveSaveConflict,
   setPlayerStatus, signOut, syncProgress, updatePassword,
 } from "../systems/account";
-import { changeEquipment, claimDailySupply, craftEquipment, dismantleEquipment, loadProgress, upgradeLegendary } from "../systems/progress";
+import { changeEquipment, claimDailySupply, craftEquipment, dismantleEquipment, equipBossSet, loadProgress, upgradeLegendary } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 
-type Panel = "shop" | "inventory" | "craft" | "account" | "admin";
+type Panel = "shop" | "inventory" | "craft" | "sets" | "account" | "admin";
+const SET_IDS = Object.keys(EQUIPMENT_SETS) as EquipmentSet[];
 const SCORE = new Intl.NumberFormat("vi-VN");
 const SYNC_LABEL = {
   guest: "", checking: "Đang kiểm tra tài khoản…", saved: "Đã đồng bộ",
@@ -65,7 +66,7 @@ function ensureDialog() {
   return dialog;
 }
 
-export function openPlayerPanel(panel: "shop" | "craft" | "account", onClose?: () => void) {
+export function openPlayerPanel(panel: "shop" | "craft" | "sets" | "account", onClose?: () => void) {
   const el = ensureDialog();
   afterClose = onClose;
   switchPanel(panel);
@@ -85,12 +86,12 @@ function switchPanel(panel: Panel) {
 
 function render() {
   const title = {
-    shop: "Cửa hàng trang bị", inventory: "Kho trang bị", craft: "Rèn trang bị Huyền thoại",
+    shop: "Cửa hàng trang bị", inventory: "Kho trang bị", craft: "Rèn trang bị Huyền thoại", sets: "Cộng hưởng bộ giáp",
     admin: "Quản trị người chơi", account: "Tài khoản",
   }[section];
   dialog!.querySelector("#player-panel-title")!.textContent = title;
   message("");
-  if (section === "shop" || section === "inventory" || section === "craft") renderGear();
+  if (section === "shop" || section === "inventory" || section === "craft" || section === "sets") renderGear();
   else if (section === "account") renderAccount();
   else {
     body.innerHTML = `
@@ -118,10 +119,15 @@ function renderGear() {
         ${button("Cửa hàng", "shop", section === "shop")}
         ${button("Kho đồ", "inventory", section === "inventory")}
         ${button("Chế tạo", "craft", section === "craft")}
+        ${button("Bộ giáp", "sets", section === "sets")}
       </nav>
       <strong class="player-balance"><img src="/assets/items/credit_coin.png" alt="" /> ${SCORE.format(coins)} xu</strong>
     </div>
     ${section === "inventory" ? `<div class="player-loadout">${selected}</div>` : ""}
+    ${section === "sets" ? `
+      <p class="player-workshop-note">Lắp đủ ba món ghi trên thẻ, gồm món Huyền thoại đã rèn. Cộng hưởng bộ giáp chỉ kích hoạt khi giao chiến với boss.</p>
+      <div class="player-gear-grid player-boss-sets">${SET_IDS.map((set) => bossSetCard(set, equipment)).join("")}</div>
+    ` : `
     <div class="player-materials" aria-label="Nguyên liệu">
       ${(Object.keys(EQUIPMENT_MATERIALS) as EquipmentMaterial[]).map((key) => {
         const { name, icon } = EQUIPMENT_MATERIALS[key];
@@ -141,7 +147,7 @@ function renderGear() {
     </div>
     ${gear.length ? "" : `<p class="player-empty">Kho đồ còn trống. Mua trang bị hoặc săn quái để tìm đồ.</p>${button("Mở cửa hàng", "shop", true)}`}
     <div class="player-sets">
-      ${(Object.keys(EQUIPMENT_SETS) as Array<keyof typeof EQUIPMENT_SETS>).map((id) => {
+      ${SET_IDS.map((id) => {
         const set = EQUIPMENT_SETS[id];
         return `<article class="${sets[id] >= 2 ? "is-active" : ""}">
           <h3>${set.name} · ${sets[id]}/3</h3>
@@ -151,6 +157,30 @@ function renderGear() {
       }).join("")}
     </div>
     `}
+    `}
+  `;
+}
+
+function bossSetCard(set: EquipmentSet, equipment: Equipment) {
+  const pieces = bossSetPieces(set);
+  const owned = pieces.filter((piece) => equipment.owned[piece.id]).length;
+  const active = hasBossSetEquipped(equipment, set);
+  const { title, trigger, detail, cooldown } = BOSS_SET_RESONANCE[set];
+  return `
+    <article class="player-card player-boss-set player-card--${set}${active ? " is-equipped" : ""}">
+      <header><h3>${EQUIPMENT_SETS[set].name}</h3><span>${active ? "Đã lắp đủ bộ" : `${owned}/3 đã sở hữu`}</span></header>
+      <ul class="player-set-pieces">
+        ${pieces.map((piece) => {
+          const equipped = equipment.equipped[piece.slot] === piece.id;
+          const status = equipped ? "Đã lắp" : equipment.owned[piece.id] ? "Đã có" : "Còn thiếu";
+          return `<li${equipped ? ' class="is-equipped"' : ""}><img src="/assets/cores/${piece.icon}.webp" alt="" /><div>
+            <strong>${piece.name}</strong><small>${piece.craft ? "Huyền thoại · " : ""}${status}</small>
+          </div></li>`;
+        }).join("")}
+      </ul>
+      <div class="player-craft-effect"><strong>${title}</strong><p>${trigger}</p><p>${detail} Hồi ${cooldown} giây.</p></div>
+      <div class="player-card-actions">${button(active ? "Đang lắp" : "Lắp đủ bộ", `equip-set:${set}`, !active, active || owned !== pieces.length)}</div>
+    </article>
   `;
 }
 
@@ -392,7 +422,15 @@ function submit(event: SubmitEvent) {
 
 function handle(action: string) {
   if (action === "close") dialog?.close();
-  else if (action === "shop" || action === "inventory" || action === "craft" || action === "account" || action === "admin") switchPanel(action);
+  else if (action === "shop" || action === "inventory" || action === "craft" || action === "sets" || action === "account" || action === "admin") switchPanel(action);
+  else if (action.startsWith("equip-set:")) {
+    const set = SET_IDS.find((entry) => entry === action.split(":")[1]);
+    if (!set) return;
+    const equipped = equipBossSet(set);
+    renderGearAtScroll();
+    if (equipped) sfx.equipmentLoot(3);
+    message(equipped ? `Đã lắp bộ ${EQUIPMENT_SETS[set].name} · Mở ${BOSS_SET_RESONANCE[set].title} khi đánh boss` : "Bạn cần sở hữu đủ ba món để lắp bộ.");
+  }
   else if (action.startsWith("salvage:") || action === "cancel-salvage") {
     pendingSalvage = action.split(":")[1];
     renderGearAtScroll();

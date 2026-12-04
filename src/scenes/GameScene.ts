@@ -1331,7 +1331,7 @@ export class GameScene extends Phaser.Scene {
     this.callbacks.onEnemyKilled(enemy, hit);
   }
   onBossEnrage(boss: Enemy) { this.callbacks.onBossEnrage(boss); }
-  onPerfectDodge(hero: Hero) { this.callbacks.onPerfectDodge(hero); }
+  onPerfectDodge(hero: Hero, attacker?: Enemy) { this.callbacks.onPerfectDodge(hero, attacker); }
 
   ultimateIntro(hero: Hero, skill: SkillDef, linked = false, finisher?: AerialFinisher) {
     const pal = hero.activePal;

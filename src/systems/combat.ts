@@ -220,7 +220,7 @@ export class CombatSystem {
 
   dealDamage(attacker: Actor | undefined, target: Actor, hit: Hit): number {
     if (target instanceof Hero && target.invuln > 0 && attacker instanceof Enemy && target.registerPerfectDodge()) {
-      this.scene.onPerfectDodge(target);
+      this.scene.onPerfectDodge(target, attacker);
     }
     if (target.dead || target.invuln > 0) return 0;
     const counter = hit.campaignFinisher;
@@ -233,7 +233,10 @@ export class CombatSystem {
     if (attacker instanceof Hero) {
       damage *= attacker.def.power * attacker.mods.damage;
       damage *= attacker.coreEffects.outgoingDamage(this.combo);
-      if (target instanceof Enemy && this.flow.exposed(target)) damage *= 1.18;
+      if (target instanceof Enemy) {
+        if (this.flow.exposed(target)) damage *= 1.18;
+        damage *= attacker.equipmentEffects.bossDamageScale(target);
+      }
       if (hit.shatterBonus && (target.isSlowed() || target.isStunned())) {
         damage *= 1.5;
         this.scene.fx.shards(target.cx, target.cy, PALETTE.cryo, 12, 560);
