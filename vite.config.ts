@@ -17,11 +17,16 @@ const UNUSED_DIST_DIRS = [
   "effects",
   "props",
   "tiles",
-  "items",
 ];
 
 const UNUSED_HERO_SUBDIRS = ["dynamic", "sprites", "turnaround"];
-const UNUSED_LOOSE_FILES = ["asset-manifest.json", "README_CUT_ASSETS.md"];
+const UNUSED_LOOSE_FILES = [
+  "asset-manifest.json",
+  "README_CUT_ASSETS.md",
+  "items/health_pickup.png",
+  "items/keycard.png",
+  "items/treasure_chest.png",
+];
 
 function pruneUnusedPublicAssets(): Plugin {
   return {
