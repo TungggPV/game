@@ -65,7 +65,7 @@ jobs:
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP_PATH/Info.plist")
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.tunggg.elementarmor"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP_PATH/Info.plist")" = "$GITHUB_RUN_NUMBER"
-          xcrun lipo -verify_arch arm64 "$APP_PATH/$EXECUTABLE"
+          xcrun lipo "$APP_PATH/$EXECUTABLE" -verify_arch arm64
           cmp dist/index.html "$APP_PATH/public/index.html"
           cmp dist/assets/revamp/echo-terminal.webp "$APP_PATH/public/assets/revamp/echo-terminal.webp"
           cmp dist/assets/revamp/echo-warden.webp "$APP_PATH/public/assets/revamp/echo-warden.webp"
