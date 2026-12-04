@@ -8,6 +8,7 @@ import type { GameScene } from "../scenes/GameScene";
 import type { AerialKey, AerialLink } from "./aerialCombo";
 import { FINISHER_CINEMATICS } from "./finisherCinematics";
 import { fxSeq, type Palette } from "./Fx";
+import { unit } from "./heroMotion";
 import { sfx } from "./sfx";
 
 const FINISHERS = {
@@ -77,28 +78,92 @@ function animate(scene: GameScene, duration: number, draw: (g: Graphic, t: numbe
 function cut(g: Graphic, line: Line, pal: Palette, width: number, alpha: number) {
   const dx = line.x2 - line.x1, dy = line.y2 - line.y1;
   const length = Math.hypot(dx, dy);
+  if (length < 1 || alpha <= 0) return;
   const nx = -dy / length, ny = dx / length;
   const mx = line.x1 + dx * 0.48, my = line.y1 + dy * 0.48;
-  g.fillStyle(pal.dark, alpha * 0.65).fillTriangle(line.x1, line.y1, mx + nx * width * 1.6, my + ny * width * 1.6, line.x2, line.y2);
+  g.fillStyle(pal.dark, alpha * 0.61).fillTriangle(line.x1, line.y1, mx + nx * width * 1.65, my + ny * width * 1.65, line.x2, line.y2);
   g.fillStyle(pal.main, alpha).fillTriangle(line.x1, line.y1, mx - nx * width, my - ny * width, line.x2, line.y2);
   g.fillStyle(pal.light, alpha).fillTriangle(line.x1, line.y1, mx + nx * width * 0.42, my + ny * width * 0.42, line.x2, line.y2);
-  g.lineStyle(2, 0xffffff, alpha).lineBetween(line.x1, line.y1, line.x2, line.y2);
+  g.lineStyle(2, pal.light, alpha).lineBetween(line.x1, line.y1, line.x2, line.y2);
 }
 
 function crescent(g: Graphic, x: number, y: number, radius: number, angle: number, width: number, pal: Palette, alpha: number) {
   const points: Phaser.Types.Math.Vector2Like[] = [];
-  for (let i = 0; i <= 24; i++) {
-    const a = angle + i / 24 * Math.PI * 1.14;
+  const segments = 18;
+  for (let i = 0; i <= segments; i++) {
+    const a = angle + i / segments * Math.PI * 1.14;
     points.push({ x: x + Math.cos(a) * radius, y: y + Math.sin(a) * radius });
   }
   const outer = points.slice();
-  for (let i = 24; i >= 0; i--) {
-    const a = angle + i / 24 * Math.PI * 1.14;
-    const r = radius - Math.sin(i / 24 * Math.PI) * width;
+  for (let i = segments; i >= 0; i--) {
+    const a = angle + i / segments * Math.PI * 1.14;
+    const r = radius - Math.sin(i / segments * Math.PI) * width;
     points.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
   }
   g.fillStyle(pal.main, alpha * 0.68).fillPoints(points, true);
   g.lineStyle(3, pal.light, alpha).strokePoints(outer);
+}
+
+type FragmentFan = { direction: number; spread: number; range: number; count: number; aspect: number; inward?: boolean };
+
+function fragments(g: Graphic, x: number, y: number, t: number, pal: Palette, fan: FragmentFan, strength = 1) {
+  const { direction, spread, range, count, aspect, inward } = fan;
+  for (let i = 0; i < count; i++) {
+    const age = unit((t - (i % 3) * 0.072) / 0.85);
+    if (age <= 0 || age >= 1) continue;
+    const phase = range * (0.65 + ((i * 7) % 11) / 17);
+    const distance = inward ? phase * (1 - age) ** 1.15 : 9 + phase * (1 - (1 - age) ** 2);
+    const a = direction + spread * ((i * 0.618034 % 1) - 0.5);
+    const dx = Math.cos(a), dy = Math.sin(a) * aspect;
+    const px = x + dx * distance, py = y + dy * distance;
+    const length = (7 + (i % 4) * 6) * (1 - age * 0.71) * (inward ? -1 : 1);
+    const alpha = (1 - age) ** 1.45 * strength;
+    g.fillStyle(i % 3 ? pal.main : pal.light, alpha * 0.86)
+      .fillTriangle(px + dx * length, py + dy * length, px - dy * 3.9, py + dx * 3.9, px + dy * 3.9, py - dx * 3.9);
+    g.lineStyle(1.35, pal.light, alpha * 0.8).lineBetween(px, py, px + dx * length, py + dy * length);
+  }
+}
+
+function pressure(g: Graphic, x: number, y: number, rx: number, ry: number, alpha: number, pal: Palette) {
+  g.lineStyle(10, pal.main, alpha * 0.37).strokeEllipse(x, y, rx * 2, ry * 2);
+  g.lineStyle(2.4, pal.light, alpha).strokeEllipse(x, y, rx * 2, ry * 2);
+}
+
+function leadIn(scene: GameScene, hero: Hero, { x, y }: { x: number; y: number }, finisher: AerialFinisher, dir: number) {
+  const pal = hero.activePal;
+  const duration = FINISHER_CINEMATICS[finisher.id].windup;
+  const line = new Phaser.Geom.Line();
+  animate(scene, duration, (g, t) => {
+    const alpha = t * 0.83;
+    switch (finisher.id) {
+      case "silver-rail": {
+        const bladeX = hero.sprite.x - dir * (22 + t * 16);
+        const bladeY = hero.sprite.y - 77;
+        cut(g, line.setTo(bladeX - dir * (60 + t * 139), bladeY + 8, bladeX + dir * 50, bladeY - 7), pal, 5 + t * 8, alpha);
+        g.lineStyle(1.7, pal.light, alpha * 0.72).lineBetween(bladeX, bladeY, x + dir * 130 * t, y);
+        break;
+      }
+      case "silver-crescents":
+        crescent(g, x - 61 * (1 - t), y + 20, 138 - 37 * t, -2.8 + t * 1.55, 16, pal, alpha);
+        crescent(g, x + 61 * (1 - t), y - 15, 125 - 29 * t, 0.3 + t * 1.55, 14, pal, alpha * 0.76);
+        break;
+      case "blood-cross": {
+        const spread = 232 - 57 * t;
+        g.lineStyle(1.6, pal.light, alpha * 0.58);
+        g.lineBetween(x - spread, y + 106, x + spread, y - 106);
+        g.lineBetween(x - spread, y - 106, x + spread, y + 106);
+        crescent(g, hero.cx, hero.cy - 12, 60 + 40 * t, dir > 0 ? 0.65 : -2.35, 16, pal, alpha * 0.78);
+        break;
+      }
+      case "blood-collapse": {
+        const r = 195 - t * 72;
+        g.fillStyle(0x08020d, alpha * 0.60).fillCircle(x, y, r * 0.81);
+        pressure(g, x, y, r, r * 0.78, alpha, pal);
+        fragments(g, x, y, t, pal, { direction: 0, spread: Math.PI * 2, range: 284, count: 13, aspect: 0.88, inward: true }, alpha);
+        break;
+      }
+    }
+  });
 }
 
 function strike(scene: GameScene, hero: Hero, hit: Hit, overlaps: (bounds: Rect) => boolean, direction?: (targetX: number) => number) {
@@ -115,16 +180,11 @@ function across(lines: readonly Line[], bounds: Rect, width: number) {
   return lines.some((line) => Phaser.Geom.Intersects.LineToRectangle(line, padded));
 }
 
-function impact(scene: GameScene, hero: Hero, x: number, y: number, power: number, finisher: AerialFinisher, hits: number) {
+function impact(scene: GameScene, hero: Hero, x: number, y: number, finisher: AerialFinisher, hits: number) {
   scene.finishFinisherShot(hero, finisher.id, { x, y }, hits > 0);
   const slow = hits > 0 ? FINISHER_CINEMATICS[finisher.id].slow.duration : 0;
   sfx.aerialFinisherContact(finisher.id, slow, Math.sign(x - hero.cx) || hero.facing);
-  const { fx } = scene;
-  const pal = hero.activePal;
-  fx.impactFrame(pal.light, 52);
-  fx.heavyImpact(x, y, pal, power);
-  fx.screenShatter(x, y, pal, 16, 330);
-  fx.shake(hits ? 0.013 : 0.006, hits ? 215 : 130);
+  if (hits > 0) scene.fx.flashCore(x, y, finisher.id === "forge-meteor" ? 1.24 : 0.83, 120);
 }
 
 export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCast, base: Hit, finalBeat: number, release?: () => void) {
@@ -136,11 +196,7 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
     const aim = focus(scene, hero, cast.link);
     const forge = forgeCast ? forgeZone(scene, aim.x, id === "forge-eruption") : undefined;
     const dir = Math.sign(aim.x - hero.cx) || base.dir;
-    hero.prepareFinisherPose(id, dir);
-    scene.beginFinisherShot(hero, id, forge ?? aim, dir);
-    sfx.aerialFinisherWindup(id, cue.windup, dir);
-    if (forge) forgeTelegraph(scene, hero, forge, cue.windup);
-    scene.time.delayedCall(cue.windup, () => {
+    const beat = scene.time.delayedCall(cue.windup, () => {
       if (hero.dead || hero.locked) return;
       release?.();
       hero.releaseFinisherPose(id);
@@ -148,11 +204,15 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
       if (forge) forgeImpact(scene, hero, cast.finisher, hit, forge);
       else playAerialFinisher(scene, hero, cast, hit, focus(scene, hero, cast.link));
     });
+    hero.prepareFinisherPose(id, dir, beat);
+    scene.beginFinisherShot(hero, id, forge ?? aim, dir, beat, forge ? undefined : cast.link.target);
+    sfx.aerialFinisherWindup(id, cue.windup, dir);
+    if (forge) forgeTelegraph(scene, hero, forge, cue.windup);
+    else leadIn(scene, hero, aim, cast.finisher, dir);
   });
 }
 
 function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCast, base: Hit, { x, y }: { x: number; y: number }) {
-  const { fx } = scene;
   const pal = hero.activePal;
   const artHold = FINISHER_CINEMATICS[cast.finisher.id].slow.duration * 550;
   const outward = (targetX: number) => Math.sign(targetX - x) || base.dir;
@@ -160,40 +220,69 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
     case "silver-rail": {
       const line = new Phaser.Geom.Line(x - 380 * base.dir, y, x + 380 * base.dir, y);
       const hits = strike(scene, hero, { ...base, damage: base.damage * 0.42, knock: 720, launch: 170 }, (bounds) => across([line], bounds, 48));
+      const core = new Phaser.Geom.Line();
+      const edge = new Phaser.Geom.Line();
       animate(scene, 490 + (hits ? artHold : 0), (g, t) => {
-        const alpha = 1 - t;
-        cut(g, line, pal, 18 + 22 * alpha, alpha);
+        const alpha = (1 - t) ** 1.38;
+        const travel = (1 - (1 - unit(t / 0.28)) ** 2);
+        const tip = Phaser.Math.Linear(x + base.dir * 160, line.x2 + base.dir * 150, travel);
+        core.setTo(line.x1 - base.dir * (1 - t) * 56, y, tip, y - base.dir * 1.5);
+        cut(g, core, pal, 5 + 35 * alpha, alpha);
         for (const side of [-1, 1]) {
-          const offset = side * (19 + t * 59);
-          cut(g, new Phaser.Geom.Line(line.x1 + 52 * base.dir, y + offset, line.x2 - 46 * base.dir, y + offset), pal, 7, alpha * 0.7);
+          const offset = side * (12 + t * 50);
+          cut(g, edge.setTo(line.x1 + 34 * base.dir, y + offset, tip - 48 * base.dir, y + offset * 1.4), pal, 4 + 8 * alpha, alpha * 0.82);
+        }
+        if (hits) {
+          pressure(g, x + base.dir * t * 117, y, 13 + t * 59, 24 + t * 99, alpha * 0.80, pal);
+          fragments(g, x, y, t, pal, { direction: base.dir > 0 ? 0 : Math.PI, spread: 1.25, range: 390, count: 14, aspect: 0.66 });
         }
       });
-      impact(scene, hero, x, y, 1.35, cast.finisher, hits);
-      fx.speedLines(pal.light, 390, 23);
+      impact(scene, hero, x, y, cast.finisher, hits);
       return;
     }
     case "silver-crescents": {
       const radius = 178;
       const hits = scene.areaHit(hero, x, y, radius, { ...base, damage: base.damage * 0.52, knock: 90, launch: 690 });
+      const spine = new Phaser.Geom.Line();
       animate(scene, 570 + (hits ? artHold : 0), (g, t) => {
+        const turn = 1 - (1 - t) ** 2;
+        const alpha = (1 - t) ** 1.23;
         for (const side of [-1, 1]) {
           const a = side < 0 ? -Math.PI / 2 : Math.PI / 2;
-          const offset = side * 88 * (1 - t) ** 3;
-          crescent(g, x + offset, y, radius - t * 56, a + side * t * 1.2, 54 - 20 * t, pal, 1 - t);
+          const offset = side * (82 * (1 - turn) ** 2 - 22 * turn);
+          crescent(g, x + offset, y - turn * 76, radius - turn * 42, a + side * turn * 1.82, 47 - t * 21, pal, alpha);
+        }
+        if (hits) {
+          cut(g, spine.setTo(x + 17, y + 67 * alpha, x - 21, y - 124 - turn * 129), pal, 9 + 13 * alpha, alpha);
+          fragments(g, x, y + 20, t, pal, { direction: -Math.PI / 2, spread: 1.75, range: 224, count: 15, aspect: 1.3 });
         }
       });
-      impact(scene, hero, x, y, 1.48, cast.finisher, hits);
-      fx.shockRing(x, y, radius, pal.light, 460);
+      impact(scene, hero, x, y, cast.finisher, hits);
       return;
     }
     case "blood-cross": {
       const lines = [-1, 1].map((side) => new Phaser.Geom.Line(x - 245, y + side * 149, x + 245, y - side * 149));
       const hits = strike(scene, hero, { ...base, damage: base.damage * 0.72, knock: 510, launch: 360 }, (bounds) => across(lines, bounds, 52), outward);
+      const seam = new Phaser.Geom.Line();
       animate(scene, 580 + (hits ? artHold : 0), (g, t) => {
-        lines.forEach((line, i) => cut(g, line, pal, (i ? 31 : 46) * (1 - t * 0.7), 1 - t));
+        g.fillStyle(0x150615, 0.59 * (1 - t)).fillEllipse(x, y, 294, 160);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const age = unit((t - i * 0.065) / 0.92);
+          const streak = Math.min(1, 0.66 + age * 6);
+          if (i && t < 0.065) continue;
+          const alpha = (1 - age) ** 1.27;
+          const side = i ? -base.dir : base.dir;
+          const startX = side > 0 ? line.x1 : line.x2;
+          const startY = side > 0 ? line.y1 : line.y2;
+          const endX = side > 0 ? line.x2 : line.x1;
+          const endY = side > 0 ? line.y2 : line.y1;
+          cut(g, seam.setTo(startX, startY, Phaser.Math.Linear(startX, endX, streak), Phaser.Math.Linear(startY, endY, streak)),
+            pal, (i ? 34 : 48) * (1 - age * 0.78), alpha);
+        }
+        if (hits) fragments(g, x, y, t, pal, { direction: -0.62, spread: Math.PI * 2, range: 250, count: 17, aspect: 0.87 });
       });
-      impact(scene, hero, x, y, 1.6, cast.finisher, hits);
-      fx.slash(x, y, base.dir, pal, { scale: 1.56, tilt: 0.37, cross: true, duration: 340 });
+      impact(scene, hero, x, y, cast.finisher, hits);
       return;
     }
     case "blood-collapse": {
@@ -202,15 +291,21 @@ function playAerialFinisher(scene: GameScene, hero: Hero, cast: AerialFinisherCa
       const hits = strike(scene, hero, { ...base, damage: base.damage * 0.55, knock: 650, launch: 185, stun: 0.45 },
         (bounds) => Phaser.Geom.Intersects.CircleToRectangle(well, bounds), (targetX) => Math.sign(x - targetX));
       animate(scene, 600 + (hits ? artHold : 0), (g, t) => {
-        const rim = 14 + radius * (1 - t) ** 2.5;
-        g.fillStyle(pal.dark, (1 - t) * 0.72).fillCircle(x, y, rim);
-        g.lineStyle(6 - t * 4, pal.main, 1 - t).strokeCircle(x, y, rim);
+        const collapse = unit(t / 0.59);
+        const rim = 14 + radius * (1 - collapse) ** 2.25;
+        const alpha = (1 - t) ** 1.20;
+        g.fillStyle(0x0b0211, alpha * 0.89).fillCircle(x, y, rim * 0.86);
+        pressure(g, x, y, rim, rim * (0.75 + t * 0.23), alpha, pal);
         for (let i = 0; i < 3; i++) {
-          crescent(g, x, y, rim * 0.98, i * Math.PI * 2 / 3 - t * 5, rim * 0.2, pal, 1 - t);
+          crescent(g, x, y, rim * (0.95 - i * 0.13), i * Math.PI * 2 / 3 - t * 5.7, rim * 0.19, pal, alpha * (0.96 - i * 0.12));
+        }
+        if (hits) {
+          fragments(g, x, y, collapse, pal, { direction: -0.24, spread: Math.PI * 2, range: 316, count: 17, aspect: 0.86, inward: true });
+          const nova = unit((t - 0.54) / 0.46);
+          if (nova > 0) pressure(g, x, y, 20 + nova * 108, 10 + nova * 27, (1 - nova) * 0.65, pal);
         }
       });
-      impact(scene, hero, x, y, 1.25, cast.finisher, hits);
-      fx.charge(x, y, pal, 335, radius, 30);
+      impact(scene, hero, x, y, cast.finisher, hits);
       return;
     }
   }
@@ -226,18 +321,27 @@ function forgeZone(scene: GameScene, x: number, split: boolean) {
 
 function forgeTelegraph(scene: GameScene, hero: Hero, { x, y, radius, vents, split }: ReturnType<typeof forgeZone>, delay: number) {
   const pal = hero.activePal;
+  const plume = new Phaser.Geom.Line();
   animate(scene, delay, (g, t) => {
-    g.lineStyle(2 + t * 2, pal.main, 0.4 + t * 0.55).strokeEllipse(x, GROUND_Y - 6, radius * 2, split ? 43 : 96);
+    pressure(g, x, GROUND_Y - 6, radius, split ? 22 : 48, 0.32 + t * 0.46, pal);
     for (const vent of vents) {
       const mark = 17 + 24 * (1 - t);
-      g.lineStyle(2, pal.light, 0.76).strokeEllipse(vent, GROUND_Y - 8, mark * 2, mark);
+      pressure(g, vent, GROUND_Y - 8, mark, mark * 0.48, 0.72, pal);
+      if (split) {
+        cut(g, plume.setTo(vent, GROUND_Y - 8, vent + 12 * Math.sin(t * 11), GROUND_Y - 12 - 138 * t ** 2), pal, 4 + t * 13, 0.74 * t);
+        fragments(g, vent, GROUND_Y - 6, t, pal, { direction: -Math.PI / 2, spread: 0.68, range: 90, count: 6, aspect: 1.35 });
+      }
     }
     if (!split) {
       const m = 1 - t * t;
-      const mx = x - 134 * m, my = y - 405 * m;
-      cut(g, new Phaser.Geom.Line(mx - 92, my - 232, mx + 4, my + 22), pal, 29, 0.91);
-      g.fillStyle(pal.main, 0.8).fillCircle(mx, my, 24 + 11 * t);
-      g.fillStyle(pal.light, 0.9).fillCircle(mx + 4, my + 4, 11 + 7 * t);
+      const mx = x - 183 * m, my = y - 430 * m;
+      cut(g, plume.setTo(mx - 113, my - 262, mx + 21, my + 31), pal, 28 + 27 * t, 0.90);
+      cut(g, plume.setTo(mx - 93, my - 167, mx + 17, my + 21), pal, 18 + 7 * t, 0.95);
+      const size = 23 + 14 * t;
+      g.fillStyle(pal.main, 0.8).fillCircle(mx, my, size * 1.24);
+      g.fillStyle(pal.dark, 0.95).fillTriangle(mx - size, my + size * 0.28, mx - 2, my - size, mx + size * 1.20, my + size * 0.70);
+      g.lineStyle(3, pal.light, 0.94).lineBetween(mx - size * 0.55, my, mx + size * 0.9, my + size * 0.48);
+      fragments(g, mx - 36, my - 38, t, pal, { direction: -2.03, spread: 0.84, range: 158, count: 9, aspect: 1.32 });
     }
   });
 }
@@ -247,21 +351,44 @@ function forgeImpact(scene: GameScene, hero: Hero, finisher: AerialFinisher, bas
   const { fx } = scene;
   const pal = hero.activePal;
   for (const vent of vents) {
-    fx.pillar(vent, pal.main, split ? 1.26 : 2.1, split ? 0.91 : 1.35, 550);
     fx.groundScorch(vent, pal.main, split ? 0.96 : 1.46, 1200);
-    fx.embers(vent, y, pal, split ? 12 : 23, 275);
+    fx.embers(vent, y, pal, split ? 6 : 15, 275);
   }
   if (split) {
-    fx.ring(x, GROUND_Y - 8, pal.light, radius * 2, 565, 0.27);
-    fx.lightning(vents[0], y, vents[1], y, pal.light, 2.1, 4, 290);
     const band = new Phaser.Geom.Rectangle(x - radius, GROUND_Y - 415, radius * 2, 415);
     const hits = strike(scene, hero, { ...base, damage: base.damage * 1.2, knock: 245, launch: 620 },
       (bounds) => Phaser.Geom.Intersects.RectangleToRectangle(band, bounds), (targetX) => Math.sign(targetX - x) || base.dir);
-    impact(scene, hero, x, y, 1.38, finisher, hits);
+    const jet = new Phaser.Geom.Line();
+    animate(scene, 654, (g, t) => {
+      const alpha = (1 - t) ** 1.22;
+      const floor = GROUND_Y - 6;
+      pressure(g, x, floor, 76 + radius * t * 0.92, 10 + t * 21, alpha * 0.85, pal);
+      for (let i = 0; i < vents.length; i++) {
+        const v = vents[i];
+        const age = unit((t - i * 0.079) / 0.91);
+        const rise = 1 - (1 - unit(0.29 + age * 3.9)) ** 2;
+        const power = t < i * 0.079 ? 0.27 : (1 - age) ** 1.3;
+        const out = i === 0 ? -1 : 1;
+        cut(g, jet.setTo(v, floor, v + out * rise * 27, floor - 423 * rise), pal, 9 + 53 * power, power);
+        cut(g, jet.setTo(v + out * 19, floor - 11, v + out * 81, floor - 286 * rise), pal, 17 * power, power * 0.74);
+        pressure(g, v, floor, 15 + age * 112, 5 + age * 17, power, pal);
+        if (hits) fragments(g, v, floor, age, pal, { direction: -Math.PI / 2 + out * 0.23, spread: 1.03, range: 288, count: 9, aspect: 1.27 });
+      }
+    });
+    impact(scene, hero, x, y, finisher, hits);
   } else {
     const hits = scene.areaHit(hero, x, y, radius, { ...base, damage: base.damage * 1.5, knock: 530, launch: 410, postureMult: 1.4 });
-    fx.playAnim(x, y, fxSeq("fx_boom_energy", 8), { scale: 1.2, endScale: 1.7, tint: pal.main, duration: 410 });
-    fx.shockRing(x, y, radius, pal.light, 500);
-    impact(scene, hero, x, y, 1.7, finisher, hits);
+    fx.playAnim(x, y, fxSeq("fx_boom_energy", 8), { scale: 1.0, endScale: 1.48, tint: pal.main, duration: 370 });
+    const burst = new Phaser.Geom.Line();
+    animate(scene, 625, (g, t) => {
+      const alpha = (1 - t) ** 1.45;
+      const floor = GROUND_Y - 6;
+      const push = 1 - (1 - t) ** 2.4;
+      pressure(g, x, floor, 39 + radius * 1.85 * push, 14 + 40 * push, alpha, pal);
+      pressure(g, x, floor - 23, 24 + radius * 1.05 * push, 11 + 23 * push, alpha * 0.81, pal);
+      cut(g, burst.setTo(x + 7, floor, x - 67 * alpha, floor - 202 - 90 * alpha), pal, 61 * alpha, alpha * 0.68);
+      if (hits) fragments(g, x, y + 30, t, pal, { direction: -Math.PI / 2, spread: 3.13, range: 342, count: 20, aspect: 0.82 });
+    });
+    impact(scene, hero, x, y, finisher, hits);
   }
 }

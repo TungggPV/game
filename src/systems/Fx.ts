@@ -713,7 +713,7 @@ export class Fx {
   // ---------- screen ----------
 
   shake(intensity = 0.006, duration = 120) {
-    if (!loadSettings().shake) return;
+    if (this.finisherCameraActive || !loadSettings().shake) return;
     this.scene.cameras.main.shake(duration, intensity);
   }
 
@@ -761,7 +761,10 @@ export class Fx {
 
   setFinisherCameraActive(active: boolean) {
     this.finisherCameraActive = active;
-    if (active) this.scene.tweens.killTweensOf(this.scene.cameras.main);
+    if (active) {
+      this.scene.tweens.killTweensOf(this.scene.cameras.main);
+      this.scene.cameras.main.shakeEffect.reset();
+    }
   }
 
   zoomPunch(amount = 0.04, duration = 160) {

@@ -1032,8 +1032,12 @@ export class UIScene extends Phaser.Scene {
     const left = hero.index === 0;
     const direction = left ? 1 : -1;
     const skin = getHeroSkinDisplay(hero.def, hero.skinId);
-    const x = left ? 24 : GAME_WIDTH - 604;
-    const root = this.add.container(x - direction * 65, 176).setDepth(65).setAlpha(0);
+    const compact = isMobileUi() && !!finisher;
+    const scale = compact ? 0.64 : 1;
+    const x = left ? 24 - (compact ? this.wideHudInset - this.hudSafeLeft : 0)
+      : GAME_WIDTH - 24 - 580 * scale + (compact ? this.wideHudInset - this.hudSafeRight : 0);
+    const root = this.add.container(x - direction * (compact ? 24 : 65), compact ? 109 : 176)
+      .setScale(scale).setDepth(65).setAlpha(0);
     this.activeCutin = root;
 
     const backdrop = plate(this.add.graphics(), 0, 0, 580, 132, skin.color);
@@ -1062,9 +1066,9 @@ export class UIScene extends Phaser.Scene {
     }
 
     this.tweens.add({ targets: root, alpha: 1, x, duration: linked ? 92 : 140, ease: "Cubic.easeOut" });
-    this.tweens.add({ targets: line, scaleX: 0, duration: 700, ease: "Sine.easeOut" });
+    this.tweens.add({ targets: line, scaleX: 0, duration: compact ? 330 : 700, ease: "Sine.easeOut" });
     this.tweens.add({
-      targets: root, x: x + direction * 30, alpha: 0, delay: 690, duration: 180,
+      targets: root, x: x + direction * 30, alpha: 0, delay: compact ? 300 : 690, duration: compact ? 130 : 180,
       onComplete: () => {
         if (this.activeCutin === root) this.activeCutin = undefined;
         root.destroy();

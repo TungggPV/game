@@ -84,7 +84,7 @@ export class Hero extends Actor {
   private castUltimate = false;
   private castSlot: Exclude<SkillSlot, "basic"> = "skill1";
   private pendingCast?: { slot: Exclude<SkillSlot, "basic">; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast };
-  private finisherPose?: { id: AerialFinisher["id"]; dir: number; started: number; afterHit?: number };
+  private finisherPose?: { id: AerialFinisher["id"]; dir: number; beat: Phaser.Time.TimerEvent; afterHit?: number };
   private comboStep = 0;
   private comboWindow = 0;
   private queuedBasic = false;
@@ -1278,8 +1278,8 @@ export class Hero extends Actor {
     if (this.state === "setUltimate") this.setState("free", 0);
   }
 
-  prepareFinisherPose(id: AerialFinisher["id"], dir: number) {
-    this.finisherPose = { id, dir, started: this.scene.time.now };
+  prepareFinisherPose(id: AerialFinisher["id"], dir: number, beat: Phaser.Time.TimerEvent) {
+    this.finisherPose = { id, dir, beat };
   }
 
   releaseFinisherPose(id: AerialFinisher["id"]) {
@@ -1292,14 +1292,13 @@ export class Hero extends Actor {
     const state = this.finisherPose;
     if (!state) return;
     const cue = FINISHER_CINEMATICS[state.id];
-    const windup = this.scene.time.now - state.started;
     if (this.dead || this.locked || this.isStunned() || this.state === "hurt" || this.state === "dash" ||
       this.state === "attack" || (this.state === "cast" && !this.castUltimate) ||
-      (state.afterHit === undefined ? windup > cue.windup + 110 : state.afterHit >= cue.recovery)) {
+      (state.afterHit === undefined ? state.beat.getProgress() >= 1 : state.afterHit >= cue.recovery)) {
       this.finisherPose = undefined;
       return;
     }
-    return sampleFinisherPose(cue, state.afterHit === undefined ? windup / cue.windup : state.afterHit / cue.recovery,
+    return sampleFinisherPose(cue, state.afterHit === undefined ? state.beat.getProgress() : state.afterHit / cue.recovery,
       state.afterHit !== undefined, state.dir);
   }
 

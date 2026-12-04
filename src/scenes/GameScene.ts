@@ -17,6 +17,7 @@ import { Hero } from "../entities/Hero";
 import { EnvironmentProp, type PropType } from "../entities/EnvironmentProp";
 import type { AerialFinisher } from "../systems/aerialFinishers";
 import { FINISHER_CINEMATICS, FinisherShot } from "../systems/finisherCinematics";
+import { STAGE_BLEED } from "../systems/stageArt";
 import { EventCallbacks } from "../systems/callbacks";
 import { CombatSystem } from "../systems/combat";
 import { CampaignCircuit } from "../systems/CampaignCircuit";
@@ -377,7 +378,8 @@ export class GameScene extends Phaser.Scene {
     if (!this.finisherShot) cam.setZoom(this.restingZoom / this.viewportAspect, this.restingZoom);
     const visibleWidth = cam.width * this.viewportAspect / this.restingZoom;
     const margin = Math.max(0, (visibleWidth - this.worldWidth) / 2);
-    cam.setBounds(-margin, 0, this.worldWidth + margin * 2, GAME_HEIGHT);
+    const shotMargin = this.finisherShot && isMobileUi() ? STAGE_BLEED * 0.65 : 0;
+    cam.setBounds(-margin - shotMargin, 0, this.worldWidth + (margin + shotMargin) * 2, GAME_HEIGHT);
     if (this.mode === "rift" && !this.finisherShot) cam.scrollX = (this.worldWidth - cam.width) / 2;
     this.backdrop?.resize(cam.width, this.viewportAspect);
   }
@@ -411,13 +413,14 @@ export class GameScene extends Phaser.Scene {
   }
   setTimeScaleTimer(t: number) { this.timeScaleTimer = t; }
 
-  beginFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, dir: number) {
+  beginFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, dir: number, beat: Phaser.Time.TimerEvent, target?: Actor) {
     if (!loadSettings().shake) return;
     this.finisherShot?.restore();
     this.fx.setFinisherCameraActive(true);
     const coop = this.mode === "coop";
     this.finisherShot = new FinisherShot(this.cameras.main, hero, id, aim, dir, this.restingZoom, coop ? 0.65 : 1,
-      () => this.viewportAspect);
+      () => this.viewportAspect, beat, isMobileUi(), target);
+    this.fitBattleCamera();
   }
 
   finishFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, connected: boolean) {
@@ -1330,6 +1333,7 @@ export class GameScene extends Phaser.Scene {
       shot.restore();
       this.finisherShot = undefined;
       this.fx.setFinisherCameraActive(false);
+      this.fitBattleCamera();
     }
   }
 
