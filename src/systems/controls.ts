@@ -123,6 +123,7 @@ export const bindTouchControls = () => {
   const stick = document.getElementById("touchStick");
   const knob = document.getElementById("touchStickKnob");
   let stickPointerId: number | null = null;
+  let stickBounds: DOMRect | undefined;
   let stickDir: "left" | "right" | null = null;
   let stickJumpLatched = false;
 
@@ -135,6 +136,7 @@ export const bindTouchControls = () => {
 
   const resetStick = () => {
     stickPointerId = null;
+    stickBounds = undefined;
     stickJumpLatched = false;
     stickJumpHeld = false;
     touchAxis = 0;
@@ -145,7 +147,7 @@ export const bindTouchControls = () => {
 
   if (stick && knob) {
     const updateStick = (clientX: number, clientY: number) => {
-      const rect = stick.getBoundingClientRect();
+      const rect = stickBounds ?? stick.getBoundingClientRect();
       const radius = Math.min(42, rect.width * 0.39);
       if (radius <= 0) return;
       const cx = rect.left + rect.width / 2;
@@ -160,9 +162,9 @@ export const bindTouchControls = () => {
       }
       knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
       const horizontal = dx / radius;
-      const deadZone = stickDir ? 0.19 : 0.25;
+      const deadZone = 0.17;
       const travel = Math.max(0, (Math.abs(horizontal) - deadZone) / (1 - deadZone));
-      touchAxis = Math.sign(horizontal) * travel * (0.58 + travel * 0.42);
+      touchAxis = Math.sign(horizontal) * travel * (0.72 + travel * 0.28);
       setStickDir(touchAxis < 0 ? "left" : touchAxis > 0 ? "right" : null);
 
       if (dy < -radius * 0.72) {
@@ -186,6 +188,7 @@ export const bindTouchControls = () => {
       e.stopPropagation();
       if (stickPointerId !== null) return;
       stickPointerId = e.pointerId;
+      stickBounds = stick.getBoundingClientRect();
       try {
         stick.setPointerCapture?.(e.pointerId);
       } catch {
@@ -303,8 +306,10 @@ export const consumeTouch = (action: string) => {
 };
 
 export const setSceneFlag = (scene: string) => {
-  if (document.body.dataset.scene !== scene) resetTouchInputFn?.();
+  if (document.body.dataset.scene === scene) return;
+  resetTouchInputFn?.();
   document.body.dataset.scene = scene;
+  document.dispatchEvent(new Event("game-view-change"));
 };
 
 export const isMobileUi = (): boolean => {

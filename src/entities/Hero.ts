@@ -10,7 +10,7 @@ import { aerialChain, aerialContact, aerialSkill, aerialSkillSwing, aerialSwing,
 import { aerialFinisherFor, campaignFinisherTarget, prepareAerialFinisher, type AerialFinisher, type AerialFinisherCast } from "../systems/aerialFinishers";
 import { FINISHER_CINEMATICS, sampleFinisherPose } from "../systems/finisherCinematics";
 import { fxSeq, PALETTE, type Palette } from "../systems/Fx";
-import { actionFrame, dashSpeedAt, jumpFrame, readHeroMotion, settleScale, unit, type HeroMotionState as State } from "../systems/heroMotion";
+import { actionFrame, dashSpeedAt, dashTravelBetween, jumpFrame, readHeroMotion, settleScale, unit, type HeroMotionState as State } from "../systems/heroMotion";
 import { HeroRig, heroRigAnchor } from "../systems/heroRig";
 import { heroLocomotion, readLocomotion } from "../systems/heroLocomotion";
 import { LocomotionCues } from "../systems/LocomotionCues";
@@ -107,6 +107,8 @@ export class Hero extends Actor {
   private scaleFactor: number;
   private trailDistance = 0;
   private freeStep?: number;
+  private dashStep?: number;
+  private dashFlight = 0;
   private ribbonStrength = 0;
   private readonly travelRibbon = new TravelRibbon();
   private readonly locomotion: ReturnType<typeof heroLocomotion>;
@@ -319,6 +321,8 @@ export class Hero extends Actor {
   update(dt: number) {
     this.capturePrevTransform();
     this.freeStep = undefined;
+    this.dashStep = undefined;
+    this.dashFlight = 0;
     this.afterimages.update(dt);
     this.smearArc.update(dt);
     this.coreEffects.update(dt);
@@ -370,8 +374,9 @@ export class Hero extends Actor {
     const friction = this.state === "free" ? 0 : 7;
     const dashing = this.state === "dash";
     this.anim.prePhysicsVy = this.vy;
-    this.physics(dt, dashing || this.state === "sweep" ? 0 : friction, dashing ? 0 : this.airFloat > 0 ? 0.32 : 1, this.state === "free" ? this.freeStep : undefined);
-    if (dashing) this.coreEffects.dashStep(this.prevX);
+    this.physics(dt, dashing || this.state === "sweep" ? 0 : friction, dashing ? 0 : this.airFloat > 0 ? 0.32 : 1,
+      this.dashStep ?? (this.state === "free" ? this.freeStep : undefined), Math.max(0, dt - this.dashFlight));
+    if (this.dashFlight > 0) this.coreEffects.dashStep(this.prevX);
     if (airborne && this.onGround && !this.locked) {
       this.coreEffects.land(this.anim.prePhysicsVy);
       if (this.airStrike && this.state === "attack" && this.meleeAt >= 0) {
@@ -446,11 +451,21 @@ export class Hero extends Actor {
           this.startBasic(true);
           return;
         }
+        {
+          const before = Math.max(0, this.stateTime - this.scene.dt);
+          const after = Math.min(DASH_TIME, this.stateTime);
+          this.advanceDash(before, after);
+        }
         if (done) {
+          const traveled = this.dashStep ?? 0;
+          const flight = this.dashFlight;
+          const tail = Math.max(0, this.scene.dt - flight);
           this.setState("free", 0);
-          this.freeMove();
-        } else {
-          this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed * dashSpeedAt(this.stateTime / this.stateDuration);
+          this.dashStep = undefined;
+          this.dashFlight = 0;
+          this.freeMove(tail);
+          this.dashStep = traveled + (this.dashStep ?? this.freeStep ?? this.vx * tail);
+          this.dashFlight += flight;
         }
         return;
       case "sweep":
@@ -534,7 +549,7 @@ export class Hero extends Actor {
     }
   }
 
-  private freeMove() {
+  private freeMove(dt = this.scene.dt) {
     const axis = this.controls.axisX();
     const dir = Math.sign(axis);
     const from = this.vx;
@@ -549,15 +564,14 @@ export class Hero extends Actor {
         this.impulse(0.95, 1.04);
       }
     }
-    const dt = this.scene.dt;
     this.vx = expDecay(from, target, accel, dt);
     this.freeStep = target * dt + (from - this.vx) / accel;
     if (dir !== 0) this.facing = dir;
 
     this.tryJump();
-    if (this.tryDash()) return;
+    if (this.tryDash(dt)) return;
 
-    this.comboWindow -= this.scene.dt;
+    this.comboWindow -= dt;
     if (this.comboWindow <= 0) this.comboStep = 0;
 
     if (this.take("ultimate")) this.tryCast("ultimate", this.aerialLink);
@@ -606,20 +620,28 @@ export class Hero extends Actor {
     return true;
   }
 
-  private tryDash() {
+  private advanceDash(from: number, to: number) {
+    const speed = this.facing * DASH_SPEED * this.coreEffects.dashSpeed;
+    this.dashStep = speed * DASH_TIME * dashTravelBetween(from / DASH_TIME, to / DASH_TIME);
+    this.dashFlight = to - from;
+    this.vx = speed * dashSpeedAt(to / DASH_TIME);
+  }
+
+  private tryDash(dt = this.scene.dt) {
     if (this.cooldowns.dash > 0 || !this.take("dash")) return false;
     const dir = Math.sign(this.controls.axisX());
     if (dir !== 0) this.facing = dir;
     this.cooldowns.dash = 0.55 * this.mods.dashCooldown * this.coreEffects.dashRecovery;
     const dodgeWindow = getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" ? "normal" : undefined).dodgeWindowMult;
     this.invuln = Math.max(this.invuln, (DASH_TIME + 0.06) * dodgeWindow + this.coreEffects.dashImmunity);
-    this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed * dashSpeedAt(0);
     this.vy = 0;
     this.dodgeRegistered = false;
     this.coreEffects.beginDash();
     this.trailDistance = TRAIL_SPACING * 0.6;
     this.queuedBasic = false;
     this.setState("dash", DASH_TIME);
+    this.stateTime = Math.min(dt, DASH_TIME);
+    this.advanceDash(0, this.stateTime);
     if (this.locomotion) this.locomotionCues.mark("dash", this.x - this.facing * 12, this.y - (this.onGround ? 19 : 62), this.facing, 1);
     this.scene.resonance.spend(this, "dash");
     this.impulse(1.16, 0.89);
@@ -1368,8 +1390,8 @@ export class Hero extends Actor {
     const pose = this.resolvePose(frames, touchdown);
     const key = this.poseKey(pose);
     const poseFamily = this.state === "free" || this.state === "dash" ? pose.replace(/_\d+$/, "") : "";
-    const turnTarget = this.state === "free" && speed > 86 ? Math.sign(this.vx) || this.facing : this.facing;
-    a.turn = expDecay(a.turn, turnTarget, 32, dt);
+    const turnTarget = this.state === "free" && speed > 50 ? Math.sign(this.vx) || this.facing : this.facing;
+    a.turn = expDecay(a.turn, turnTarget, 25, dt);
     const finisher = this.equipmentEffects.bossUltimate?.pose ?? this.sampleFinisher();
     const sign = finisher?.facing ?? (this.state === "free" ? Math.sign(a.turn) || this.facing : this.facing);
     const flip = (sign < 0) !== artFacesLeft(key);
@@ -1389,7 +1411,7 @@ export class Hero extends Actor {
       a.lastKey = key;
     }
 
-    const turnScale = 0.93 + 0.07 * Math.abs(a.turn);
+    const turnScale = 0.88 + 0.12 * Math.abs(a.turn);
     const ax = this.rigSkinKey ? heroRigAnchor(key) : anchorX(key);
     this.sprite.setFlipX(flip).setOrigin(flip ? 1 - ax : ax, 1);
 
@@ -1476,8 +1498,9 @@ export class Hero extends Actor {
       this.blendSprite.setVisible(false);
     }
 
-    this.ribbonStrength = this.dead || this.locked ? 0 : this.state === "dash" ? unit(speed / DASH_SPEED)
-      : this.state === "free" && !grounded ? 0.46 * Math.exp(-a.launchAge * 8) : 0;
+    this.ribbonStrength = this.dead || this.locked ? 0 : this.state === "dash" ? unit(speed / (DASH_SPEED * 0.88))
+      : this.state === "free" && !grounded ? 0.52 * Math.exp(-a.launchAge * 6)
+        : running ? 0.22 * unit((speed - 110) / 250) : 0;
     const ribbonY = this.y - (this.locomotion?.style === "shadow" ? 68 : this.locomotion?.style === "furnace" ? 43 : 52);
     this.travelRibbon.update(this.x, ribbonY, this.ribbonStrength, dt);
     this.drawProceduralRig(t, yOff, grounded, ribbonY);
@@ -1517,7 +1540,7 @@ export class Hero extends Actor {
     back.clear();
     front.clear();
     const camLeft = this.scene.cameras.main.scrollX;
-    if (this.dead || this.x < camLeft - 140 || this.x > camLeft + 1420) return;
+    if (this.dead || this.x < camLeft - 140 || this.x > this.scene.cameras.main.worldView.right + 140) return;
 
     const dir = this.facing;
     const main = this.pal.main;

@@ -152,6 +152,12 @@ body.mobile-ui .stage {
   box-shadow: none;
 }
 
+@media (orientation: landscape) {
+  body.mobile-ui .game-shell { padding: 0; }
+  body.mobile-ui .stage { width: 100%; height: 100%; aspect-ratio: auto; }
+  body.mobile-ui #gameMount canvas { width: 100% !important; height: 100% !important; margin: 0 !important; }
+}
+
 body.mobile-ui:is([data-scene="game"], [data-scene="training"]):not([data-overlay="open"]) .touch-controls {
   position: fixed;
   inset: 0;
@@ -161,9 +167,9 @@ body.mobile-ui:is([data-scene="game"], [data-scene="training"]):not([data-overla
 }
 
 body.mobile-ui {
-  --touch-size: clamp(48px, 15dvh, 64px);
-  --stick-size: clamp(88px, 29dvh, 124px);
-  --touch-gap: clamp(4px, 1.45dvh, 8px);
+  --touch-size: clamp(44px, 13dvh, 57px);
+  --stick-size: clamp(75px, 24dvh, 99px);
+  --touch-gap: clamp(4px, 1.25dvh, 7px);
   --touch-left: max(8px, var(--safe-left));
   --touch-right: max(8px, var(--safe-right));
   --touch-bottom: max(7px, var(--safe-bottom));

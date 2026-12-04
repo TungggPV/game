@@ -61,7 +61,9 @@ export function paintStageMid(c: Brush, id: ArenaThemeId) {
         line(c, [[x - 9, floor - 7], [x - 6, y + 13], [x + 10, y - 7], [x + 92, y - 7]], metal);
         line(c, [[x + 27, y - 2], [x + 80, y - 2]], accent, 3);
         line(c, [[x + 48, y - 1], [x + 80, y - 1]], light);
-        glow(c, x + 59, y + 8, 90, 100, bloom);
+        glow(c, x + 59, y + 10, 101, 115, bloom);
+        polygon(c, [[x + 46, y + 3], [x + 82, y + 3], [x + 160, floor], [x + 21, floor]],
+          vertical(c, y + 3, floor, [[0, "rgba(112,231,250,.14)"], [0.45, "rgba(41,176,214,.06)"], [1, "transparent"]]));
       }
       c.fillStyle = edge;
       c.fillRect(0, floor - 32, MID_WIDTH, 10);
@@ -218,11 +220,12 @@ export function paintStageGrade(c: Brush, id: ArenaThemeId) {
   const height = GAME_HEIGHT + 2 * STAGE_BLEED;
   const lower = DECK_TOP + STAGE_BLEED;
   const { haze } = ARENA_LOOKS[id];
+  const city = id === "city";
   c.fillStyle = vertical(c, 0, lower, [
-    [0, "rgba(3, 7, 15, .88)"],
-    [0.27, "rgba(4, 9, 17, .43)"],
-    [0.55, "rgba(4, 9, 17, .22)"],
-    [0.84, "rgba(4, 9, 17, .30)"],
+    [0, city ? "rgba(4, 11, 20, .68)" : "rgba(3, 7, 15, .79)"],
+    [0.27, city ? "rgba(12, 22, 34, .27)" : "rgba(4, 9, 17, .39)"],
+    [0.55, "rgba(4, 9, 17, .13)"],
+    [0.84, "rgba(4, 9, 17, .21)"],
     [1, haze],
   ]);
   c.fillRect(0, 0, width, height);
@@ -233,7 +236,7 @@ export function paintStageGrade(c: Brush, id: ArenaThemeId) {
   c.scale(1, 0.76);
   const vignette = c.createRadialGradient(0, 0, width * 0.15, 0, 0, width * 0.57);
   vignette.addColorStop(0, "transparent");
-  vignette.addColorStop(1, "rgba(1, 5, 11, .64)");
+  vignette.addColorStop(1, "rgba(1, 5, 11, .46)");
   c.fillStyle = vignette;
   c.fillRect(-width / 2, -height / 1.52, width, height / 0.76);
   c.restore();
@@ -256,6 +259,15 @@ export function paintStageDeck(c: Brush, id: ArenaThemeId) {
     line(c, [[x + 16, 0], [x + 77, face]], metal);
     line(c, [[x + 88, 9], [x + 126, 9], [x + 137, 26]], accent, 2);
     glow(c, x + 114, 12, 70, 10, bloom);
+    if (id === "city" || id === "orbit" || id === "forge") {
+      const accentLight = id === "city" && x % 384 === 0 ? "rgba(216,99,226,.21)" : bloom;
+      glow(c, x + 121, contact - 8, 108, 14, accentLight);
+      line(c, [[x + 78, contact - 9], [x + 117, contact - 9]], accent, 1.5);
+      line(c, [[x + 82, contact - 9], [x + 102, contact - 9]], light);
+      c.globalAlpha = 0.33;
+      for (let t = x + 29; t < x + 181; t += 17) line(c, [[t, contact + 31], [t + 6, contact + 31]], metal);
+      c.globalAlpha = 1;
+    }
     line(c, [[x + 25, contact + 15], [x + 45, contact + 15]], metal, 2);
     line(c, [[x + 32, contact + 23], [x + 54, contact + 23]], metal);
     line(c, [[x + 128, contact + 23], [x + 162, contact + 23]], metal);

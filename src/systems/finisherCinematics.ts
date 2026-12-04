@@ -138,10 +138,11 @@ export class FinisherShot {
     private readonly dir: number,
     private readonly restingZoom: number,
     private readonly strength: number,
+    private readonly aspect = () => 1,
   ) {
     this.followX = camera.scrollX;
     this.followY = camera.scrollY;
-    this.startingZoom = camera.zoom;
+    this.startingZoom = camera.zoomY;
   }
 
   release(aim: { x: number; y: number }, connected: boolean) {
@@ -166,7 +167,8 @@ export class FinisherShot {
     const read = (key: keyof View) => this.released ? lerp(contact[key], follow[key], sweep) : lerp(charge[key], contact[key], sweep);
     const framing = weight * strength;
     const zoom = this.released ? this.restingZoom : this.startingZoom;
-    camera.setZoom(lerp(zoom, this.restingZoom + read("zoom"), framing));
+    const nextZoom = lerp(zoom, this.restingZoom + read("zoom"), framing);
+    camera.setZoom(nextZoom / this.aspect(), nextZoom);
     camera.setRotation(read("roll") * this.dir * framing);
     const x = lerp(hero.cx, aim.x, read("focus")) + read("x") * this.dir;
     const y = lerp(hero.cy, aim.y, read("focus")) + read("y");
@@ -180,6 +182,6 @@ export class FinisherShot {
   }
 
   restore() {
-    this.camera.setZoom(this.restingZoom).setRotation(0).setScroll(this.followX, this.followY);
+    this.camera.setZoom(this.restingZoom / this.aspect(), this.restingZoom).setRotation(0).setScroll(this.followX, this.followY);
   }
 }

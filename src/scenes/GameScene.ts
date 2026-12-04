@@ -20,7 +20,7 @@ import { FINISHER_CINEMATICS, FinisherShot } from "../systems/finisherCinematics
 import { EventCallbacks } from "../systems/callbacks";
 import { CombatSystem } from "../systems/combat";
 import { CampaignCircuit } from "../systems/CampaignCircuit";
-import { BotControls, consumeTouch, type Controls, PlayerControls, setSceneFlag } from "../systems/controls";
+import { BotControls, consumeTouch, type Controls, isMobileUi, PlayerControls, setSceneFlag } from "../systems/controls";
 import { FieldSystem } from "../systems/fields";
 import { Fx, type Palette } from "../systems/Fx";
 import { ForgeRun } from "../systems/ForgeRun";
@@ -97,6 +97,7 @@ export class GameScene extends Phaser.Scene {
   handicaps?: [number, number];
   activeModifier: "none" | "fast" | "lava" | "no_heal" | "double_shot" = "none";
   framePacer = new FramePacer();
+  viewportAspect = 1;
 
   // Subsystems
   combatSys!: CombatSystem;
@@ -218,14 +219,18 @@ export class GameScene extends Phaser.Scene {
     this.geyserTimer = 4;
     this.voidPullTimer = 11;
     this.stormTimer = 9;
-    this.framePacer = new FramePacer();
+    this.framePacer = new FramePacer(isMobileUi() ? 0.82 : 1);
   }
 
   create() {
-    setSceneFlag("game");
+    setSceneFlag(this.mode === "training" ? "training" : "game");
+    this.cameras.main.setScroll(0, isMobileUi() ? 10 : 0);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.fitBattleCamera, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fitBattleCamera, this));
     registerVfxShaders(this);
-    this.postFx = installCombatPostFX(this);
-    this.fx = new Fx(this);
+    // Preserve the cheaper world-space flashes and trails when the phone fills its wide viewport.
+    this.postFx = isMobileUi() ? undefined : installCombatPostFX(this);
+    this.fx = new Fx(this, this.restingZoom, () => this.viewportAspect);
     this.resonance = new Resonance(this);
     this.combatSys = new CombatSystem(this);
     this.circuit = new CampaignCircuit(this);
@@ -236,7 +241,6 @@ export class GameScene extends Phaser.Scene {
     this.pickupSys = new PickupSystem(this);
     this.callbacks = new EventCallbacks(this);
 
-    if (this.mode === "coop") this.cameras.main.setZoom(0.9);
     if (this.mode === "pk" || this.mode === "training") this.buildWorld();
 
     const count = this.mode === "coop" || this.mode === "pk" ? 2 : 1;
@@ -329,7 +333,7 @@ export class GameScene extends Phaser.Scene {
       this.echo = new EchoRun(this);
       this.echoArt = new EchoStageArt(this);
     }
-    this.cameras.main.setBounds(0, 0, this.worldWidth, GAME_HEIGHT);
+    this.fitBattleCamera();
     this.cameras.main.setBackgroundColor(stage.floor);
     this.buildFloorLighting();
 
@@ -359,6 +363,23 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  private get restingZoom() {
+    if (this.mode === "coop") return isMobileUi() ? 0.96 : 0.9;
+    return isMobileUi() ? 1.12 : 1;
+  }
+
+  protected fitBattleCamera() {
+    const cam = this.cameras.main;
+    const bounds = this.scale.canvasBounds;
+    this.viewportAspect = bounds.height > 0 && bounds.width > 0 ? bounds.width * GAME_HEIGHT / (bounds.height * cam.width) : 1;
+    if (!this.finisherShot) cam.setZoom(this.restingZoom / this.viewportAspect, this.restingZoom);
+    const visibleWidth = cam.width * this.viewportAspect / this.restingZoom;
+    const margin = Math.max(0, (visibleWidth - this.worldWidth) / 2);
+    cam.setBounds(-margin, 0, this.worldWidth + margin * 2, GAME_HEIGHT);
+    if (this.mode === "rift" && !this.finisherShot) cam.scrollX = (this.worldWidth - cam.width) / 2;
+    this.backdrop?.resize(cam.width, this.viewportAspect);
   }
 
   private buildFloorLighting() {
@@ -395,7 +416,8 @@ export class GameScene extends Phaser.Scene {
     this.finisherShot?.restore();
     this.fx.setFinisherCameraActive(true);
     const coop = this.mode === "coop";
-    this.finisherShot = new FinisherShot(this.cameras.main, hero, id, aim, dir, coop ? 0.9 : 1, coop ? 0.65 : 1);
+    this.finisherShot = new FinisherShot(this.cameras.main, hero, id, aim, dir, this.restingZoom, coop ? 0.65 : 1,
+      () => this.viewportAspect);
   }
 
   finishFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, connected: boolean) {
@@ -475,7 +497,7 @@ export class GameScene extends Phaser.Scene {
     this.waveIndex = run.cleared;
     this.arenaMin = 0;
     this.arenaMax = ARENA_WIDTH;
-    this.cameras.main.setScroll(0, 0);
+    this.cameras.main.setScroll(0, isMobileUi() ? 10 : 0);
     this.buildWorld();
     const hero = this.heroes[0];
     hero.x = 192;
@@ -1251,7 +1273,7 @@ export class GameScene extends Phaser.Scene {
           this.arenaMin = nextMin;
           this.arenaMax = nextMin + ARENA_WIDTH;
           if (this.mode === "endless") {
-            this.cameras.main.setBounds(0, 0, this.worldWidth, GAME_HEIGHT);
+            this.fitBattleCamera();
           }
           this.waveIndex += 1;
           this.events.emit("go", false);
@@ -1282,7 +1304,7 @@ export class GameScene extends Phaser.Scene {
 
   private updateCamera(dt: number) {
     const shot = this.finisherShot;
-    if (!shot && this.mode === "rift") return;
+    if (!shot && this.mode === "rift" && !isMobileUi()) return;
     const cam = this.cameras.main;
     const alive = this.heroes.filter((h) => !h.dead);
     const avgVx = alive.length > 0 ? alive.reduce((s, h) => s + h.vx, 0) / alive.length : 0;
@@ -1292,17 +1314,18 @@ export class GameScene extends Phaser.Scene {
     this.camAdvance = expDecay(this.camAdvance, advancing ? 1 : 0, 6, dt);
 
     const avg = alive.length > 0 ? alive.reduce((s, h) => s + h.x, 0) / alive.length : this.arenaMin + ARENA_WIDTH * 0.5;
-    const maxScroll =
-      advancing
-        ? Math.max(this.arenaMin, Math.min(this.worldWidth - GAME_WIDTH, this.arenaMin + ARENA_WIDTH))
-        : Math.max(this.arenaMin, this.arenaMax - GAME_WIDTH);
-    const desired = avg - GAME_WIDTH * (0.48 - this.camAdvance * 0.15) + this.camLookAhead;
-    const target = Phaser.Math.Clamp(desired, this.arenaMin, maxScroll);
+    const halfView = cam.width * this.viewportAspect / (2 * this.restingZoom);
+    const end = advancing ? Math.min(this.worldWidth, this.arenaMax + ARENA_WIDTH) : this.arenaMax;
+    const midpoint = (this.arenaMin + end) / 2;
+    const minCenter = Math.min(midpoint, this.arenaMin + halfView);
+    const maxCenter = Math.max(midpoint, end - halfView);
+    const desiredCenter = avg + halfView * (0.04 + this.camAdvance * 0.30) + this.camLookAhead;
+    const target = Phaser.Math.Clamp(desiredCenter, minCenter, maxCenter) - cam.width / 2;
     if (!shot) {
       cam.scrollX = expDecay(cam.scrollX, target, 7.6, dt);
       return;
     }
-    if (this.mode !== "rift") shot.followX = expDecay(shot.followX, target, 7.6, dt);
+    if (this.mode !== "rift" || isMobileUi()) shot.followX = expDecay(shot.followX, target, 7.6, dt);
     if (shot.step(dt)) {
       shot.restore();
       this.finisherShot = undefined;
@@ -1358,8 +1381,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateFloorLighting() {
-    const camLeft = this.cameras.main.scrollX;
-    const camRight = camLeft + GAME_WIDTH;
+    const { left: camLeft, right: camRight } = this.cameras.main.worldView;
 
     const reflectionAlpha = this.backdrop?.reflectionAlpha ?? 0.1;
     let rIdx = 0;

@@ -149,7 +149,7 @@ export class TrainingScene extends GameScene {
 
   private setupDojoArena() {
     // High-tech matrix training background
-    this.cameras.main.setBounds(0, 0, ARENA_WIDTH, GAME_HEIGHT);
+    this.fitBattleCamera();
     this.arenaMin = 0;
     this.arenaMax = ARENA_WIDTH;
 
@@ -205,12 +205,19 @@ export class TrainingScene extends GameScene {
     this.setupTrainingUI();
     this.dojoHud = this.add.layer(this.children.getChildren().filter((object) => !world.has(object)));
     this.cameras.main.ignore(this.dojoHud);
-    const camera = this.cameras.add(0, 0, GAME_WIDTH, GAME_HEIGHT, false, "dojoHud");
+    const fit = () => {
+      const width = this.scale.gameSize.width;
+      camera.setSize(width, GAME_HEIGHT).setZoom(1 / this.viewportAspect, 1).setScroll((GAME_WIDTH - width) / 2, 0);
+    };
+    const camera = this.cameras.add(0, 0, this.scale.gameSize.width, GAME_HEIGHT, false, "dojoHud");
+    fit();
+    this.scale.on(Phaser.Scale.Events.RESIZE, fit);
     this.dojoCamera = camera;
     camera.ignore([...world]);
     const hideWorldObject = (object: Phaser.GameObjects.GameObject) => camera.ignore(object);
     this.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, hideWorldObject);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, fit);
       this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, hideWorldObject);
     });
   }

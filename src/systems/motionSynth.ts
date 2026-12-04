@@ -367,8 +367,12 @@ export class FramePacer {
   private sampleTimer = 0;
   private balanced = false;
   private limited = false;
-  particleBudgetScale = 1;
+  particleBudgetScale: number;
   avgFps = 60;
+
+  constructor(private readonly particleCeiling = 1) {
+    this.particleBudgetScale = particleCeiling;
+  }
 
   record(deltaMs: number) {
     const delta = Math.min(deltaMs, 55);
@@ -381,6 +385,6 @@ export class FramePacer {
     }
     if (this.averageMs > 21.5) this.limited = true;
     else if (this.averageMs < 18.2) this.limited = false;
-    this.particleBudgetScale = this.balanced || this.limited ? 0.62 : 1;
+    this.particleBudgetScale = this.balanced || this.limited ? Math.min(0.62, this.particleCeiling) : this.particleCeiling;
   }
 }

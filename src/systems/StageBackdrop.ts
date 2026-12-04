@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, GAME_HEIGHT, GAME_WIDTH, GROUND_Y } from "../config/constants";
 import { ARENA_LOOKS, type ArenaThemeId } from "../config/stageThemes";
+import { isMobileUi } from "./controls";
 import { loadSettings } from "./settings";
 import {
   DECK_HEIGHT, DECK_TOP, DECK_WIDTH, MID_HEIGHT, MID_WIDTH, STAGE_BLEED,
@@ -8,7 +9,7 @@ import {
 } from "./stageArt";
 
 type Painter = (ctx: CanvasRenderingContext2D, id: ArenaThemeId) => void;
-type Strip = { tiles: Phaser.GameObjects.Image[]; width: number; parallax: number };
+type Strip = { tiles: Phaser.GameObjects.Image[]; key: string; y: number; depth: number; width: number; parallax: number };
 type Mote = { image: Phaser.GameObjects.Image; offset: number; x: number; y: number; speed: number };
 
 const fract = (value: number) => value - Math.floor(value);
@@ -21,6 +22,10 @@ export class StageBackdrop {
   private readonly trail: Phaser.GameObjects.Image[] = [];
   private readonly haze: Phaser.GameObjects.Image[] = [];
   private vista?: Phaser.GameObjects.Image;
+  private wall?: Phaser.GameObjects.Rectangle;
+  private grade?: Phaser.GameObjects.Image;
+  private viewport = 0;
+  private left = 0;
 
   get reflectionAlpha() { return ARENA_LOOKS[this.theme].reflection; }
 
@@ -31,26 +36,23 @@ export class StageBackdrop {
         GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED,
         Phaser.Display.Color.HexStringToColor(look.edge).color,
       );
-      this.objects.push(wall.setScrollFactor(0).setDepth(DEPTH.bg));
+      this.wall = wall.setScrollFactor(0).setDepth(DEPTH.bg);
+      this.objects.push(this.wall);
     } else {
       const centerY = GAME_HEIGHT / 2 + (theme === "void" ? 44 : theme === "rift" ? 23 : 0);
       this.vista = this.image(GAME_WIDTH / 2, centerY, vistaKey, DEPTH.bg);
-      const scale = theme === "forge" || theme === "echo"
-        ? Math.max((GAME_WIDTH + 58) / this.vista.width, (GAME_HEIGHT + 32) / this.vista.height)
-        : 1.34;
-      this.vista.setScale(scale);
     }
 
     if (theme !== "echo") {
       const gradeKey = this.texture("grade", GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED, paintStageGrade);
-      this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0);
+      this.grade = this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0);
       const midKey = this.texture("mid", MID_WIDTH, MID_HEIGHT, paintStageMid);
       this.strip(midKey, MID_WIDTH, -STAGE_BLEED, DEPTH.bg + 2, 0.4);
     }
     const deckKey = this.texture("deck", DECK_WIDTH, DECK_HEIGHT, paintStageDeck);
     this.strip(deckKey, DECK_WIDTH, DECK_TOP, DEPTH.floor, 1);
 
-    const high = loadSettings().graphicsQuality === "high";
+    const high = loadSettings().graphicsQuality === "high" && !isMobileUi();
     if (theme !== "dojo") {
       for (let i = 0; i < (high ? 3 : 2); i++) {
         const tint = theme === "forge" && i === 0 ? 0x5ad9df : look.particle;
@@ -81,6 +83,7 @@ export class StageBackdrop {
         .setTint(look.particle).setDisplaySize(122, 8).setBlendMode(Phaser.BlendModes.ADD).setVisible(false));
     }
     const camera = scene.cameras.main;
+    this.resize(camera.width);
     this.update(camera.clampX(camera.scrollX), scene.time.now / 1000, false);
   }
 
@@ -101,39 +104,61 @@ export class StageBackdrop {
   }
 
   private strip(key: string, width: number, y: number, depth: number, parallax: number) {
-    const count = Math.ceil((GAME_WIDTH + 2 * STAGE_BLEED) / width) + 1;
-    const tiles = Array.from({ length: count }, () =>
-      this.image(0, y, key, depth).setOrigin(0).setScrollFactor(0, 1),
-    );
-    this.strips.push({ tiles, width, parallax });
+    this.strips.push({ tiles: [], key, y, depth, width, parallax });
+  }
+
+  resize(cameraWidth: number, aspect = 1) {
+    const width = Math.ceil(cameraWidth * Math.max(1, aspect));
+    const left = (cameraWidth - width) / 2;
+    if (width === this.viewport && left === this.left) return;
+    this.viewport = width;
+    this.left = left;
+    this.wall?.setX(cameraWidth / 2).setSize(width + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED);
+    this.grade?.setX(left - STAGE_BLEED).setDisplaySize(width + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED);
+    if (this.vista) {
+      const compactTheme = this.theme === "echo" || this.theme === "forge";
+      const cover = (width + (compactTheme ? 58 : 220)) / this.vista.width;
+      const vertical = (GAME_HEIGHT + 36) / this.vista.height;
+      this.vista.setScale(Math.max(cover, vertical, compactTheme ? 0 : 1.34));
+    }
+    for (const strip of this.strips) {
+      const count = Math.ceil((width + 2 * STAGE_BLEED) / strip.width) + 1;
+      while (strip.tiles.length < count) {
+        strip.tiles.push(this.image(0, strip.y, strip.key, strip.depth).setOrigin(0).setScrollFactor(0, 1));
+      }
+      strip.tiles.forEach((tile, i) => tile.setVisible(i < count));
+    }
   }
 
   update(scrollX: number, seconds: number, advancing: boolean) {
+    const width = this.viewport;
+    const left = this.left;
     if (this.vista) {
       const drift = Math.tanh((scrollX - GAME_WIDTH * 0.63) / GAME_WIDTH) * 122;
-      this.vista.x = GAME_WIDTH / 2 - (this.theme === "forge" || this.theme === "echo" ? drift * 0.12 : drift);
+      this.vista.x = left + width / 2 - (this.theme === "forge" || this.theme === "echo" ? drift * 0.12 : drift * 0.78);
     }
 
     for (const { tiles, parallax, width } of this.strips) {
-      const x = -fract((scrollX * parallax - STAGE_BLEED) / width) * width - STAGE_BLEED;
-      for (let i = 0; i < tiles.length; i++) tiles[i].x = x + i * width;
+      const x = left - fract((scrollX * parallax - STAGE_BLEED + left) / width) * width - STAGE_BLEED;
+      for (let i = 0; i < tiles.length; i++) if (tiles[i].visible) tiles[i].x = x + i * width;
     }
 
     for (const mote of this.motes) {
       const travel = fract(seconds * mote.speed + mote.offset);
       const fade = Math.sin(travel * Math.PI);
-      const x = mote.x - 60 - scrollX * 0.14;
+      const spread = width + 120;
+      const x = mote.x * spread / (GAME_WIDTH + 120) - 60 - scrollX * 0.14;
       if (this.theme === "city") {
         const rain = fract(seconds * mote.speed * 2.4 + mote.offset);
-        mote.image.setPosition(fract((x - rain * 94) / (GAME_WIDTH + 120)) * (GAME_WIDTH + 120) - 60, 108 + rain * 412)
+        mote.image.setPosition(left + fract((x - rain * 94) / spread) * spread - 60, 108 + rain * 412)
           .setAlpha(0.11 + Math.sin(rain * Math.PI) * 0.13);
       } else if (this.theme === "orbit") {
-        mote.image.setPosition(fract((x + travel * 180) / (GAME_WIDTH + 120)) * (GAME_WIDTH + 120) - 60, mote.y - travel * 58)
+        mote.image.setPosition(left + fract((x + travel * 180) / spread) * spread - 60, mote.y - travel * 58)
           .setAlpha(fade * 0.27);
       } else {
         const drift = Math.sin(seconds * 0.9 + mote.x) * 20;
         const startY = this.theme === "lava" ? DECK_TOP + 10 : mote.y + 185;
-        mote.image.setPosition(fract((x + drift) / (GAME_WIDTH + 120)) * (GAME_WIDTH + 120) - 60, startY - travel * 222)
+        mote.image.setPosition(left + fract((x + drift) / spread) * spread - 60, startY - travel * 222)
           .setAlpha(fade * (this.theme === "lava" ? 0.46 : 0.27));
       }
     }
@@ -142,10 +167,10 @@ export class StageBackdrop {
       const streak = this.trail[i].setVisible(advancing);
       if (!advancing) continue;
       const progress = fract(seconds * 0.86 + i * 0.173);
-      streak.setX(GAME_WIDTH + 135 - progress * (GAME_WIDTH + 270)).setAlpha(Math.sin(progress * Math.PI) * 0.2);
+      streak.setX(left + width + 135 - progress * (width + 270)).setAlpha(Math.sin(progress * Math.PI) * 0.2);
     }
     this.haze.forEach((haze, i) => {
-      haze.x = 118 + i * 460 + Math.sin(seconds * 0.29 + i * 1.8) * 122;
+      haze.x = left + 118 + i * (width - 220) / Math.max(1, this.haze.length - 1) + Math.sin(seconds * 0.29 + i * 1.8) * 122;
       haze.y = DECK_TOP - 7 + Math.cos(seconds * 0.57 + i * 1.7) * 12;
       haze.alpha = (this.theme === "forge" || this.theme === "lava" ? 0.17 : 0.095) + Math.sin(seconds * 0.82 + i) * 0.032;
     });

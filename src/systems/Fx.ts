@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/constants";
+import { DEPTH, FONT, GAME_HEIGHT, GROUND_Y, hex } from "../config/constants";
 import { addImg, hasTex, setTex, texRef } from "./assets";
 import { loadSettings } from "./settings";
 import { COMBAT_POST_FX_KEY, CombatPostFXPipeline, isWebGLScene } from "./shaders";
@@ -42,7 +42,7 @@ export class Fx {
   private lastImpactFrameAt = -1000;
   private spellFx: SpellFx;
 
-  constructor(private scene: Phaser.Scene) {
+  constructor(private scene: Phaser.Scene, private readonly restingZoom = 1, private readonly aspect = () => 1) {
     this.spellFx = new SpellFx(scene);
     for (let i = 0; i < 40; i += 1) {
       const t = this.scene.add
@@ -61,6 +61,9 @@ export class Fx {
     }
   }
 
+  private get viewWidth() { return this.scene.cameras.main.width * Math.max(1, this.aspect()); }
+  private get viewCenterX() { return this.scene.cameras.main.width / 2; }
+
   spell(request: SpellRequest) {
     this.spellFx.spawn(request);
   }
@@ -73,8 +76,9 @@ export class Fx {
 
   shockwaveDistort(worldX: number, worldY: number, strength = 0.024, duration = 0.36) {
     const cam = this.scene.cameras.main;
-    const sx = (worldX - cam.scrollX) / GAME_WIDTH;
-    const sy = 1 - (worldY - cam.scrollY) / GAME_HEIGHT;
+    const view = cam.worldView;
+    const sx = (worldX - view.left) / Math.max(1, view.width);
+    const sy = 1 - (worldY - view.top) / Math.max(1, view.height);
     this.postFx()?.triggerShockwave(sx, sy, strength, duration);
   }
 
@@ -715,7 +719,7 @@ export class Fx {
 
   flash(color = 0xffffff, duration = 140, alpha = 0.24) {
     const overlay = this.scene.add
-      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 1.1, GAME_HEIGHT * 1.1, color, alpha)
+      .rectangle(this.viewCenterX, GAME_HEIGHT / 2, this.viewWidth * 1.2, GAME_HEIGHT * 1.2, color, alpha)
       .setScrollFactor(0)
       .setBlendMode(ADD)
       .setDepth(DEPTH.fx + 8);
@@ -737,11 +741,11 @@ export class Fx {
     this.chromaticHit(0.008, 0.16);
 
     const shade = this.scene.add
-      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 1.1, GAME_HEIGHT * 1.1, 0x02040a, 0.32)
+      .rectangle(this.viewCenterX, GAME_HEIGHT / 2, this.viewWidth * 1.2, GAME_HEIGHT * 1.2, 0x02040a, 0.32)
       .setScrollFactor(0)
       .setDepth(DEPTH.fx + 8);
     const cut = this.scene.add
-      .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "streak")
+      .image(this.viewCenterX, GAME_HEIGHT / 2, "streak")
       .setScrollFactor(0)
       .setTint(accentColor)
       .setBlendMode(ADD)
@@ -764,8 +768,10 @@ export class Fx {
     if (this.finisherCameraActive) return;
     const cam = this.scene.cameras.main;
     this.scene.tweens.killTweensOf(cam);
-    cam.setZoom(1 + amount);
-    this.scene.tweens.add({ targets: cam, zoom: 1, duration, ease: "Cubic.easeOut" });
+    const aspect = this.aspect();
+    const hitZoom = this.restingZoom + amount;
+    cam.setZoom(hitZoom / aspect, hitZoom);
+    this.scene.tweens.add({ targets: cam, zoomX: this.restingZoom / aspect, zoomY: this.restingZoom, duration, ease: "Cubic.easeOut" });
   }
 
   /** Darken/tint the edges of the screen & trigger WebGL cinema grade while an ultimate plays. */
@@ -773,13 +779,13 @@ export class Fx {
     this.dim?.destroy();
     this.cinemaGrade(0.36, color, duration / 1000);
     const v = this.scene.add
-      .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "vignette")
+      .image(this.viewCenterX, GAME_HEIGHT / 2, "vignette")
       .setScrollFactor(0)
-      .setDisplaySize(GAME_WIDTH * 1.1, GAME_HEIGHT * 1.1)
+      .setDisplaySize(this.viewWidth * 1.1, GAME_HEIGHT * 1.1)
       .setTint(color)
       .setAlpha(0)
       .setDepth(DEPTH.fx - 5);
-    const shade = this.scene.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH * 1.2, GAME_HEIGHT * 1.2, 0x02040a, 0).setScrollFactor(0).setDepth(DEPTH.enemy - 1);
+    const shade = this.scene.add.rectangle(this.viewCenterX, GAME_HEIGHT / 2, this.viewWidth * 1.2, GAME_HEIGHT * 1.2, 0x02040a, 0).setScrollFactor(0).setDepth(DEPTH.enemy - 1);
     this.scene.tweens.add({ targets: v, alpha, duration: 120, yoyo: true, hold: duration, onComplete: () => v.destroy() });
     this.scene.tweens.add({ targets: shade, fillAlpha: 0.45, duration: 120, yoyo: true, hold: duration, onComplete: () => shade.destroy() });
     this.dim = v;
@@ -834,7 +840,7 @@ export class Fx {
 
   /** Camera-locked radial anime speed-lines around viewport edges (keeps center clear). */
   speedLines(color = 0x18e6ff, duration = 680, count = 26) {
-    const cx = GAME_WIDTH / 2;
+    const cx = this.viewCenterX;
     const cy = GAME_HEIGHT / 2;
     for (let i = 0; i < count; i += 1) {
       const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.14;
@@ -868,9 +874,9 @@ export class Fx {
   rimGlow(color: number, duration = 800, alpha = 0.42) {
     if (!this.scene.textures.exists("vignette")) return;
     const rim = this.scene.add
-      .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "vignette")
+      .image(this.viewCenterX, GAME_HEIGHT / 2, "vignette")
       .setScrollFactor(0)
-      .setDisplaySize(GAME_WIDTH * 1.15, GAME_HEIGHT * 1.15)
+      .setDisplaySize(this.viewWidth * 1.15, GAME_HEIGHT * 1.15)
       .setTint(color)
       .setBlendMode(ADD)
       .setAlpha(0)

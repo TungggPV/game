@@ -194,23 +194,25 @@ export abstract class Actor {
   protected abstract onHurt(hit: Hit, dealt: number): void;
   protected abstract die(hit: Hit): void;
 
-  protected physics(dt: number, friction: number, gravityScale = 1, horizontalStep?: number) {
+  protected physics(dt: number, friction: number, gravityScale = 1, horizontalStep?: number, verticalTime = dt) {
     if (!this.flying) {
       const gMultiplier = !this.onGround && this.hitstun > 0 ? 0.55 : 1;
       const gravity = GRAVITY * gMultiplier * gravityScale;
-      this.y += (this.vy + gravity * dt * 0.5) * dt;
-      this.vy += gravity * dt;
+      this.y += (this.vy + gravity * verticalTime * 0.5) * verticalTime;
+      this.vy += gravity * verticalTime;
       if (this.y >= GROUND_Y) {
         this.y = GROUND_Y;
         this.vy = 0;
       }
     }
-    if (friction > 0 && (this.onGround || this.flying)) {
+    if (horizontalStep !== undefined) {
+      this.x += horizontalStep;
+    } else if (friction > 0 && (this.onGround || this.flying)) {
       const drag = Math.exp(-friction * dt);
       this.x += this.vx * (1 - drag) / friction;
       this.vx *= drag;
     } else {
-      this.x += horizontalStep ?? this.vx * dt;
+      this.x += this.vx * dt;
     }
     const [minX, maxX] = this.scene.arenaBounds();
     this.x = Phaser.Math.Clamp(this.x, minX + this.bodyW * 0.3, maxX - this.bodyW * 0.3);

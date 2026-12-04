@@ -8,6 +8,14 @@ export function dashSpeedAt(progress: number) {
   return 1.10 - release * 0.66;
 }
 
+export function dashTravelBetween(from: number, to: number) {
+  const integral = (t: number) => {
+    const tail = unit((t - 0.38) / 0.62);
+    return 1.1 * unit(t) - 0.66 * 0.62 * tail ** 3 * (1 - tail / 2);
+  };
+  return integral(to) - integral(from);
+}
+
 /** Analytic spring, stable at uneven frame rates and under short hitstop. */
 export function settleScale(value: number, velocity: number, dt: number) {
   const stiffness = 21;

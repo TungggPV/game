@@ -152,6 +152,9 @@ export class UIScene extends Phaser.Scene {
   private skillCallouts: Record<number, Phaser.GameObjects.Container | undefined> = {};
   public activeCutin?: Phaser.GameObjects.Container;
   private switchingScene = false;
+  private wideHudInset = 0;
+  private hudSafeLeft = 0;
+  private hudSafeRight = 0;
 
   constructor() {
     super("ui");
@@ -181,6 +184,20 @@ export class UIScene extends Phaser.Scene {
     this.comboBarShown = 1;
     this.styleBarShown = 0;
     this.coopIndicators = [];
+    const resizeHud = () => {
+      const width = this.scale.gameSize.width;
+      const aspect = this.game_.viewportAspect;
+      this.wideHudInset = (width * aspect - GAME_WIDTH) / 2;
+      this.cameras.main.setZoom(1 / aspect, 1).setScroll((GAME_WIDTH - width) / 2, 0);
+      if (isMobileUi()) {
+        const style = getComputedStyle(document.body);
+        const scale = GAME_HEIGHT / Math.max(1, this.scale.canvasBounds.height);
+        this.hudSafeLeft = (parseFloat(style.getPropertyValue("--safe-left")) || 0) * scale;
+        this.hudSafeRight = (parseFloat(style.getPropertyValue("--safe-right")) || 0) * scale;
+      }
+    };
+    resizeHud();
+    this.scale.on(Phaser.Scale.Events.RESIZE, resizeHud);
 
     this.game_.heroes.forEach((h, i) => {
       this.panels.push(this.buildPanel(h, i));
@@ -199,7 +216,8 @@ export class UIScene extends Phaser.Scene {
       const op = this.game_.operation;
       const accent = op?.difficulty === "nightmare" ? op.rules.color
         : op?.definition.color ?? (rift ? RIFT_ACCENT : echo ? ECHO_ACCENT : this.game_.expedition ? EXPEDITION_COLOR : MINT);
-      plate(this.add.graphics(), 446, 16, 388, rift ? 72 : 59, accent);
+      const width = isMobileUi() ? 306 : 388;
+      plate(this.add.graphics(), (GAME_WIDTH - width) / 2, 16, width, rift ? 72 : 59, accent);
       if (rift) this.buildRiftHUD();
       if (echo) this.echoHud = new EchoHud(this);
     }
@@ -247,6 +265,7 @@ export class UIScene extends Phaser.Scene {
     ];
     handlers.forEach(([name, fn]) => ev.on(name, fn, this));
     this.events.once("shutdown", () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, resizeHud);
       handlers.forEach(([name, fn]) => ev.off(name, fn, this));
       setTouchOverlayHidden(false);
     });
@@ -352,7 +371,7 @@ export class UIScene extends Phaser.Scene {
         slots.push({ icon, baseScaleX, baseScaleY, sx, sy, cdMask, cdLine, cd, frame, ultHalo, slot });
       });
     } else {
-      root.setScale(1.18);
+      root.setScale(0.90);
     }
 
     const initHpRatio = Math.max(0, hero.hp / hero.maxHp);
@@ -750,7 +769,9 @@ export class UIScene extends Phaser.Scene {
     p.lastHp = h.hp;
     p.shakeX = expDecay(p.shakeX, 0, 18, dt);
     p.shakeY = expDecay(p.shakeY, 0, 18, dt);
-    p.root.setPosition(p.shakeX, p.shakeY);
+    const edge = !isMobileUi() ? 0 : h.index === 0 ? -this.wideHudInset + this.hudSafeLeft
+      : GAME_WIDTH * (1 - p.root.scaleX) + this.wideHudInset - this.hudSafeRight;
+    p.root.setPosition(edge + p.shakeX, p.shakeY);
 
     p.trail = expDecay(p.trail, ratio, 3.8, dt);
     if (p.trail < ratio) p.trail = ratio;
@@ -1053,7 +1074,8 @@ export class UIScene extends Phaser.Scene {
   // ---------- overlays ----------
 
   private dim() {
-    return this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x060b13, 0.85).setInteractive();
+    return this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, this.scale.gameSize.width * this.game_.viewportAspect,
+      GAME_HEIGHT, 0x060b13, 0.85).setInteractive();
   }
 
   private closeOverlay() {
