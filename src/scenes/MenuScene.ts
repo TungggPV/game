@@ -116,10 +116,14 @@ export class MenuScene extends Phaser.Scene {
     super("menu");
   }
 
-  create() {
+  create(data?: { openCraft?: boolean }) {
     setSceneFlag("menu");
     this.transitioning = false;
     this.mobileLobby = isMobileUi();
+    if (data?.openCraft) {
+      data.openCraft = false;
+      this.time.delayedCall(0, () => openPlayerPanel("craft", () => this.scene.restart()));
+    }
     if (this.mobileLobby) {
       mountMobileLobby(this, this);
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, unmountMobileLobby);

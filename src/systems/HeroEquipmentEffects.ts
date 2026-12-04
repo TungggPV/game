@@ -1,4 +1,5 @@
-import { EQUIPMENT_SETS, equipmentSetCounts, type EquipmentSet } from "../config/equipment";
+import { GROUND_Y } from "../config/constants";
+import { EQUIPMENT_SETS, LEGENDARY_ITEMS, equipmentSetCounts, type EquipmentSet } from "../config/equipment";
 import type { Actor, Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
@@ -21,46 +22,151 @@ export class HeroEquipmentEffects {
   private armedFor = 0;
   private orbitSerial = 0;
   private readonly orbitKeys = new Set<FlowKey>();
+  private readonly legendary: EquipmentSet[];
+  private readonly legendaryCooldown = { forge: 0, rift: 0, orbit: 0 };
+  private shieldFor = 0;
+  private fissure?: { x: number; time: number; stage: number; wave: number };
 
   constructor(private readonly scene: GameScene, private readonly hero: Hero) {
-    const counts = equipmentSetCounts(loadProgress().equipment);
+    const { equipment } = loadProgress();
+    const counts = equipmentSetCounts(equipment);
     this.set = scene.mode === "pk" ? undefined : KEYS.find((key) => counts[key] >= 2);
     this.full = !!this.set && counts[this.set] === 3;
+    this.legendary = scene.mode === "pk" ? [] : LEGENDARY_ITEMS
+      .filter((item) => equipment.equipped[item.slot] === item.id)
+      .map((item) => item.set);
   }
 
-  get color() { return this.set ? EQUIPMENT_SETS[this.set].color : 0xffffff; }
+  get color() {
+    const key = this.set ?? this.legendary[0];
+    return key ? EQUIPMENT_SETS[key].color : 0xffffff;
+  }
 
   get status() {
+    if (this.shieldFor > 0) return "KHIÊN ẢNH · ĐANG BẬT";
     if (this.set === "forge") return this.cooldown > 0 ? `DƯ NHIỆT · ${Math.ceil(this.cooldown)}s` : "DƯ NHIỆT · ĐÒN NẶNG";
     if (this.set === "rift") return this.armedFor > 0 ? "DẤU PHA · ĐÁNH NGAY" : "DẤU PHA · NÉ CHUẨN";
     if (this.set === "orbit") return `VỆ TINH · ${this.orbitKeys.size}/3`;
+    const key = this.legendary[0];
+    if (key) {
+      const name = { forge: "HỎA TÂM", rift: "KHIÊN ẢNH", orbit: "THIÊN ĐỈNH" }[key];
+      const cooldown = this.legendaryCooldown[key];
+      return cooldown > 0 ? `${name} · ${Math.ceil(cooldown)}s` : `${name} · SẴN SÀNG`;
+    }
     return "";
   }
 
   update(dt: number) {
-    if (!this.set) return;
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.armedFor = Math.max(0, this.armedFor - dt);
     if (this.armedFor === 0 && this.orbitKeys.size) this.orbitKeys.clear();
+    for (const key of this.legendary) this.legendaryCooldown[key] = Math.max(0, this.legendaryCooldown[key] - dt);
+    this.shieldFor = Math.max(0, this.shieldFor - dt);
+    if (this.hero.dead || this.scene.phase !== "fight") {
+      this.fissure = undefined;
+      this.shieldFor = 0;
+      return;
+    }
+    const fissure = this.fissure;
+    if (!fissure) return;
+    if (fissure.stage !== this.scene.stageIndex || fissure.wave !== this.scene.waveIndex) {
+      this.fissure = undefined;
+      return;
+    }
+    fissure.time -= dt;
+    if (fissure.time <= 0) {
+      this.fissure = undefined;
+      this.erupt(fissure.x);
+    }
   }
 
   onDodge() {
-    if (this.set !== "rift" || this.scene.phase !== "fight") return;
-    this.armedFor = this.full ? 3.6 : 2.6;
+    if (this.scene.phase !== "fight" || this.hero.dead) return;
     const h = this.hero;
-    this.scene.fx.ring(h.cx, h.cy, this.color, 142, 360);
-    this.scene.fx.afterimage(h.sprite, this.color, 0.65, 350);
-    this.scene.fx.label(h.x, h.y - h.bodyH - 68, "DẤU PHA", "#b5fff7");
+    const { fx } = this.scene;
+    const pal = PALETTES.rift;
+    if (this.set === "rift") {
+      this.armedFor = this.full ? 3.6 : 2.6;
+      fx.ring(h.cx, h.cy, pal.main, 142, 360);
+      fx.afterimage(h.sprite, pal.main, 0.65, 350);
+      fx.label(h.x, h.y - h.bodyH - 68, "DẤU PHA", "#b5fff7");
+    }
+    if (this.legendary.includes("rift") && this.legendaryCooldown.rift === 0) {
+      this.legendaryCooldown.rift = 7;
+      this.shieldFor = 2.5;
+      fx.ring(h.cx, h.cy, pal.light, 196, 490);
+      fx.ring(h.cx, h.cy, pal.main, 110, 590);
+      fx.afterimage(h.sprite, pal.light, 0.58, 480);
+      fx.label(h.x, h.y - h.bodyH - 100, "KHIÊN ẢNH", "#b5fff7");
+      sfx.equipmentEffect("rift");
+    }
+  }
+
+  mitigateDamage(damage: number) {
+    if (damage <= 0 || this.shieldFor <= 0 || this.scene.phase !== "fight") return damage;
+    this.shieldFor = 0;
+    const h = this.hero;
+    const { fx } = this.scene;
+    fx.impactBurst(h.cx, h.cy, PALETTES.rift, 1.1);
+    fx.label(h.x, h.y - h.bodyH - 96, "KHIÊN ẢNH −50%", "#b5fff7");
+    sfx.equipmentEffect("rift");
+    return damage * 0.5;
   }
 
   onHit(target: Enemy, hit: Hit) {
-    if (!this.set || this.hero.dead || this.scene.phase !== "fight" || hit.equipmentEffect) return;
+    if (this.hero.dead || this.scene.phase !== "fight" || hit.equipmentEffect) return;
+    if (hit.heavy && this.legendary.includes("forge") && this.legendaryCooldown.forge === 0) this.openFissure(target);
+    if (!this.hero.onGround && this.legendary.includes("orbit") && this.legendaryCooldown.orbit === 0) this.zenith(target);
     if (this.set === "forge" && hit.heavy && this.cooldown === 0) this.heat(target);
     else if (this.set === "rift" && this.armedFor > 0) this.echo(target);
     else if (this.set === "orbit" && hit.flow && hit.flow.serial > this.orbitSerial) {
       this.orbitSerial = hit.flow.serial;
       this.armSatellite(target, hit.flow.key);
     }
+  }
+
+  private openFissure(enemy: Enemy) {
+    const { fx, waveIndex, stageIndex } = this.scene;
+    this.legendaryCooldown.forge = 8;
+    this.fissure = { x: enemy.cx, time: 0.55, stage: stageIndex, wave: waveIndex };
+    fx.groundScorch(enemy.cx, PALETTES.forge.main, 1.35, 610);
+    fx.shockRing(enemy.cx, GROUND_Y - 12, 210, PALETTES.forge.main, 550);
+  }
+
+  private erupt(x: number) {
+    const { fx } = this.scene;
+    const pal = PALETTES.forge;
+    fx.pillar(x, pal.light, 1.35, 1.12, 490);
+    fx.shockRing(x, GROUND_Y - 18, 290, pal.main, 440);
+    fx.impactBurst(x, GROUND_Y - 74, pal, 1.5);
+    fx.embers(x, GROUND_Y - 46, pal, 20, 145);
+    fx.label(x, GROUND_Y - 173, "VẾT NỨT HỎA TÂM", "#ffdcaa");
+    const h = this.hero;
+    this.scene.areaHit(h, x, GROUND_Y - 72, 176, {
+      damage: 68, dir: h.facing, knock: 160, heavy: true, postureMult: 1.65,
+      color: pal.main, suppressImpactSound: true, equipmentEffect: true,
+    });
+    sfx.equipmentEffect("forge");
+  }
+
+  private zenith(enemy: Enemy) {
+    this.legendaryCooldown.orbit = 7;
+    const { fx } = this.scene;
+    const pal = PALETTES.orbit;
+    const x = enemy.cx;
+    const y = enemy.cy;
+    const sky = Math.max(30, y - 300);
+    fx.flashCore(x, sky, 1.12, 240);
+    fx.lightning(x, sky, x, y, pal.light, 2.6, 3, 360);
+    fx.ring(x, y, pal.main, 164, 420);
+    fx.impactBurst(x, y, pal, 1.18);
+    fx.label(x, y - 70, "TIA THIÊN ĐỈNH", "#dfc9ff");
+    const h = this.hero;
+    this.scene.areaHit(h, x, y, 115, {
+      damage: 49, dir: h.facing, color: pal.main, status: { kind: "slow", time: 1.2 },
+      suppressImpactSound: true, equipmentEffect: true,
+    });
+    sfx.equipmentEffect("orbit");
   }
 
   private pulse(enemy: Enemy, damage: number, radius: number, set: EquipmentSet) {

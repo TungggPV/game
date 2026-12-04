@@ -1156,7 +1156,7 @@ export class Hero extends Actor {
   }
 
   protected override capDamage(damage: number) {
-    return this.coreEffects.incomingDamage(damage);
+    return this.coreEffects.incomingDamage(this.equipmentEffects.mitigateDamage(damage));
   }
 
   protected onHurt(hit: Hit, dealt: number) {

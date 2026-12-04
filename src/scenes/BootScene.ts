@@ -803,7 +803,7 @@ export class BootScene extends Phaser.Scene {
     } else if (link.get("mode") === "expedition") {
       this.scene.start("frontier", { heroId: hero?.id });
     } else {
-      this.scene.start("menu");
+      this.scene.start("menu", { openCraft: link.get("panel") === "craft" });
     }
   }
 }

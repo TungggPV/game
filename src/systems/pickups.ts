@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { DEPTH, FONT, GROUND_Y, hex } from "../config/constants";
-import { EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES } from "../config/equipment";
+import { EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, type BossMaterial } from "../config/equipment";
 import { rollEquipmentLoot, type EquipmentDrop, type LootSource } from "../config/equipmentLoot";
 import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
@@ -11,6 +11,7 @@ import { sfx } from "./sfx";
 type PickupKind = "health" | "energy" | "coin";
 type PickupReward = { kind: PickupKind } | EquipmentDrop;
 type LootStyle = { color: number; key: string; size: number; shadow: number; label: string };
+const isBossPart = (drop: PickupReward) => drop.kind === "material" && drop.material !== "alloy" && drop.material !== "prism";
 
 const LOOT_STYLE: Record<PickupKind, LootStyle> = {
   health: { color: 0x8bf4bc, key: "item_health", size: 45, shadow: 34, label: "+45 HP" },
@@ -77,7 +78,7 @@ export class PickupSystem {
         let label = style.label;
         if (fieldDrop) {
           label = grantEquipmentLoot([reward])[0].label;
-          sfx.equipmentLoot(reward.kind === "gear" ? EQUIPMENT_RARITIES[reward.rarity].rank : 0);
+          sfx.equipmentLoot(reward.kind === "gear" ? EQUIPMENT_RARITIES[reward.rarity].rank : isBossPart(reward) ? 3 : 0);
         } else if (reward.kind === "health") {
           sfx.pickup(reward.kind);
           hero.heal(45);
@@ -111,7 +112,10 @@ export class PickupSystem {
     const reports = grantEquipmentLoot(drops);
     const finds = drops.filter((drop) => drop.kind === "gear").length;
     const notable = reports[drops.findIndex((drop) => drop.kind === "gear")];
-    const text = notable ? notable.label + (finds > 1 ? ` · +${finds - 1} món khác` : "") : reports.map(({ label }) => label).join(" · ");
+    const bossParts = reports.filter((_, index) => isBossPart(drops[index])).map(({ label }) => label);
+    const labels = notable ? [notable.label, ...bossParts] : reports.map(({ label }) => label);
+    if (finds > 1) labels.push(`+${finds - 1} món khác`);
+    const text = labels.join(" · ");
     this.scene.events.emit("toast", `Thu gom · ${text}`);
     sfx.equipmentLoot(drops.reduce((rank, drop) => drop.kind === "gear" ? Math.max(rank, EQUIPMENT_RARITIES[drop.rarity].rank) : rank, 0));
   }
@@ -145,18 +149,20 @@ export class PickupSystem {
     drops.forEach((kind, i) => this.spawn(enemy.x + (i - drops.length / 2) * 40, enemy.cy, { kind }, LOOT_STYLE[kind]));
   }
 
-  dropEquipment(enemy: Enemy, source: LootSource) {
-    const drops = rollEquipmentLoot(source);
+  dropEquipment(enemy: Enemy, source: LootSource, bossPart?: BossMaterial) {
+    const drops = rollEquipmentLoot(source, Math.random, bossPart);
     drops.forEach((drop, i) => {
       const gear = drop.kind === "gear";
       const data = gear ? EQUIPMENT_RARITIES[drop.rarity] : EQUIPMENT_MATERIALS[drop.material];
+      const special = isBossPart(drop);
       const style = gear
         ? { color: data.color, key: `core_card_${drop.item.icon}`, size: 55, shadow: 42, label: EQUIPMENT_RARITIES[drop.rarity].label }
-        : { color: data.color, key: EQUIPMENT_MATERIALS[drop.material].texture, size: 38, shadow: 26, label: `×${drop.amount}` };
-      const distance = gear ? 32 : 93 + 47 * i;
+        : { color: data.color, key: EQUIPMENT_MATERIALS[drop.material].texture, size: special ? 51 : 38,
+          shadow: special ? 36 : 26, label: special ? `${EQUIPMENT_MATERIALS[drop.material].name} ×${drop.amount}` : `×${drop.amount}` };
+      const distance = gear ? 32 : special ? -88 : 93 + 47 * i;
       const side = enemy.x > (this.scene.arenaMin + this.scene.arenaMax) / 2 ? -1 : 1;
       const pickup = this.spawn(enemy.x + distance * side, enemy.cy, drop, style);
-      if (gear && EQUIPMENT_RARITIES[drop.rarity].rank >= 2) {
+      if (special || (gear && EQUIPMENT_RARITIES[drop.rarity].rank >= 2)) {
         this.scene.fx.pillar(pickup.x, style.color, 0.7, 0.76, 440);
       }
     });
@@ -185,7 +191,7 @@ export class PickupSystem {
         .setTint(style.color)
         .setAlpha(0.18)
         .setDepth(DEPTH.shadow + 1);
-    const beam = gear ? this.scene.add.image(x, GROUND_Y - 62, "glow")
+    const beam = gear || isBossPart(reward) ? this.scene.add.image(x, GROUND_Y - 62, "glow")
       .setDisplaySize(32, 153).setTint(style.color).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.projectile - 1) : undefined;
     const badge = fieldDrop ? this.scene.add.text(x, y - 35, style.label, {
       fontFamily: FONT, fontStyle: "900", fontSize: gear ? "17px" : "14px",

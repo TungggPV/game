@@ -2,7 +2,8 @@ import type { HeroMods } from "./content";
 
 export type EquipmentSlot = "weapon" | "armor" | "module";
 export type EquipmentRarity = "common" | "rare" | "epic" | "legendary";
-export type EquipmentMaterial = "alloy" | "prism";
+export type BossMaterial = "ember" | "phase" | "star";
+export type EquipmentMaterial = "alloy" | "prism" | BossMaterial;
 export type Equipment = {
   owned: Record<string, number>;
   rarity: Partial<Record<string, EquipmentRarity>>;
@@ -21,9 +22,23 @@ export const EQUIPMENT_RARITIES = {
   legendary: { label: "Huyền thoại", color: 0xffc65e, rank: 3 },
 } as const;
 export const EQUIPMENT_MATERIALS = {
-  alloy: { name: "Mảnh Hợp Kim", color: 0x8de3c2, texture: "item_chip", icon: "upgrade_chip.png" },
-  prism: { name: "Tinh Thể Lõi", color: 0xd3a4ff, texture: "item_energy", icon: "energy_crystal.png" },
+  alloy: { name: "Mảnh Hợp Kim", color: 0x8de3c2, texture: "item_chip", icon: "/assets/items/upgrade_chip.png" },
+  prism: { name: "Tinh Thể Lõi", color: 0xd3a4ff, texture: "item_energy", icon: "/assets/items/energy_crystal.png" },
+  ember: { name: "Tâm Nham", color: 0xff9a56, texture: "core_card_overdrive", icon: "/assets/cores/overdrive.webp" },
+  phase: { name: "Mảnh Đảo Pha", color: 0x70f4e5, texture: "core_card_dash", icon: "/assets/cores/dash.webp" },
+  star: { name: "Hạch Quỹ Đạo", color: 0xc1a1ff, texture: "core_card_elemental", icon: "/assets/cores/elemental.webp" },
 } as const;
+
+export type LegendaryRecipe = {
+  base: string;
+  bossPart: BossMaterial;
+  alloy: number;
+  prism: number;
+  coins: number;
+  effect: string;
+  detail: string;
+  source: string;
+};
 
 type CatalogItem = {
   id: string;
@@ -35,6 +50,7 @@ type CatalogItem = {
   amount: number;
   icon: string;
   lootOnly?: true;
+  craft?: LegendaryRecipe;
 };
 
 export const EQUIPMENT_CATALOG = [
@@ -47,10 +63,35 @@ export const EQUIPMENT_CATALOG = [
   { id: "orbit_blade", name: "Kiếm Trường Quỹ Đạo", slot: "weapon", set: "orbit", price: 65, stat: "energy", amount: 7, icon: "nova_blade", lootOnly: true },
   { id: "orbit_plate", name: "Giáp Vành Phi Tinh", slot: "armor", set: "orbit", price: 60, stat: "hp", amount: 11, icon: "cryo_archon", lootOnly: true },
   { id: "orbit_module", name: "Buồng Lõi Vệ Tinh", slot: "module", set: "orbit", price: 60, stat: "skill", amount: 4, icon: "elemental", lootOnly: true },
+  {
+    id: "forge_legend", name: "Hỏa Tâm Phá Giáp", slot: "weapon", set: "forge", price: 65, stat: "damage", amount: 5, icon: "crimson_flare",
+    craft: {
+      base: "forge_blade", bossPart: "ember", alloy: 9, prism: 2, coins: 140, effect: "Vết Nứt Hỏa Tâm",
+      detail: "Đòn nặng trúng làm mặt đất phát nổ sau 0,55 giây, gây sát thương và hao thế thủ. Hồi 8 giây.",
+      source: "Titan Hỏa Lõi, Titan Lò Nham hoặc boss Chiến dịch vùng dung nham.",
+    },
+  },
+  {
+    id: "rift_legend", name: "Giáp Ảnh Khe Pha", slot: "armor", set: "rift", price: 65, stat: "speed", amount: 4, icon: "aerial",
+    craft: {
+      base: "rift_plate", bossPart: "phase", alloy: 8, prism: 2, coins: 140, effect: "Khiên Ảnh",
+      detail: "Né chuẩn bật khiên trong 2,5 giây, chặn 50% sát thương của đòn kế tiếp. Hồi 7 giây.",
+      source: "Người Gác Ga, Liệp Khuyển Hồ Quang hoặc boss Chiến dịch thành phố và phòng thí nghiệm.",
+    },
+  },
+  {
+    id: "orbit_legend", name: "Lõi Vệ Tinh Thiên Đỉnh", slot: "module", set: "orbit", price: 65, stat: "skill", amount: 4, icon: "elemental",
+    craft: {
+      base: "orbit_module", bossPart: "star", alloy: 8, prism: 3, coins: 140, effect: "Tia Thiên Đỉnh",
+      detail: "Đòn đánh trúng khi đang trên không gọi tia vệ tinh đánh xuống vị trí đối thủ. Hồi 7 giây.",
+      source: "Hộ Vệ Nhật Thực, Vệ Binh Hoàng Hôn hoặc boss Chiến dịch quỹ đạo và hư không.",
+    },
+  },
 ] as const satisfies readonly CatalogItem[];
 
 export type EquipmentItem = CatalogItem;
 export type GearAction = "buy" | "upgrade" | "equip" | "unequip";
+export const LEGENDARY_ITEMS = EQUIPMENT_CATALOG.filter((item) => "craft" in item);
 
 export const EQUIPMENT_SETS = {
   forge: {
@@ -83,17 +124,19 @@ export function normalizeEquipment(value: unknown): Equipment {
   const owned: Equipment["owned"] = {};
   const rarity: Equipment["rarity"] = {};
   const equipped: Equipment["equipped"] = {};
-  for (const { id, slot } of EQUIPMENT_CATALOG) {
+  for (const item of EQUIPMENT_CATALOG) {
+    const { id, slot } = item;
     const rank = levels[id];
     if (typeof rank !== "number" || !Number.isInteger(rank) || rank < 1 || rank > MAX_EQUIPMENT_LEVEL) continue;
     owned[id] = rank;
     const grade = oldRarity[id];
-    rarity[id] = typeof grade === "string" && Object.hasOwn(EQUIPMENT_RARITIES, grade) ? grade as EquipmentRarity : "common";
+    rarity[id] = "craft" in item ? "legendary"
+      : typeof grade === "string" && Object.hasOwn(EQUIPMENT_RARITIES, grade) ? grade as EquipmentRarity : "common";
     if (slots[slot] === id) equipped[slot] = id;
   }
   const date = raw.supplyDate;
-  const materials = { alloy: 0, prism: 0 };
-  for (const key of ["alloy", "prism"] as const) {
+  const materials = { alloy: 0, prism: 0, ember: 0, phase: 0, star: 0 };
+  for (const key of Object.keys(EQUIPMENT_MATERIALS) as EquipmentMaterial[]) {
     const amount = rawMaterials[key];
     if (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0) materials[key] = amount;
   }
@@ -101,11 +144,23 @@ export function normalizeEquipment(value: unknown): Equipment {
 }
 
 export function equipmentCost(item: EquipmentItem, level: number) {
-  return level === 0 ? item.price : item.price * (level + 1);
+  return item.price * (level + 1);
 }
 
 export function equipmentRecipe(level: number) {
   return level === 1 ? { alloy: 3, prism: 0 } : { alloy: 6, prism: 1 };
+}
+
+export function equipmentSalvage(level: number, rarity: EquipmentRarity) {
+  const grade = EQUIPMENT_RARITIES[rarity].rank;
+  return { alloy: 1 + grade + 2 * (level - 1), prism: Number(grade >= 2) + Number(level === MAX_EQUIPMENT_LEVEL) };
+}
+
+export function canCraftEquipment(item: EquipmentItem, equipment: Equipment, coins: number) {
+  const recipe = item.craft;
+  return !!recipe && !equipment.owned[item.id] && !!equipment.owned[recipe.base] && coins >= recipe.coins
+    && equipment.materials.alloy >= recipe.alloy && equipment.materials.prism >= recipe.prism
+    && equipment.materials[recipe.bossPart] >= 1;
 }
 
 function statValue(item: EquipmentItem, level: number, rarity: EquipmentRarity) {

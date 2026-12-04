@@ -3,6 +3,7 @@ import { CAMPAIGN_BOSSES, CAMPAIGN_BOSS_ORDER, type CampaignBossId } from "../co
 import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, type GameMode } from "../config/constants";
 import { STAGES, type EnemyType, type StageDef, type Upgrade } from "../config/content";
 import { ENEMY_CORE } from "../config/enemyArt";
+import { bossCraftingMaterial } from "../config/equipmentLoot";
 import { EXPEDITION_FINISH_BONUS, EXPEDITION_LENGTH } from "../config/expedition";
 import { ECHO_DIFFICULTIES, ECHO_STAGE, parseEchoDifficulty, type EchoDifficulty } from "../config/echo";
 import { FORGE_STAGE } from "../config/forge";
@@ -1319,7 +1320,9 @@ export class GameScene extends Phaser.Scene {
       && (!this.boss?.dead || this.boss === enemy)) {
       const boss = enemy.isBoss || enemy.def.type === "aegis_prime";
       const nightmare = this.operation?.difficulty === "nightmare" || (this.mode === "echo" && this.echoDifficulty === "nightmare");
-      this.pickupSys.dropEquipment(enemy, boss ? (nightmare ? "nightmare" : "boss") : enemy.isElite ? "elite" : "enemy");
+      const source = boss ? (nightmare ? "nightmare" : "boss") : enemy.isElite ? "elite" : "enemy";
+      const material = boss ? bossCraftingMaterial(this.mode, this.stage.id, enemy.def.type, this.operationId) : undefined;
+      this.pickupSys.dropEquipment(enemy, source, material);
     }
     if (this.phase !== "over") {
       this.defeatedEnemies += 1;

@@ -135,6 +135,21 @@ async function saveProfile(entry, body) {
       if (!incomingGear.owned?.[item] && !equipped[slot]) equipped[slot] = item;
     }
     progress.equipment = { ...storedGear, ...incomingGear, owned, equipped, rarity: storedGear.rarity, materials: storedGear.materials };
+  } else if (storedGear?.materials && Object.hasOwn(storedGear.materials, "ember")
+    && !Object.hasOwn(progress.equipment.materials, "ember")) {
+    const incomingGear = progress.equipment;
+    const owned = { ...incomingGear.owned };
+    const rarity = { ...incomingGear.rarity };
+    const equipped = { ...incomingGear.equipped };
+    const materials = { ...incomingGear.materials };
+    for (const key of ["ember", "phase", "star"]) materials[key] = storedGear.materials[key] ?? 0;
+    for (const [slot, id] of Object.entries({ weapon: "forge_legend", armor: "rift_legend", module: "orbit_legend" })) {
+      if (!storedGear.owned?.[id]) continue;
+      owned[id] = storedGear.owned[id];
+      rarity[id] = "legendary";
+      if (!equipped[slot] && storedGear.equipped?.[slot] === id) equipped[slot] = id;
+    }
+    progress.equipment = { ...incomingGear, owned, rarity, equipped, materials };
   }
   const next = { ...account, revision: account.revision + 1, progress };
   if (!await updateAccount(entry, next)) {

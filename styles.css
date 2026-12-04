@@ -1603,6 +1603,52 @@ body.mobile-ui .mobile-modal.is-open {
 
 .player-card-max { align-self: center; }
 
+.player-workshop-note {
+  color: #c0d6e3;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 12px 0;
+}
+
+.player-card--craft {
+  gap: 9px;
+  padding: 12px;
+  border-top: 2px solid var(--gear-color);
+  background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--gear-color) 18%, #152438), #101b2c 72%);
+}
+
+.player-craft-effect {
+  padding: 7px 9px;
+  border-left: 2px solid var(--gear-color);
+  background: #0d182a;
+  border-radius: 3px;
+  color: var(--gear-color);
+  font-size: 12px;
+}
+
+.player-card .player-craft-effect p {
+  margin-top: 3px;
+  color: #d6e4ed;
+  line-height: 1.4;
+}
+
+.player-card .player-craft-base { color: #e8f0f7; font-weight: 700; }
+.player-card .player-craft-base.is-missing,
+.player-craft-materials .is-missing,
+.player-craft-materials .is-missing b { color: #ffbdb0; }
+.player-craft-materials { gap: 4px; margin: 6px 0; }
+.player-craft-materials span { padding: 3px 5px; }
+.player-card .player-craft-source { line-height: 1.4; }
+
+.player-salvage {
+  padding: 8px;
+  border: 1px solid #8c685a;
+  border-radius: 7px;
+  background: #251c29;
+}
+
+.player-card .player-salvage p { margin-bottom: 7px; color: #ffe0cc; }
+
 .player-form {
   display: grid;
   gap: 8px;

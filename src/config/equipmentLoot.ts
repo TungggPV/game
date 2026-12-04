@@ -1,4 +1,4 @@
-import { EQUIPMENT_CATALOG, type EquipmentItem, type EquipmentMaterial, type EquipmentRarity } from "./equipment";
+import { EQUIPMENT_CATALOG, type BossMaterial, type EquipmentItem, type EquipmentMaterial, type EquipmentRarity } from "./equipment";
 
 export type GearDrop = { kind: "gear"; item: EquipmentItem; rarity: EquipmentRarity };
 export type MaterialDrop = { kind: "material"; material: EquipmentMaterial; amount: number };
@@ -22,9 +22,23 @@ const TABLES: Record<LootSource, DropTable> = {
   nightmare: { gear: 1, grades: [0, 0, 78, 22], alloy: 6, alloyChance: 1, prism: 2, prismChance: 1 },
 };
 
-const STARTER_ITEMS = EQUIPMENT_CATALOG.filter((item: EquipmentItem) => !item.lootOnly);
+const LOOT_ITEMS = EQUIPMENT_CATALOG.filter((item: EquipmentItem) => !item.craft);
+const STARTER_ITEMS = LOOT_ITEMS.filter((item: EquipmentItem) => !item.lootOnly);
 
-export function rollEquipmentLoot(source: LootSource, random = Math.random): EquipmentDrop[] {
+export function bossCraftingMaterial(mode: string, stage: string, enemy: string, operation?: string): BossMaterial {
+  if (mode === "forge" || operation === "foundry") return "ember";
+  if (mode === "echo" || operation === "signal") return "phase";
+  if (mode === "expedition" || operation === "orbit") return "star";
+  if (mode === "solo" || mode === "coop") {
+    if (stage === "lava") return "ember";
+    if (stage === "orbit" || stage === "void") return "star";
+  }
+  if (enemy === "boss") return "ember";
+  if (enemy === "archon_zero") return "star";
+  return "phase";
+}
+
+export function rollEquipmentLoot(source: LootSource, random = Math.random, bossPart?: BossMaterial): EquipmentDrop[] {
   const table = TABLES[source];
   const result: EquipmentDrop[] = [];
   if (random() < table.gear) {
@@ -37,10 +51,13 @@ export function rollEquipmentLoot(source: LootSource, random = Math.random): Equ
         break;
       }
     }
-    const pool = rarity === "common" ? STARTER_ITEMS : EQUIPMENT_CATALOG;
+    const pool = rarity === "common" ? STARTER_ITEMS : LOOT_ITEMS;
     result.push({ kind: "gear", rarity, item: pool[Math.floor(random() * pool.length)] });
   }
   if (random() < table.alloyChance) result.push({ kind: "material", material: "alloy", amount: table.alloy });
   if (random() < table.prismChance) result.push({ kind: "material", material: "prism", amount: table.prism });
+  if (bossPart && (source === "boss" || source === "nightmare")) {
+    result.push({ kind: "material", material: bossPart, amount: source === "nightmare" ? 2 : 1 });
+  }
   return result;
 }

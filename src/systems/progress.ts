@@ -2,7 +2,8 @@ import { loadBest, setBestScoreProfile } from "../config/constants";
 import type { EchoDifficulty } from "../config/echo";
 import {
   DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, MAX_EQUIPMENT_LEVEL,
-  equipmentCost, equipmentRecipe, normalizeEquipment, supplyDay, type Equipment, type GearAction,
+  canCraftEquipment, equipmentCost, equipmentRecipe, equipmentSalvage, LEGENDARY_ITEMS,
+  normalizeEquipment, supplyDay, type Equipment, type GearAction,
 } from "../config/equipment";
 import type { EquipmentDrop } from "../config/equipmentLoot";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
@@ -182,7 +183,8 @@ export function changeEquipment(id: string, action: GearAction) {
     saveProgress({ equipment: { ...equipment, equipped } });
     return true;
   }
-  if (action === "buy" ? level !== 0 || "lootOnly" in item : level === 0 || level >= MAX_EQUIPMENT_LEVEL) return false;
+  if (action === "buy" ? level !== 0 || "lootOnly" in item || "craft" in item
+    : level === 0 || level >= MAX_EQUIPMENT_LEVEL) return false;
   const cost = equipmentCost(item, level);
   if (coins < cost) return false;
   const requirements = action === "upgrade" ? equipmentRecipe(level) : { alloy: 0, prism: 0 };
@@ -194,9 +196,47 @@ export function changeEquipment(id: string, action: GearAction) {
       ...equipment,
       owned: { ...equipment.owned, [id]: level + 1 },
       rarity: { ...equipment.rarity, [id]: equipment.rarity[id] ?? "common" },
-      materials: { alloy: alloy - requirements.alloy, prism: prism - requirements.prism },
+      materials: { ...equipment.materials, alloy: alloy - requirements.alloy, prism: prism - requirements.prism },
     },
   });
+  return true;
+}
+
+export function dismantleEquipment(id: string) {
+  const item = EQUIPMENT_CATALOG.find((entry) => entry.id === id);
+  const { equipment } = loadProgress();
+  const level = equipment.owned[id];
+  if (!item || !level || equipment.equipped[item.slot] === id) return;
+  const recovered = equipmentSalvage(level, equipment.rarity[id] ?? "common");
+  const owned = { ...equipment.owned };
+  const rarity = { ...equipment.rarity };
+  const materials = { ...equipment.materials };
+  delete owned[id];
+  delete rarity[id];
+  materials.alloy += recovered.alloy;
+  materials.prism += recovered.prism;
+  saveProgress({ equipment: { ...equipment, owned, rarity, materials } });
+  return recovered;
+}
+
+export function craftEquipment(id: string) {
+  const item = LEGENDARY_ITEMS.find((entry) => entry.id === id);
+  const { coins, equipment } = loadProgress();
+  if (!item || !canCraftEquipment(item, equipment, coins)) return false;
+  const { base, alloy, prism, bossPart } = item.craft;
+  const owned = { ...equipment.owned };
+  const rarity = { ...equipment.rarity };
+  const equipped = { ...equipment.equipped };
+  const materials = { ...equipment.materials };
+  owned[id] = owned[base];
+  rarity[id] = "legendary";
+  delete owned[base];
+  delete rarity[base];
+  if (equipped[item.slot] === base) equipped[item.slot] = id;
+  materials.alloy -= alloy;
+  materials.prism -= prism;
+  materials[bossPart] -= 1;
+  saveProgress({ coins: coins - item.craft.coins, equipment: { ...equipment, owned, rarity, equipped, materials } });
   return true;
 }
 
@@ -223,8 +263,7 @@ export function grantEquipmentLoot(drops: readonly EquipmentDrop[]) {
       rarity[id] = drop.rarity;
       return { label: `${name} lên ${grade.label}`, color: grade.color };
     }
-    const alloy = 1 + grade.rank;
-    const prism = Number(grade.rank >= 2);
+    const { alloy, prism } = equipmentSalvage(1, drop.rarity);
     materials.alloy += alloy;
     materials.prism += prism;
     return { label: `Đồ trùng · +${alloy} Hợp Kim${prism ? " · +1 Tinh Thể" : ""}`, color: grade.color };

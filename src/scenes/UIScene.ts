@@ -355,7 +355,7 @@ export class UIScene extends Phaser.Scene {
     }
 
     const initHpRatio = Math.max(0, hero.hp / hero.maxHp);
-    const setTag = hero.equipmentEffects.set ? text(this, bx + BAR_W, mobile ? 100 : 158,
+    const setTag = hero.equipmentEffects.status ? text(this, bx + BAR_W, mobile ? 100 : 158,
       hero.equipmentEffects.status, mobile ? 13 : 14, hex(hero.equipmentEffects.color), "900").setOrigin(1, 0.5) : undefined;
     if (setTag) root.add(setTag);
     return {

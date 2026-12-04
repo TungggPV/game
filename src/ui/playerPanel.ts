@@ -1,16 +1,17 @@
 import {
   DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
-  MAX_EQUIPMENT_LEVEL, equipmentBonus, equipmentCost, equipmentRecipe, equipmentSetCounts, supplyDay,
-  type Equipment, type EquipmentItem, type GearAction,
+  LEGENDARY_ITEMS, MAX_EQUIPMENT_LEVEL, canCraftEquipment, equipmentBonus, equipmentCost, equipmentRecipe,
+  equipmentSalvage, equipmentSetCounts, supplyDay,
+  type Equipment, type EquipmentItem, type EquipmentMaterial, type GearAction, type LegendaryRecipe,
 } from "../config/equipment";
 import {
   accountView, authenticateAccount, getPlayers, onAccountChanged, resolveSaveConflict,
   setPlayerStatus, signOut, syncProgress, updatePassword,
 } from "../systems/account";
-import { changeEquipment, claimDailySupply, loadProgress } from "../systems/progress";
+import { changeEquipment, claimDailySupply, craftEquipment, dismantleEquipment, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 
-type Panel = "shop" | "inventory" | "account" | "admin";
+type Panel = "shop" | "inventory" | "craft" | "account" | "admin";
 const SCORE = new Intl.NumberFormat("vi-VN");
 const SYNC_LABEL = {
   guest: "", checking: "Đang kiểm tra tài khoản…", saved: "Đã đồng bộ",
@@ -23,6 +24,7 @@ let section: Panel = "shop";
 let afterClose: (() => void) | undefined;
 let lastUsername: string | undefined;
 let busy = false;
+let pendingSalvage: string | undefined;
 
 const button = (caption: string, action: string, highlight = false, disabled = false) =>
   `<button type="button" class="player-button${highlight ? " is-primary" : ""}" data-player-action="${action}"${disabled ? " disabled" : ""}>${caption}</button>`;
@@ -63,7 +65,7 @@ function ensureDialog() {
   return dialog;
 }
 
-export function openPlayerPanel(panel: "shop" | "account", onClose?: () => void) {
+export function openPlayerPanel(panel: "shop" | "craft" | "account", onClose?: () => void) {
   const el = ensureDialog();
   afterClose = onClose;
   switchPanel(panel);
@@ -76,15 +78,19 @@ function message(text: string) {
 
 function switchPanel(panel: Panel) {
   section = panel;
+  pendingSalvage = undefined;
   render();
   body.scrollTop = 0;
 }
 
 function render() {
-  const title = section === "shop" ? "Cửa hàng trang bị" : section === "inventory" ? "Kho trang bị" : section === "admin" ? "Quản trị người chơi" : "Tài khoản";
+  const title = {
+    shop: "Cửa hàng trang bị", inventory: "Kho trang bị", craft: "Rèn trang bị Huyền thoại",
+    admin: "Quản trị người chơi", account: "Tài khoản",
+  }[section];
   dialog!.querySelector("#player-panel-title")!.textContent = title;
   message("");
-  if (section === "shop" || section === "inventory") renderGear();
+  if (section === "shop" || section === "inventory" || section === "craft") renderGear();
   else if (section === "account") renderAccount();
   else {
     body.innerHTML = `
@@ -100,7 +106,8 @@ function renderGear() {
   const { coins, equipment } = loadProgress();
   const sets = equipmentSetCounts(equipment);
   const today = supplyDay();
-  const gear = section === "shop" ? EQUIPMENT_CATALOG : EQUIPMENT_CATALOG.filter(({ id }) => equipment.owned[id]);
+  const gear = section === "shop" ? EQUIPMENT_CATALOG.filter((item) => !("craft" in item))
+    : EQUIPMENT_CATALOG.filter(({ id }) => equipment.owned[id]);
   const selected = Object.entries(EQUIPMENT_SLOTS).map(([slot, label]) => {
     const item = EQUIPMENT_CATALOG.find(({ id }) => id === equipment.equipped[slot as EquipmentItem["slot"]]);
     return `<div><small>${label}</small><strong>${item ? item.name : "Trống"}</strong></div>`;
@@ -110,16 +117,21 @@ function renderGear() {
       <nav aria-label="Trang bị">
         ${button("Cửa hàng", "shop", section === "shop")}
         ${button("Kho đồ", "inventory", section === "inventory")}
+        ${button("Chế tạo", "craft", section === "craft")}
       </nav>
       <strong class="player-balance"><img src="/assets/items/credit_coin.png" alt="" /> ${SCORE.format(coins)} xu</strong>
     </div>
     ${section === "inventory" ? `<div class="player-loadout">${selected}</div>` : ""}
-    <div class="player-materials" aria-label="Nguyên liệu nâng cấp">
-      ${(["alloy", "prism"] as const).map((key) => {
+    <div class="player-materials" aria-label="Nguyên liệu">
+      ${(Object.keys(EQUIPMENT_MATERIALS) as EquipmentMaterial[]).map((key) => {
         const { name, icon } = EQUIPMENT_MATERIALS[key];
-        return `<span><img src="/assets/items/${icon}" alt="" /> ${name} <b>${SCORE.format(equipment.materials[key])}</b></span>`;
+        return `<span><img src="${icon}" alt="" /> ${name} <b>${SCORE.format(equipment.materials[key])}</b></span>`;
       }).join("")}
     </div>
+    ${section === "craft" ? `
+      <p class="player-workshop-note">Mang trang bị gốc và linh kiện boss đến bàn rèn. Món mới giữ cấp và vị trí đang lắp. Bạn có thể phân rã đồ chưa lắp trong Kho đồ.</p>
+      <div class="player-gear-grid player-craft-grid">${LEGENDARY_ITEMS.map((item) => craftCard(item, coins, equipment)).join("")}</div>
+    ` : `
     <div class="player-supply">
       <span>Tiếp tế hằng ngày</span>
       ${button(equipment.supplyDate >= today ? "Đã nhận hôm nay" : `Nhận ${DAILY_SUPPLY} xu + 1 Hợp Kim`, "supply", false, equipment.supplyDate >= today)}
@@ -138,7 +150,48 @@ function renderGear() {
         </article>`;
       }).join("")}
     </div>
+    `}
   `;
+}
+
+function salvageText({ alloy, prism }: ReturnType<typeof equipmentSalvage>) {
+  return `${alloy} Hợp Kim${prism ? ` + ${prism} Tinh Thể` : ""}`;
+}
+
+function craftCard(item: EquipmentItem & { craft: LegendaryRecipe }, coins: number, equipment: Equipment) {
+  const { base: baseId, bossPart, alloy, prism, effect, detail, source } = item.craft;
+  const base = EQUIPMENT_CATALOG.find((entry) => entry.id === baseId)!;
+  const level = equipment.owned[baseId];
+  const ready = canCraftEquipment(item, equipment, coins);
+  const owned = equipment.owned[item.id];
+  const requirements = { [bossPart]: 1, alloy, prism } as Partial<Record<EquipmentMaterial, number>>;
+  return `
+    <article class="player-card player-card--craft player-card--${item.set}">
+      <div class="player-card-main">
+        <img src="/assets/cores/${item.icon}.webp" alt="" />
+        <div>
+          <small>${EQUIPMENT_SLOTS[item.slot]} · ${EQUIPMENT_SETS[item.set].name}</small>
+          <h3>${item.name}</h3>
+          <span class="player-grade" style="--grade:#ffc65e">Huyền thoại</span>
+        </div>
+      </div>
+      <div class="player-craft-effect"><strong>${effect}</strong><p>${detail}</p></div>
+      ${owned ? "" : `<div>
+        <p class="player-craft-base${level ? "" : " is-missing"}">${base.name}${level ? ` · Cấp ${level}` : " · Chưa có"}</p>
+        <div class="player-materials player-craft-materials">
+          ${(Object.keys(requirements) as EquipmentMaterial[]).map((key) => {
+            const { name, icon } = EQUIPMENT_MATERIALS[key];
+            const count = requirements[key]!;
+            return `<span class="${equipment.materials[key] < count ? "is-missing" : ""}"><img src="${icon}" alt="" /> ${name} <b>${equipment.materials[key]}/${count}</b></span>`;
+          }).join("")}
+        </div>
+        <small class="player-craft-source"><b>Nguồn linh kiện</b> · ${source} Ác Mộng rớt 2.</small>
+      </div>`}
+      <div class="player-card-actions">
+        ${owned ? `<span class="player-card-max">Đã rèn · Cấp ${owned}</span>`
+          : button(`Rèn · ${item.craft.coins} xu`, `craft:${item.id}`, true, !ready)}
+      </div>
+    </article>`;
 }
 
 function gearCard(item: EquipmentItem, coins: number, equipment: Equipment) {
@@ -149,6 +202,7 @@ function gearCard(item: EquipmentItem, coins: number, equipment: Equipment) {
   const cost = equipmentCost(item, level);
   const recipe = level > 0 && level < MAX_EQUIPMENT_LEVEL ? equipmentRecipe(level) : undefined;
   const missing = recipe && (equipment.materials.alloy < recipe.alloy || equipment.materials.prism < recipe.prism);
+  const salvage = section === "inventory" && level > 0 && !equipped ? equipmentSalvage(level, rarity) : undefined;
   const upgrade = level >= MAX_EQUIPMENT_LEVEL ? '<span class="player-card-max">Đã đạt cấp tối đa</span>'
     : !level && item.lootOnly ? '<span class="player-card-max">Săn quái hoặc boss để tìm</span>'
       : button(level ? `Nâng cấp · ${cost} xu` : `Mua · ${cost} xu`,
@@ -165,10 +219,17 @@ function gearCard(item: EquipmentItem, coins: number, equipment: Equipment) {
         </div>
       </div>
       ${recipe ? `<small class="player-recipe${missing ? " is-missing" : ""}">${recipe.alloy} Hợp Kim${recipe.prism ? ` + ${recipe.prism} Tinh Thể` : ""} · ${equipmentBonus(item, level + 1, rarity)} sau nâng</small>` : ""}
+      ${item.craft ? `<div class="player-craft-effect"><strong>${item.craft.effect}</strong><p>${item.craft.detail}</p></div>` : ""}
       <div class="player-card-actions">
         ${upgrade}
-        ${level ? button(equipped ? "Tháo" : "Lắp", `gear:${equipped ? "unequip" : "equip"}:${item.id}`, !equipped) : ""}
+        ${level ? button(equipped ? "Tháo khỏi bộ" : "Lắp", `gear:${equipped ? "unequip" : "equip"}:${item.id}`, !equipped) : ""}
+        ${salvage && pendingSalvage !== item.id ? button("Phân rã", `salvage:${item.id}`) : ""}
       </div>
+      ${salvage && pendingSalvage === item.id ? `
+        <div class="player-salvage" role="group" aria-label="Xác nhận phân rã ${item.name}">
+          <p>Mất vĩnh viễn ${item.name}. Thu về <b>${salvageText(salvage)}</b>.</p>
+          <div class="player-card-actions">${button("Xác nhận phân rã", `confirm-salvage:${item.id}`, true)}${button("Hủy", "cancel-salvage")}</div>
+        </div>` : ""}
     </article>
   `;
 }
@@ -312,15 +373,32 @@ function submit(event: SubmitEvent) {
 
 function handle(action: string) {
   if (action === "close") dialog?.close();
-  else if (action === "shop" || action === "inventory" || action === "account" || action === "admin") switchPanel(action);
-  else if (action === "supply" || action.startsWith("gear:")) {
+  else if (action === "shop" || action === "inventory" || action === "craft" || action === "account" || action === "admin") switchPanel(action);
+  else if (action.startsWith("salvage:") || action === "cancel-salvage") {
+    pendingSalvage = action.split(":")[1];
+    renderGearAtScroll();
+    if (pendingSalvage) body.querySelector<HTMLButtonElement>('[data-player-action="cancel-salvage"]')?.focus({ preventScroll: true });
+  } else if (action.startsWith("confirm-salvage:")) {
+    const item = action.split(":")[1];
+    if (item !== pendingSalvage) return;
+    const recovered = dismantleEquipment(item);
+    pendingSalvage = undefined;
+    renderGearAtScroll();
+    if (recovered) sfx.confirm();
+    message(recovered ? `Đã phân rã · +${salvageText(recovered)}` : "Trang bị không thể phân rã.");
+  } else if (action.startsWith("craft:")) {
+    const item = LEGENDARY_ITEMS.find((entry) => entry.id === action.split(":")[1]);
+    const crafted = item && craftEquipment(item.id);
+    renderGearAtScroll();
+    if (crafted) sfx.equipmentLoot(3);
+    message(crafted ? `Đã rèn ${item.name} · Mở ${item.craft.effect}` : "Chưa đủ điều kiện để rèn.");
+  } else if (action === "supply" || action.startsWith("gear:")) {
     const [_, verb, item] = action.split(":");
     const success = action === "supply" ? claimDailySupply() : changeEquipment(item, verb as GearAction);
     if (success) {
       sfx.confirm();
-      const scroll = body.scrollTop;
-      renderGear();
-      body.scrollTop = scroll;
+      pendingSalvage = undefined;
+      renderGearAtScroll();
       message(action === "supply" ? `Đã nhận ${DAILY_SUPPLY} xu và 1 Hợp Kim.` : "Đã cập nhật kho trang bị.");
     }
   } else if (action === "sync") {
@@ -330,4 +408,10 @@ function handle(action: string) {
   } else if (action === "use-cloud" || action === "use-local") {
     resolveSaveConflict(action === "use-cloud" ? "cloud" : "local");
   }
+}
+
+function renderGearAtScroll() {
+  const scroll = body.scrollTop;
+  renderGear();
+  body.scrollTop = scroll;
 }
