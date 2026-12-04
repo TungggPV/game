@@ -1,4 +1,5 @@
 import { loadBest, setBestScoreProfile } from "../config/constants";
+import { CAMPAIGN_BOSSES, CAMPAIGN_BOSS_DIFFICULTIES, CAMPAIGN_BOSS_ORDER, type CampaignBossDifficulty, type CampaignBossId } from "../config/campaignBosses";
 import type { EchoDifficulty } from "../config/echo";
 import {
   DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, MAX_EQUIPMENT_LEVEL,
@@ -9,6 +10,7 @@ import type { EquipmentDrop } from "../config/equipmentLoot";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
 
 type OperationRecord = { clears: number; bestTime: number; medal: Medal; trophy?: true };
+type CampaignBossRewards = Partial<Record<CampaignBossId, Partial<Record<CampaignBossDifficulty, true>>>>;
 export type OperationTrophy = { name: string; coins: number };
 export type ExpeditionRecord = { runs: number; clears: number; withdrawals: number; farthest: number; bestScore: number };
 
@@ -26,6 +28,7 @@ export type Progress = {
   unlocks: string[];
   rosterVersion: 1;
   campaignClears: number;
+  campaignBossRewards: CampaignBossRewards;
   heroBossWins: Record<string, number>;
   upgrades: Record<string, number>;
   equipment: Equipment;
@@ -68,6 +71,7 @@ const DEFAULT_PROGRESS: Progress = {
   unlocks: unlockedHeroes(0),
   rosterVersion: 1,
   campaignClears: 0,
+  campaignBossRewards: {},
   heroBossWins: {},
   upgrades: {
     hp: 0,
@@ -127,6 +131,12 @@ export const loadProgress = (): Progress => {
           const wins = parsed.heroBossWins?.[id];
           return [id, Number.isSafeInteger(wins) && wins > 0 ? wins : 0];
         }));
+        const campaignBossRewards: CampaignBossRewards = {};
+        for (const id of CAMPAIGN_BOSS_ORDER) {
+          const normal = parsed.campaignBossRewards?.[id]?.normal === true;
+          const nightmare = parsed.campaignBossRewards?.[id]?.nightmare === true;
+          if (normal || nightmare) campaignBossRewards[id] = { normal: normal || undefined, nightmare: nightmare || undefined };
+        }
         const loaded: Progress = {
           ...DEFAULT_PROGRESS,
           ...parsed,
@@ -134,6 +144,7 @@ export const loadProgress = (): Progress => {
           unlocks: unlockedHeroes(campaignClears),
           rosterVersion: 1,
           campaignClears,
+          campaignBossRewards,
           heroBossWins,
           upgrades: { ...DEFAULT_PROGRESS.upgrades, ...(parsed.upgrades || {}) },
           equipment: normalizeEquipment(parsed.equipment),
@@ -200,6 +211,22 @@ export function recordCampaignBossClear(stage: number, heroes: string[]) {
   for (const hero of new Set(heroes)) heroBossWins[hero] = (heroBossWins[hero] ?? 0) + 1;
   saveProgress({ campaignClears, unlocks, heroBossWins });
   return unlocks.filter((id) => !progress.unlocks.includes(id));
+}
+
+export function claimCampaignBossReward(id: CampaignBossId, difficulty: CampaignBossDifficulty): OperationTrophy | undefined {
+  const { campaignBossRewards, equipment, coins } = loadProgress();
+  if (campaignBossRewards[id]?.[difficulty]) return;
+  const { coins: prize } = CAMPAIGN_BOSS_DIFFICULTIES[difficulty];
+  const { trophy, part, pieces } = CAMPAIGN_BOSSES[id].response.nightmare;
+  const nightmare = difficulty === "nightmare";
+  const name = nightmare ? `${trophy} · ${pieces}× ${EQUIPMENT_MATERIALS[part].name}` : "Thưởng hạ boss lần đầu";
+  const nextGear = nightmare ? { ...equipment, materials: { ...equipment.materials, [part]: equipment.materials[part] + pieces } } : equipment;
+  saveProgress({
+    campaignBossRewards: { ...campaignBossRewards, [id]: { ...campaignBossRewards[id], [difficulty]: true } },
+    equipment: nextGear,
+    coins: coins + prize,
+  });
+  return { name, coins: Math.min(prize, MAX_COINS - coins) };
 }
 
 export function playableHeroId(requested?: string) {

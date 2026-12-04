@@ -138,6 +138,9 @@ async function saveProfile(entry, body) {
     refuse(409, "Có một bản lưu mới trên thiết bị khác.", { state: stateFor(account) });
   }
   const progress = { ...body.progress };
+  if (account.progress?.campaignBossRewards && !Object.hasOwn(progress, "campaignBossRewards")) {
+    progress.campaignBossRewards = account.progress.campaignBossRewards;
+  }
   const storedGear = account.progress?.equipment;
   if (storedGear?.materials && !progress.equipment?.materials) {
     // Older clients can still save their run without erasing loot they cannot display.

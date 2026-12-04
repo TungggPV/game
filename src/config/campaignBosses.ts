@@ -1,14 +1,22 @@
 import { ENEMIES, type EnemyDef } from "./content";
+import type { BossMaterial } from "./equipment";
 import type { FlowKey } from "../systems/CombatFlow";
 import type { Palette } from "../systems/Fx";
 
 export const CAMPAIGN_PHASE_GATES = [0.68, 0.34] as const;
 
+export const CAMPAIGN_BOSS_DIFFICULTIES = {
+  normal: { name: "Thường", hp: 1, damage: 1, color: 0x7af3f1, coins: 70 },
+  nightmare: { name: "Ác Mộng", hp: 1.22, damage: 1.17, color: 0xffa17a, coins: 190 },
+} as const;
+export type CampaignBossDifficulty = keyof typeof CAMPAIGN_BOSS_DIFFICULTIES;
+export const parseCampaignBossDifficulty = (value: unknown): CampaignBossDifficulty => value === "nightmare" ? "nightmare" : "normal";
+
 type Shape = "quake" | "rush" | "pillars" | "eclipse";
 type Pair = readonly [FlowKey, FlowKey];
 export type CampaignMove = {
   name: string; shape: Shape; reach: number; warning: number; damage: number; count?: number;
-  layout?: "side-wall" | "flank" | "mirror" | "retrace";
+  layout?: "side-wall" | "flank" | "mirror" | "retrace" | "offset-wall" | "vents" | "overhead";
 };
 type CampaignPhase = {
   name: string;
@@ -31,6 +39,13 @@ export type CampaignResponse = {
   exposed: string;
   pose: { time: number; scaleX: number; scaleY: number; tilt: number; skid: number; lift: number };
   moves: readonly [CampaignMove, CampaignMove];
+  nightmare: {
+    move: CampaignMove;
+    tip: string;
+    trophy: string;
+    part: BossMaterial;
+    pieces: number;
+  };
 };
 
 const quake = (name: string, reach: number, warning: number, damage: number): CampaignMove =>
@@ -52,6 +67,11 @@ export const CAMPAIGN_BOSSES = {
       kind: "neon", exposed: "VỠ MẶT NẠ",
       pose: { time: 0.62, scaleX: 1.16, scaleY: 0.82, tilt: -0.26, skid: -37, lift: 0 },
       moves: [rush("Xé góc Neon", 730, 0.86, 17), { ...rush("Lao ngược", 660, 0.78, 16), layout: "retrace" }],
+      nightmare: {
+        move: { ...rush("Ảnh Đao Chặn Lối", 810, 0.96, 22), layout: "flank" },
+        tip: "Neon đổi sang sườn đối diện. Nhảy qua đường chém khi hắn lao tới.",
+        trophy: "Mặt Nạ Đứt Mạch", part: "phase", pieces: 1,
+      },
     },
     phases: [
       { name: "Truy đuổi", pair: ["J", "L"], pattern: rush("Truy sát", 520, 0.88, 15), signature: [quake("Đập phá Neon", 300, 2.45, 24)] },
@@ -68,6 +88,11 @@ export const CAMPAIGN_BOSSES = {
       kind: "aegis", exposed: "KHIÊN GÃY",
       pose: { time: 0.88, scaleX: 1.21, scaleY: 0.68, tilt: -0.12, skid: -13, lift: 0 },
       moves: [{ ...pillars("Tường xung đôi", 85, 2, 1.15, 16), layout: "side-wall" }, quake("Dội khiên gãy", 390, 0.96, 17)],
+      nightmare: {
+        move: { ...pillars("Thành Lũy Đảo Áp", 72, 2, 1.31, 22), layout: "offset-wall" },
+        tip: "Hai tường áp suất khép lại. Lướt tới khe xanh lệch khỏi vị trí đang đứng.",
+        trophy: "Ấn Khiên Vỡ", part: "phase", pieces: 2,
+      },
     },
     phases: [
       { name: "Khiên xung", pair: ["J", "K"], pattern: quake("Dội khiên", 310, 0.9, 13), signature: [pillars("Khóa mục tiêu", 88, 2, 2.7, 24)] },
@@ -84,6 +109,11 @@ export const CAMPAIGN_BOSSES = {
       kind: "colossus", exposed: "VỠ LÒ NHIỆT",
       pose: { time: 0.96, scaleX: 1.32, scaleY: 0.71, tilt: 0.20, skid: 5, lift: 0 },
       moves: [pillars("Van quá nhiệt", 103, 1, 1.00, 16), pillars("Tràn miệng lò", 81, 3, 1.08, 18)],
+      nightmare: {
+        move: { ...pillars("Cửa Lò Bùng Cháy", 78, 4, 1.14, 23), layout: "vents" },
+        tip: "Lửa phụt lên ở những khe giữa các cột của nhịp trước. Đổi chỗ theo vạch cảnh báo.",
+        trophy: "Trái Tim Lò Cháy", part: "ember", pieces: 2,
+      },
     },
     phases: [
       { name: "Lò luyện", pair: ["K", "L"], pattern: quake("Nện nền", 405, 0.94, 12), signature: [pillars("Ép lò luyện", 94, 2, 3.1, 22)] },
@@ -100,6 +130,11 @@ export const CAMPAIGN_BOSSES = {
       kind: "orbit", exposed: "RƠI NEO TRỌNG LỰC",
       pose: { time: 0.78, scaleX: 0.91, scaleY: 1.15, tilt: -0.34, skid: -20, lift: 20 },
       moves: [{ ...rush("Vượt trục", 780, 1.14, 17), layout: "flank" }, pillars("Siết điểm rơi", 80, 2, 0.93, 16)],
+      nightmare: {
+        move: { ...rush("Quỹ Đạo Sát Đỉnh", 920, 1.14, 22), layout: "overhead" },
+        tip: "Vệt chém quét ngang trên cao. Tiếp đất và đứng dưới vệt tím để né.",
+        trophy: "Vòng Neo Gãy", part: "star", pieces: 1,
+      },
     },
     phases: [
       { name: "Neo trọng lực", pair: ["L", "J"], pattern: pillars("Thả neo", 66, 2, 0.96, 11), signature: [rush("Xuyên quỹ đạo", 845, 2.75, 21)] },
@@ -116,6 +151,11 @@ export const CAMPAIGN_BOSSES = {
       kind: "archon", exposed: "NỨT ẤN HƯ KHÔNG",
       pose: { time: 0.97, scaleX: 0.86, scaleY: 1.12, tilt: 0.28, skid: -16, lift: 13 },
       moves: [eclipse("Gương hư không", 122, 1.43, 17), { ...eclipse("Đảo gương", 118, 1.37, 18), layout: "mirror" }],
+      nightmare: {
+        move: eclipse("Kỳ Dị Hồi Quang", 81, 1.45, 24),
+        tip: "Sau khi đảo gương, khe an toàn dời thêm một lần và thu hẹp. Bám theo ô xanh cuối cùng.",
+        trophy: "Miện Hư Không", part: "star", pieces: 2,
+      },
     },
     phases: [
       { name: "Phong ấn", pair: ["J", "K"], pattern: rush("Lưỡi cắt hư không", 770, 0.96, 12), signature: [pillars("Ấn chú khai vực", 90, 3, 3.3, 21)] },

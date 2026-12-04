@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { CAMPAIGN_BOSSES, CAMPAIGN_BOSS_ORDER, type CampaignBossId } from "../config/campaignBosses";
+import { CAMPAIGN_BOSSES, CAMPAIGN_BOSS_DIFFICULTIES, CAMPAIGN_BOSS_ORDER, parseCampaignBossDifficulty, type CampaignBossDifficulty, type CampaignBossId } from "../config/campaignBosses";
 import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, type GameMode } from "../config/constants";
 import { STAGES, type EnemyType, type StageDef, type Upgrade } from "../config/content";
 import { ENEMY_CORE } from "../config/enemyArt";
@@ -30,7 +30,7 @@ import { EchoStageArt } from "../systems/EchoStageArt";
 import { HazardSystem } from "../systems/hazards";
 import { expDecay, FramePacer } from "../systems/motionSynth";
 import { PickupSystem } from "../systems/pickups";
-import { getEchoRecord, loadProgress, playableHeroId, recordCampaignBossClear, recordFieldRun, saveDailyRecord, saveEchoRecord, saveEndlessScore, saveExpeditionRecord, saveForgeRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
+import { claimCampaignBossReward, getEchoRecord, loadProgress, playableHeroId, recordCampaignBossClear, recordFieldRun, saveDailyRecord, saveEchoRecord, saveEndlessScore, saveExpeditionRecord, saveForgeRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
 import { ProjectileSystem, type ProjectileSpec } from "../systems/projectiles";
 import { CombatPostFXPipeline, installCombatPostFX, registerVfxShaders } from "../systems/shaders";
 import { sfx } from "../systems/sfx";
@@ -57,6 +57,7 @@ export type GameData = {
   operationStarter?: string;
   expeditionStarter?: string;
   campaignBossTrial?: CampaignBossId;
+  campaignBossDifficulty?: CampaignBossDifficulty;
   echoBossTrial?: boolean;
   echoDifficulty?: EchoDifficulty;
 };
@@ -80,6 +81,7 @@ export class GameScene extends Phaser.Scene {
   pkWins = [0, 0];
   boss?: Enemy;
   campaignBossTrial?: CampaignBossId;
+  campaignBossDifficulty: CampaignBossDifficulty = "normal";
   echoBossTrial = false;
   echoDifficulty: EchoDifficulty = "normal";
   timeScale = 1;
@@ -189,6 +191,7 @@ export class GameScene extends Phaser.Scene {
     this.expeditionStarter = data?.expeditionStarter;
     this.operationDifficulty = parseOperationDifficulty(data?.operationDifficulty);
     this.campaignBossTrial = this.mode === "solo" ? data?.campaignBossTrial : undefined;
+    this.campaignBossDifficulty = this.campaignBossTrial ? parseCampaignBossDifficulty(data?.campaignBossDifficulty) : "normal";
     this.echoBossTrial = this.mode === "echo" && data?.echoBossTrial === true;
     this.echoDifficulty = parseEchoDifficulty(data?.echoDifficulty);
     this.trialSkin = this.mode === "training" || this.mode === "echo" || this.campaignBossTrial ? data?.trialSkin : undefined;
@@ -936,6 +939,9 @@ export class GameScene extends Phaser.Scene {
     if (win && expedition?.completed) this.pendingCoins += EXPEDITION_FINISH_BONUS;
     if (operation && win) this.pendingCoins += operation.reward.coins + MEDALS[operation.medal].bonus;
     let trophy: OperationTrophy | undefined;
+    if (win && this.campaignBossTrial && this.boss?.dead) {
+      trophy = claimCampaignBossReward(this.campaignBossTrial, this.campaignBossDifficulty);
+    }
     if (!this.campaignBossTrial && !this.echoBossTrial && this.mode !== "pk" && this.mode !== "training") {
       trophy = recordFieldRun({
         enemies: this.defeatedEnemies,
@@ -981,7 +987,8 @@ export class GameScene extends Phaser.Scene {
     let detailText = win ? `Thành phố đã an toàn. Giáp Hào Quang bất bại!${dodgeText}${coinText}` : `Ngã xuống ở ${this.stage.name} — đợt ${this.waveIndex + 1}${dodgeText}`;
     if (this.campaignBossTrial) {
       const bossName = CAMPAIGN_BOSSES[this.campaignBossTrial].enemy.name;
-      detailText = win ? `Đã thắng trận thử với ${bossName}${dodgeText}` : `Trận thử với ${bossName}${dodgeText}`;
+      const level = CAMPAIGN_BOSS_DIFFICULTIES[this.campaignBossDifficulty].name;
+      detailText = `${bossName} · ${level}${win && !trophy ? " · Đã nhận thưởng lần đầu" : ""}`;
     } else if (echo) {
       const rules = ECHO_DIFFICULTIES[this.echoDifficulty];
       detailText = this.echoBossTrial ? (win ? "Đã hạ Người Gác Ga" : "Bị Người Gác Ga chặn lại")

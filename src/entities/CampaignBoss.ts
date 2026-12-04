@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { CAMPAIGN_PHASE_GATES, type CampaignBossDef, type CampaignMove } from "../config/campaignBosses";
+import { CAMPAIGN_BOSS_DIFFICULTIES, CAMPAIGN_PHASE_GATES, type CampaignBossDef, type CampaignBossDifficulty, type CampaignMove } from "../config/campaignBosses";
 import { DEPTH, hex } from "../config/constants";
 import { riftEnemyTexture } from "../config/enemyArt";
 import { inSetCounterWindow, type EquipmentSet, type SetCounterWindup } from "../config/equipment";
@@ -15,7 +15,7 @@ import type { Hit } from "./Actor";
 import { Enemy } from "./Enemy";
 import type { Hero } from "./Hero";
 
-type Lane = { left: number; right: number; height: number };
+type Lane = { left: number; right: number; height: number; clearance?: number };
 type Attack = {
   move: CampaignMove;
   beat?: number;
@@ -35,6 +35,9 @@ const IMPACT = 0.3;
 const MELT_TIME = 0.48;
 const FINISHER_HEALTH_RESERVE = 26;
 const SAFE = 0x87ffca;
+const NIGHTMARE = CAMPAIGN_BOSS_DIFFICULTIES.nightmare.color;
+const OVERHEAD_CLEARANCE = 64;
+const OVERHEAD_HEIGHT = 340;
 const TOUCH = { J: "ĐÁNH", K: "1", L: "2" } as const;
 
 export class CampaignBoss extends Enemy {
@@ -51,11 +54,15 @@ export class CampaignBoss extends Enemy {
   private exposureAge = Infinity;
   private exposureFacing = 1;
   private meltingArmor?: { hero: Hero; time: number; counter: CampaignFinisherHit };
+  private readonly responseMoves: readonly CampaignMove[];
 
-  constructor(scene: GameScene, readonly profile: CampaignBossDef, x: number, scale: number) {
+  constructor(scene: GameScene, readonly profile: CampaignBossDef, x: number, scale: number, readonly difficulty: CampaignBossDifficulty = "normal") {
     const artwork = profile.artKey && scene.textures.exists(profile.artKey) ? profile.artKey : undefined;
     const sprite = artwork ?? riftEnemyTexture(profile.rule === "ordered" ? "aegis" : profile.enemy.type);
-    super(scene, profile.enemy.type, x, scale, { ...profile.enemy, sprite, artFacing: artwork ? profile.enemy.artFacing : 1 });
+    super(scene, profile.enemy.type, x, scale * CAMPAIGN_BOSS_DIFFICULTIES[difficulty].hp,
+      { ...profile.enemy, sprite, artFacing: artwork ? profile.enemy.artFacing : 1 });
+    const response = profile.response;
+    this.responseMoves = !response ? [] : difficulty === "nightmare" ? [...response.moves, response.nightmare.move] : response.moves;
     this.maxPosture = this.posture = this.maxShieldHp = this.shieldHp = 0;
     this.floorArt = scene.add.graphics().setDepth(DEPTH.floor + 3);
     this.coreArt = scene.add.graphics().setDepth(DEPTH.enemy + 2).setBlendMode(Phaser.BlendModes.ADD);
@@ -66,6 +73,7 @@ export class CampaignBoss extends Enemy {
   get phaseSpec() { return this.profile.phases[this.phase - 1]; }
   get transforming() { return this.shift > 0; }
   get counterattacking() { return this.reprisalPending || this.attack?.reprisal !== undefined; }
+  private get reprisalGuard() { return this.difficulty === "nightmare" && this.counterattacking; }
   private get armored() { return this.profile.rule === "plating" || this.profile.rule === "layered"; }
   private get plateCount() { return this.profile.rule === "layered" && this.phase > 1 ? 2 : 1; }
   get signatureWindup() { return this.state === "windup" && this.attack?.beat !== undefined; }
@@ -86,7 +94,7 @@ export class CampaignBoss extends Enemy {
     if (this.transforming) return "CHUYỂN PHA";
     if (this.isBroken()) return this.profile.response ? `${this.profile.response.exposed} · LỘ LÕI` : "LỘ LÕI · TẤN CÔNG";
     const reprisal = this.attack?.reprisal;
-    if (reprisal !== undefined && this.attack) return `${reprisal + 1}/2 ${this.attack.move.name.toUpperCase()} · ${this.guardHint(this.attack)}`;
+    if (reprisal !== undefined && this.attack) return `${reprisal + 1}/${this.responseMoves.length} ${this.attack.move.name.toUpperCase()} · ${this.guardHint(this.attack)}`;
     if (this.reprisalPending) return "SẮP PHẢN CÔNG";
     if (this.state !== "windup" || !this.attack) {
       if (this.meltingArmor) return `LAM HỎA ĐANG NUNG GIÁP · ${this.plates}/${this.plateCount} LỚP`;
@@ -103,7 +111,12 @@ export class CampaignBoss extends Enemy {
   }
 
   private guardHint(cast: Attack) {
+    if (cast.move.layout === "overhead") return "ĐỨNG DƯỚI VỆT CHÉM";
     return cast.safe ? "VÀO Ô XANH" : cast.move.shape === "pillars" ? "RỜI VÙNG SÁNG" : "NHẢY QUA";
+  }
+
+  private nightmareStrike(cast: Attack) {
+    return this.difficulty === "nightmare" && cast.reprisal === this.responseMoves.length - 1;
   }
 
   override shieldFactor(_hit: Hit): number {
@@ -117,7 +130,7 @@ export class CampaignBoss extends Enemy {
   }
 
   canFlow(previous: FlowKey, current: FlowKey) {
-    if (this.dead || this.transforming || this.isBroken() || (!this.armored && !this.interruptible)) return false;
+    if (this.dead || this.transforming || this.isBroken() || this.reprisalGuard || (!this.armored && !this.interruptible)) return false;
     const [first, second] = this.phaseSpec.pair;
     return previous === first && current === second
       || (this.profile.rule !== "ordered" && previous === second && current === first);
@@ -130,19 +143,19 @@ export class CampaignBoss extends Enemy {
   }
 
   onCircuitPulse(hero: Hero) {
-    if (this.dead || this.transforming || this.isBroken()) return;
+    if (this.dead || this.transforming || this.isBroken() || this.reprisalGuard) return;
     if (this.armored) return this.chipArmor(hero, 1, "XUNG NGƯỢC · BONG MỘT LỚP GIÁP", "XUNG NGƯỢC · VỠ GIÁP", 2.8);
     if (this.interruptible) return this.openCore(hero, true, "XUNG NGƯỢC · NGẮT TUYỆT KỸ", 2.8);
   }
 
   onSetArmorStrike(hero: Hero) {
-    if (!this.armored || this.dead || this.transforming || this.isBroken()) return false;
+    if (!this.armored || this.dead || this.transforming || this.isBroken() || this.reprisalGuard) return false;
     this.chipArmor(hero, 1, "NUNG GIÁP · BONG MỘT LỚP", "NUNG GIÁP · LỘ LÕI");
     return true;
   }
 
   getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
-    if (this.dead || this.transforming || this.isBroken() || this.state !== "windup" || !this.attack) return;
+    if (this.dead || this.transforming || this.isBroken() || this.reprisalGuard || this.state !== "windup" || !this.attack) return;
     if (set === "forge" ? !this.armored : !this.signatureWindup) return;
     return { progress: this.castProgress, duration: this.attack.move.warning };
   }
@@ -161,6 +174,7 @@ export class CampaignBoss extends Enemy {
     if (this.dead || this.transforming || this.isBroken() || this.invuln > 0) {
       return { ready: false, text: this.isBroken() ? "LÕI ĐANG LỘ" : "CHỜ BOSS ỔN ĐỊNH" };
     }
+    if (this.reprisalGuard) return { ready: false, text: "CHỜ HẾT PHẢN CÔNG" };
     if (id === "silver-rail" || id === "forge-meteor" || id === "blood-cross") {
       if (!this.armored) return { ready: false, text: "CẦN BOSS CÒN GIÁP" };
       if (id === "forge-meteor") return { ready: true, text: "NUNG GIÁP HAI NHỊP" };
@@ -188,7 +202,7 @@ export class CampaignBoss extends Enemy {
   }
 
   onAerialFinisher(hero: Hero, finisher: CampaignFinisherHit) {
-    if (this.dead || this.transforming || this.isBroken() || this.phase !== finisher.phase) return;
+    if (this.dead || this.transforming || this.isBroken() || this.reprisalGuard || this.phase !== finisher.phase) return;
     if (finisher.signature !== undefined && finisher.signature !== this.attack?.sequence) return;
     const cast = this.attack;
     const winding = this.signatureWindup;
@@ -250,7 +264,7 @@ export class CampaignBoss extends Enemy {
     if (response) {
       this.exposureAge = 0;
       this.exposureFacing = Math.sign(hero.cx - this.cx) || this.facing;
-      this.reprisalPending ||= interrupted;
+      this.reprisalPending ||= interrupted || this.difficulty === "nightmare";
     }
     this.plates = 0;
     this.meltingArmor = undefined;
@@ -378,13 +392,13 @@ export class CampaignBoss extends Enemy {
         if (cast.move.shape === "rush") {
           const t = Phaser.Math.Clamp(1 - this.timer / RUSH, 0, 1);
           const x = Phaser.Math.Linear(cast.start, cast.end, t);
-          this.strike(cast, [{ left: Math.min(this.x, x) - 58, right: Math.max(this.x, x) + 58, height: 96 }]);
+          this.strike(cast, [this.rushLane(this.x, x, cast.move.layout === "overhead")]);
           this.x = x;
           this.vx = 0;
         }
         if (this.timer <= 0) {
           const reply = cast.reprisal === undefined ? undefined : cast.reprisal + 1;
-          const response = reply === undefined ? undefined : this.profile.response?.moves[reply];
+          const response = reply === undefined ? undefined : this.responseMoves[reply];
           const next = cast.beat === undefined ? undefined : this.phaseSpec.signature[cast.beat + 1];
           if (response && reply !== undefined) this.begin(response, hero, undefined, cast.safe, reply);
           else if (next && cast.beat !== undefined) this.begin(next, hero, cast.beat + 1, cast.safe);
@@ -397,9 +411,9 @@ export class CampaignBoss extends Enemy {
       }
     }
     if (this.state === "recover" && this.timer > 0) return;
-    if (this.reprisalPending && this.profile.response) {
+    if (this.reprisalPending && this.responseMoves.length) {
       this.reprisalPending = false;
-      this.begin(this.profile.response.moves[0], hero, undefined, undefined, 0);
+      this.begin(this.responseMoves[0], hero, undefined, undefined, 0);
       return;
     }
     const signature = this.turn % 2 === 1;
@@ -416,6 +430,15 @@ export class CampaignBoss extends Enemy {
   }
 
   protected startSignature(_hero: Hero) { return false; }
+
+  private rushLane(start: number, end: number, overhead: boolean): Lane {
+    return {
+      left: Math.max(this.scene.arenaMin, Math.min(start, end) - 58),
+      right: Math.min(this.scene.arenaMax, Math.max(start, end) + 58),
+      height: overhead ? OVERHEAD_HEIGHT : 96,
+      clearance: overhead ? OVERHEAD_CLEARANCE : undefined,
+    };
+  }
 
   private begin(move: CampaignMove, hero: Hero, beat?: number, lastSafe?: Lane, reprisal?: number) {
     this.facing = hero.x >= this.x ? 1 : -1;
@@ -436,17 +459,25 @@ export class CampaignBoss extends Enemy {
     const end = Phaser.Math.Clamp(start + this.facing * move.reach, min + this.bodyW * 0.3, max - this.bodyW * 0.3);
     const sequence = beat === 0 ? ++this.signatureSerial : beat === undefined ? undefined : this.attack?.sequence;
     const cast: Attack = { move, start, end, lanes: [], beat, sequence, entry, reprisal, hit: new Set() };
-    if (move.shape === "rush") cast.lanes.push(lane(Math.min(start, end) - 58, Math.max(start, end) + 58, 96));
+    if (move.shape === "rush") cast.lanes.push(this.rushLane(start, end, move.layout === "overhead"));
     else if (move.shape === "quake") cast.lanes.push(lane(this.x - move.reach, this.x + move.reach, 78));
-    else if (move.layout === "side-wall") {
+    else if (move.layout === "side-wall" || move.layout === "offset-wall") {
       const margin = move.reach + 58;
-      const center = Phaser.Math.Clamp(hero.x, min + margin, max - margin);
+      const aim = move.layout === "offset-wall" ? hero.x + (hero.x > (min + max) / 2 ? -194 : 194) : hero.x;
+      const center = Phaser.Math.Clamp(aim, min + margin, max - margin);
       cast.safe = lane(center - move.reach, center + move.reach, 440);
       for (const [left, right] of [[min, cast.safe.left], [cast.safe.right, max]]) {
         if (right > left) cast.lanes.push(lane(left, right, 440));
       }
-    }
-    else if (move.shape === "pillars") {
+    } else if (move.layout === "vents" && this.attack?.lanes.length) {
+      const last = [...this.attack.lanes].sort((a, b) => a.left - b.left);
+      const gaps = [min, ...last.map(({ right }) => right)].map((left, i) => [left, last[i]?.left ?? max]);
+      for (const [left, right] of gaps.slice(0, move.count)) {
+        if (right - left < 46) continue;
+        const x = (left + right) / 2;
+        cast.lanes.push(lane(x - move.reach, x + move.reach, 410));
+      }
+    } else if (move.shape === "pillars") {
       const count = move.count ?? 1;
       const stride = move.reach * 2 + 74;
       const anchor = Phaser.Math.Clamp(hero.x, min + move.reach + 12, max - move.reach - 12);
@@ -475,6 +506,11 @@ export class CampaignBoss extends Enemy {
       sfx.campaignBossResponse(this.profile.response.kind, "reply");
       fx.ring(start, this.cy, this.profile.palette.light, 155, 453, 0.73);
     }
+    if (this.nightmareStrike(cast) && this.profile.response) {
+      sfx.campaignBossResponse(this.profile.response.kind, "nightmare-warn");
+      fx.rimGlow(NIGHTMARE, 610, 0.23);
+      fx.ring(start, this.cy, NIGHTMARE, 240, 540, 0.56);
+    }
     fx.ring(this.x, this.y - 3, this.profile.palette.main, beat === undefined ? 124 : 208, 480, 0.25);
     sfx.campaignBoss(this.profile.note, beat === 0 ? "signature" : "warn");
   }
@@ -482,13 +518,21 @@ export class CampaignBoss extends Enemy {
   private resolveAttack(cast: Attack) {
     const { move, lanes } = cast;
     const { fx, groundY: ground } = this.scene;
-    const palette = this.profile.palette;
+    const nightmare = this.nightmareStrike(cast);
+    const palette = nightmare ? { ...this.profile.palette, light: 0xffedbf } : this.profile.palette;
     this.setState("active", move.shape === "rush" ? RUSH : IMPACT);
     this.impulse(1.18, 0.85);
     sfx.campaignBoss(this.profile.note, "strike");
+    if (nightmare && this.profile.response) {
+      sfx.campaignBossResponse(this.profile.response.kind, "nightmare-hit");
+      fx.shockRing(this.cx, this.cy, 345, NIGHTMARE, 450);
+      fx.rimGlow(NIGHTMARE, 380, 0.20);
+    }
     if (move.shape === "rush") {
-      fx.lightning(cast.start, ground - 53, cast.end, ground - 83, palette.main, 1.35, 3, 390);
-      fx.slash(this.x + this.facing * 52, this.cy, this.facing, palette, { scale: 2.05, sweep: 1.55, tilt: 0.32, duration: 300 });
+      const y = move.layout === "overhead" ? ground - 172 : ground - 53;
+      fx.lightning(cast.start, y, cast.end, y - 30, palette.main, 1.35, 3, 390);
+      fx.slash(this.x + this.facing * 52, move.layout === "overhead" ? y : this.cy, this.facing, palette,
+        { scale: 2.05, sweep: 1.55, tilt: 0.32, duration: 300 });
     } else {
       this.strike(cast, lanes);
       if (move.shape === "quake") {
@@ -501,7 +545,7 @@ export class CampaignBoss extends Enemy {
         fx.pillar(x, palette.main, w, cast.safe ? 1.85 : 1.2, 500);
         fx.shards(x, ground - 17, palette, cast.safe ? 16 : 9, 670);
         fx.ring(x, ground - 2, palette.light, Math.min(380, (right - left) / 2), 510, 0.24);
-        if (move.layout === "side-wall") {
+        if (move.layout === "side-wall" || move.layout === "offset-wall") {
           fx.lightning(left, ground - 120, right, ground - 120, palette.light, 1.65, 3, 380);
           fx.lightning(left, ground - 278, right, ground - 278, palette.main, 1.4, 2, 350);
         } else if (cast.safe) fx.lightning(left + 18, ground - 15, right - 18, ground - 303, palette.light, 1.3, 2, 350);
@@ -519,10 +563,13 @@ export class CampaignBoss extends Enemy {
     for (const hero of this.scene.heroes) {
       if (hero.dead || cast.hit.has(hero)) continue;
       if (cast.safe && hero.x >= cast.safe.left && hero.x <= cast.safe.right) continue;
-      if (!lanes.some(({ left, right, height }) => hero.x >= left && hero.x <= right && hero.y > this.scene.groundY - height)) continue;
+      const altitude = this.scene.groundY - hero.y;
+      if (!lanes.some(({ left, right, height, clearance }) => hero.x >= left && hero.x <= right && altitude < height
+        && (clearance === undefined || altitude >= clearance))) continue;
       cast.hit.add(hero);
       this.scene.dealDamage(this, hero, {
-        damage: cast.move.damage, dir: Math.sign(hero.x - this.x) || this.facing, knock: 310,
+        damage: Math.round(cast.move.damage * CAMPAIGN_BOSS_DIFFICULTIES[this.difficulty].damage),
+        dir: Math.sign(hero.x - this.x) || this.facing, knock: 310,
         launch: 270, color: this.profile.palette.main, heavy: true,
       });
     }
@@ -539,14 +586,16 @@ export class CampaignBoss extends Enemy {
     const progress = this.castProgress;
     if (cast) {
       const alpha = warning ? 0.4 + progress * 0.47 : Math.max(0, this.timer / RUSH) * 0.75;
-      for (const { left, right, height } of cast.lanes) {
+      const accent = this.nightmareStrike(cast) ? NIGHTMARE : main;
+      for (const { left, right, height, clearance = 0 } of cast.lanes) {
         const width = right - left;
         const top = groundY - height;
-        g.fillStyle(main, alpha * 0.25).fillRect(left, top, width, height);
-        g.lineStyle(2, main, alpha).strokeRect(left, top, width, height);
-        g.fillStyle(light, alpha).fillRect(left, groundY - 6, width * (warning ? progress : 1), 4);
+        const bottom = groundY - clearance;
+        g.fillStyle(accent, alpha * 0.25).fillRect(left, top, width, height - clearance);
+        g.lineStyle(2, accent, alpha).strokeRect(left, top, width, height - clearance);
+        g.fillStyle(light, alpha).fillRect(left, bottom - 6, width * (warning ? progress : 1), 4);
         for (let x = left + 18; x < right - 13; x += 39) {
-          g.lineStyle(1.5, light, alpha * 0.57).lineBetween(x - 8, groundY - 11, x + 7, groundY - 30);
+          g.lineStyle(1.5, light, alpha * 0.57).lineBetween(x - 8, bottom - 11, x + 7, bottom - 30);
         }
       }
       if (cast.safe) {

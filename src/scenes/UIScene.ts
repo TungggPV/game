@@ -10,7 +10,7 @@ import { FORGE_ACCENT, FORGE_COOL, FORGE_WAVES } from "../config/forge";
 import { ECHO_ACCENT, ECHO_DIFFICULTIES, ECHO_WAVES } from "../config/echo";
 import { getHeroSkinDisplay, type SkillDef } from "../config/heroes";
 import type { Enemy } from "../entities/Enemy";
-import { CAMPAIGN_PHASE_GATES } from "../config/campaignBosses";
+import { CAMPAIGN_BOSS_DIFFICULTIES, CAMPAIGN_PHASE_GATES } from "../config/campaignBosses";
 import { CIRCUIT_CAPACITY, CIRCUIT_COLOR, CIRCUIT_EXIT_HITS } from "../systems/CampaignCircuit";
 import { CampaignBoss } from "../entities/CampaignBoss";
 import { OperationBoss } from "../entities/OperationBoss";
@@ -891,7 +891,10 @@ export class UIScene extends Phaser.Scene {
       this.add.rectangle(-half + width * ratio, 1, campaign || encounter ? 2 : 1, 10, INK, 0.9),
     );
     const postureFill = this.add.rectangle(-half, 12, width, mobile ? 4 : 2, MINT).setOrigin(0, 0.5);
-    const nameLbl = text(this, -half, -18, boss.def.name.toUpperCase(), mobile ? 18 : 15, "#f4ebfb", "900").setOrigin(0, 0.5);
+    const name = boss.def.name.toUpperCase();
+    const trialRules = campaign && this.game_.campaignBossTrial ? CAMPAIGN_BOSS_DIFFICULTIES[campaign.difficulty] : undefined;
+    const nameLbl = text(this, -half, -18, trialRules ? `${name} · ${trialRules.name.toUpperCase()}` : name,
+      mobile ? 18 : 15, trialRules ? hex(trialRules.color) : "#f4ebfb", "900").setOrigin(0, 0.5);
     const statusTag = text(this, half, -18, "", mobile ? 15 : 12, "#ff887d", "900").setOrigin(1, 0.5);
     if (mobile) {
       nameLbl.setScale(Math.min(1, half / nameLbl.width));
@@ -1436,7 +1439,8 @@ export class UIScene extends Phaser.Scene {
       const frontierRecord = expedition && loadProgress().expeditionRecords[this.game_.heroIds[0]];
       const forgeBest = r.mode === "forge" ? loadProgress().forgeRecord : undefined;
       const echoBest = r.mode === "echo" ? getEchoRecord(loadProgress(), this.game_.echoDifficulty) : undefined;
-      const recordLine = bossTrial || this.game_.echoBossTrial ? "TRẬN THỬ BOSS"
+      const recordLine = bossTrial ? "BOSS CHIẾN DỊCH"
+        : this.game_.echoBossTrial ? "TRẬN THỬ BOSS"
         : forgeBest ? `Chốt xa nhất ${forgeBest.wave}/4 · Kỷ lục ${forgeBest.score} điểm`
         : echoBest ? `${ECHO_DIFFICULTIES[this.game_.echoDifficulty].name.toUpperCase()} · Xa nhất ${echoBest.wave}/${ECHO_WAVES.length} · Kỷ lục ${echoBest.score} điểm`
         : expedition
@@ -1457,12 +1461,13 @@ export class UIScene extends Phaser.Scene {
       const stats = `COMBO   ${this.game_.combatSys.peakCombo}    ·    NÉ CHUẨN   ${this.game_.perfectDodges}    ·    BẺ MẠCH   ${this.game_.combatSys.flow.breaks}    ·    CỘNG HƯỞNG   ${this.game_.resonance.activations}${counterStat}`;
       root.add(text(this, GAME_WIDTH / 2, statsY, stats, 13, "#adbecb", "800").setOrigin(0.5));
       if (r.trophy) {
-        root.add(text(this, GAME_WIDTH / 2, 435, `CHIẾN LỢI PHẨM  ·  ${r.trophy.name}  ·  +${r.trophy.coins} xu`, 17, "#ffd695", "900").setOrigin(0.5));
+        const coins = r.trophy.coins ? `  ·  +${r.trophy.coins} xu` : "";
+        root.add(text(this, GAME_WIDTH / 2, 435, `CHIẾN LỢI PHẨM  ·  ${r.trophy.name}${coins}`, 17, "#ffd695", "900").setOrigin(0.5));
       }
     }
     const buttons = [
       new Button(this, GAME_WIDTH / 2 - 180, 500, 320, 60, "Chơi lại", () => this.restart()),
-      new Button(this, GAME_WIDTH / 2 + 180, 500, 320, 60, expedition ? "Về điểm xuất phát" : operation ? "Về bảng điều phối" : "Về menu", () => this.toMenu()),
+      new Button(this, GAME_WIDTH / 2 + 180, 500, 320, 60, bossTrial ? "Chọn boss" : expedition ? "Về điểm xuất phát" : operation ? "Về bảng điều phối" : "Về menu", () => this.toMenu(!!bossTrial)),
     ];
     root.add(buttons);
     root.setAlpha(0);
@@ -1497,13 +1502,19 @@ export class UIScene extends Phaser.Scene {
       operationStarter: this.game_.operationStarter,
       expeditionStarter: this.game_.expeditionStarter,
       campaignBossTrial: this.game_.campaignBossTrial,
+      campaignBossDifficulty: this.game_.campaignBossDifficulty,
       echoBossTrial: this.game_.echoBossTrial,
       echoDifficulty: this.game_.echoDifficulty,
     });
   }
 
-  private toMenu() {
-    if (this.game_.expedition) {
+  private toMenu(chooseBoss = false) {
+    if (chooseBoss && this.game_.campaignBossTrial) {
+      this.switchScene("menu", {
+        heroId: this.game_.heroIds[0],
+        bossChallenge: { id: this.game_.campaignBossTrial, difficulty: this.game_.campaignBossDifficulty },
+      });
+    } else if (this.game_.expedition) {
       this.switchScene("frontier", { heroId: this.game_.heroIds[0], starter: this.game_.expeditionStarter });
     } else if (this.game_.operation) {
       this.switchScene("dispatch", {

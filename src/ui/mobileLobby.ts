@@ -30,6 +30,7 @@ export type MobileLobbyActionHost = {
     echoDifficulty?: EchoDifficulty;
   }): void;
   launchTrainingFromMobile(heroId: string): void;
+  openBossChallenge(hero: HeroDef): void;
 };
 
 type MobileModeId = "solo" | "rift" | "frontier" | "dispatch" | "endless" | "bossrush" | "daily" | "pk" | "forge" | "echo";
@@ -331,15 +332,22 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
   const showModeSheet = () => {
     openModal("Chọn chế độ", `
       <div class="ml-modes-grid">
-        ${MOBILE_MODES.map((mode) => `
+        ${MOBILE_MODES.map((mode, index) => `
           <button type="button" class="ml-mode-btn ${mode.id === selectedModeId ? "is-active" : ""}"
             data-ml-mode="${mode.id}" aria-pressed="${mode.id === selectedModeId}" style="--mode-accent:${mode.accent ?? "#7af3f1"}">
             <strong>${mode.label}</strong>
             <span>${mode.hint}</span>
           </button>
+          ${index === 0 ? `<button type="button" class="ml-mode-btn" data-ml-campaign-boss style="--mode-accent:#ffa17a">
+            <strong>Boss Chiến dịch</strong><span>Đấu 5 boss ở mức Thường hoặc Ác Mộng.</span>
+          </button>` : ""}
         `).join("")}
       </div>
     `);
+    modal.querySelector("[data-ml-campaign-boss]")?.addEventListener("click", () => {
+      closeModal();
+      host.openBossChallenge(getHero());
+    });
     modal.querySelectorAll<HTMLButtonElement>("[data-ml-mode]").forEach((button) => {
       button.addEventListener("click", () => {
         selectedModeId = button.dataset.mlMode as MobileModeId;
@@ -476,7 +484,10 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
             </div>
           </div>
 
-          <button type="button" class="ml-start-btn" data-ml-start>${activeMode.cta}</button>
+          <div class="ml-start-actions">
+            <button type="button" class="ml-start-btn" data-ml-start>${activeMode.cta}</button>
+            ${selectedModeId === "solo" ? '<button type="button" class="ml-top-btn ml-boss-shortcut" data-ml-campaign-start>Boss Chiến dịch</button>' : ""}
+          </div>
         </section>
       </div>
 
@@ -530,6 +541,10 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
     root.querySelector("[data-ml-open='account']")?.addEventListener("click", () => openPlayerPanel("account", renderLobby));
     root.querySelector("[data-ml-open='modes']")?.addEventListener("click", showModeSheet);
     root.querySelector("[data-ml-open='more']")?.addEventListener("click", showMoreSheet);
+    root.querySelector("[data-ml-campaign-start]")?.addEventListener("click", () => {
+      ensureAudio();
+      host.openBossChallenge(getHero());
+    });
     root.querySelector("[data-ml-nav='training']")?.addEventListener("click", () => {
       ensureAudio();
       sfx.confirm();

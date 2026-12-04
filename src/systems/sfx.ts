@@ -724,7 +724,7 @@ export const sfx = {
     notes.forEach((ratio, index) => chime(base * ratio, 0.32, 0.16, index * 0.13, index % 2 ? 0.2 : -0.2));
   },
 
-  campaignBossResponse: (kind: CampaignResponse["kind"], cue: "open" | "reply") => {
+  campaignBossResponse: (kind: CampaignResponse["kind"], cue: "open" | "reply" | "nightmare-warn" | "nightmare-hit") => {
     if (!track(`campaignResponse:${kind}:${cue}`, 100, true)) return;
     const profile = {
       neon: { body: 195, edge: 2920, ring: 750, rise: 1050 },
@@ -733,6 +733,19 @@ export const sfx = {
       orbit: { body: 257, edge: 1720, ring: 1110, rise: 1540 },
       archon: { body: 167, edge: 2150, ring: 634, rise: 1360 },
     }[kind];
+    if (cue === "nightmare-warn") {
+      [0.80, 1.02, 1.35].forEach((ratio, i) => {
+        tone(profile.ring * ratio, profile.rise * ratio, 0.19, {
+          wave: "triangle", vol: 0.17, delay: i * 0.13, pan: (i - 1) * 0.28, attack: 0.02, priority: true,
+        });
+      });
+      return;
+    }
+    if (cue === "nightmare-hit") {
+      subDrop(profile.body * 0.95, 42, 0.32, 0.33);
+      noise(0.23, 0.24, profile.edge, 0, "bandpass", profile.edge * 0.29, 1.25, true, 0, { priority: true });
+      return;
+    }
     if (cue === "open") {
       tone(profile.body, 66, 0.21, { wave: "triangle", vol: 0.27, attack: 0.005, priority: true });
       noise(0.21, 0.25, profile.edge, 0.025, "bandpass", profile.edge * 0.26, 1.3, true, 0, { priority: true });

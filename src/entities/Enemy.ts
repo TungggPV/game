@@ -69,7 +69,7 @@ export class Enemy extends Actor {
 
   constructor(scene: GameScene, type: EnemyType, x: number, hpScale: number, profile?: EnemyDef) {
     const def = profile ?? ENEMIES[type];
-    const diff = getDifficultyModifiers(scene.mode === "operation" || scene.mode === "echo" ? "normal" : undefined);
+    const diff = getDifficultyModifiers(scene.mode === "operation" || scene.mode === "echo" || scene.campaignBossTrial ? "normal" : undefined);
     const finalHpScale = hpScale * diff.hpMult;
     const scaledBody = { w: Math.round(def.body.w * 1.18), h: Math.round(def.body.h * 1.18) };
     const customArt = !!profile && hasTex(scene, profile.sprite);

@@ -695,7 +695,7 @@ export class Hero extends Actor {
     const dir = Math.sign(this.controls.axisX());
     if (dir !== 0) this.facing = dir;
     this.cooldowns.dash = 0.55 * this.mods.dashCooldown * this.coreEffects.dashRecovery;
-    const dodgeWindow = getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" ? "normal" : undefined).dodgeWindowMult;
+    const dodgeWindow = getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" || this.scene.campaignBossTrial ? "normal" : undefined).dodgeWindowMult;
     this.invuln = Math.max(this.invuln, (DASH_TIME + 0.06) * dodgeWindow + this.coreEffects.dashImmunity);
     this.vy = 0;
     this.dashEntry = 0;

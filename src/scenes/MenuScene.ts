@@ -16,6 +16,7 @@ import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
 import { mountMobileLobby, unmountMobileLobby } from "../ui/mobileLobby";
+import { openCampaignBossPanel, type CampaignBossSelection } from "../ui/campaignBossPanel";
 import { openPlayerPanel } from "../ui/playerPanel";
 import { skinCrestKey } from "../ui/skinCrests";
 import { Button } from "../ui/widgets";
@@ -93,6 +94,8 @@ export class MenuScene extends Phaser.Scene {
   private startButton!: Button;
   private forgeButton!: Button;
   private echoButton!: Button;
+  private bossChallengeButton!: Button;
+  private bossChallengePanel?: HTMLDialogElement;
   private echoBackdrop?: Phaser.GameObjects.Image;
   private riftFace!: Phaser.GameObjects.Graphics;
   private riftHovered = false;
@@ -116,12 +119,21 @@ export class MenuScene extends Phaser.Scene {
     super("menu");
   }
 
-  create(data?: { equipmentPanel?: "craft" | "sets" | "account" }) {
+  create(data?: { equipmentPanel?: "craft" | "sets" | "account"; heroId?: string; bossChallenge?: Partial<CampaignBossSelection> }) {
     setSceneFlag("menu");
     this.transitioning = false;
     this.mobileLobby = isMobileUi();
     const progress = loadProgress();
     this.roster = HEROES.filter((hero) => progress.unlocks.includes(hero.id));
+    if (data?.bossChallenge) {
+      const initial = data.bossChallenge;
+      const hero = this.roster.find(({ id }) => id === data.heroId) ?? this.roster[0];
+      this.time.delayedCall(0, () => this.openBossChallenge(hero, initial));
+    }
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.bossChallengePanel?.close();
+      this.bossChallengePanel = undefined;
+    });
     if (data?.equipmentPanel) {
       const panel = data.equipmentPanel;
       data.equipmentPanel = undefined;
@@ -184,6 +196,7 @@ export class MenuScene extends Phaser.Scene {
       this.diffButtons.push(button);
     });
     this.extraOptions = this.add.container(42, 378);
+    this.bossChallengeButton = new Button(this, 273, 421, 462, 42, "BOSS CHIẾN DỊCH", () => this.openBossChallenge(this.roster[this.picks[0]] ?? this.roster[0]), 0xffa17a, true);
     this.echoDiffButtons = (["normal", "nightmare"] as const).map((level, index) => {
       const rules = ECHO_DIFFICULTIES[level];
       return new Button(this, 190 + index * 127, 354, 119, 31, rules.name, () => {
@@ -293,7 +306,7 @@ export class MenuScene extends Phaser.Scene {
       energy.fillCircle(HERO_X + Math.cos(angle) * 155, HERO_FLOOR + 3 + Math.sin(angle) * 24, 1.6);
     }
 
-    if (!this.keys) return;
+    if (!this.keys || this.bossChallengePanel?.open) return;
     const pressed = (key: string) => Phaser.Input.Keyboard.JustDown(this.keys[key]);
     if (this.modal) {
       if (this.skinChoices.length > 0 && pressed("c")) this.cycleSkin();
@@ -433,6 +446,7 @@ export class MenuScene extends Phaser.Scene {
     this.diffButtons.forEach((button) => button.setVisible(!echo));
     this.echoDiffButtons.forEach((button, index) => button.setVisible(echo).setSelected(index === Number(this.echoDifficulty === "nightmare")));
     this.echoButton.setSelected(echo);
+    this.bossChallengeButton.setVisible(MODES[this.mode].id === "solo");
     this.riftBackdrop?.setVisible(rift);
     this.echoBackdrop?.setVisible(echo);
     this.riftShade.setVisible(rift);
@@ -802,6 +816,18 @@ export class MenuScene extends Phaser.Scene {
         echoDifficulty: this.echoDifficulty,
       });
     });
+  }
+
+  openBossChallenge(hero: HeroDef, initial?: Partial<CampaignBossSelection>) {
+    if (this.transitioning || this.bossChallengePanel?.open) return;
+    sfx.unlock();
+    voice.unlock();
+    sfx.select();
+    this.bossChallengePanel = openCampaignBossPanel(hero, ({ id, difficulty }) => {
+      this.transitioning = true;
+      sfx.confirm();
+      this.scene.start("game", { mode: "solo", heroId: hero.id, campaignBossTrial: id, campaignBossDifficulty: difficulty });
+    }, initial);
   }
 
   launchFromMobile(opts: {

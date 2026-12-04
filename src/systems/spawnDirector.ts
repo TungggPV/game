@@ -238,7 +238,7 @@ export class SpawnDirector {
     const e = echoBoss
       ? new EchoWarden(this.scene, startX, stageScale)
       : champion
-      ? new CampaignBoss(this.scene, champion, startX, stageScale * coopScale)
+      ? new CampaignBoss(this.scene, champion, startX, stageScale * coopScale, this.scene.campaignBossDifficulty)
       : encounter
       ? new OperationBoss(this.scene, encounter, startX, stageScale, this.scene.operation?.difficulty ?? "normal")
       : new Enemy(this.scene, type, x, stageScale * coopScale);

@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { parseCampaignBoss } from "../config/campaignBosses";
+import { parseCampaignBoss, parseCampaignBossDifficulty } from "../config/campaignBosses";
 import { FONT, GAME_HEIGHT, GAME_WIDTH } from "../config/constants";
 import { ENEMIES, type EnemyType } from "../config/content";
 import { riftEnemyTexture } from "../config/enemyArt";
@@ -798,7 +798,12 @@ export class BootScene extends Phaser.Scene {
     } else if (link.get("mode") === "campaign") {
       this.scene.start("game", { mode: "solo", heroId: hero?.id });
     } else if (bossTrial) {
-      this.scene.start("game", { mode: "solo", heroId: skin?.heroId ?? hero?.id, trialSkin: skin?.id, campaignBossTrial: bossTrial });
+      this.scene.start("game", {
+        mode: "solo", heroId: skin?.heroId ?? hero?.id, trialSkin: skin?.id,
+        campaignBossTrial: bossTrial, campaignBossDifficulty: parseCampaignBossDifficulty(link.get("difficulty")),
+      });
+    } else if (link.get("mode") === "campaign-boss") {
+      this.scene.start("menu", { bossChallenge: { difficulty: parseCampaignBossDifficulty(link.get("difficulty")) }, heroId: skin?.heroId ?? hero?.id });
     } else if (link.get("mode") === "dispatch") {
       this.scene.start("dispatch", {
         heroId: hero?.id,
