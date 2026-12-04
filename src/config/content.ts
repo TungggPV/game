@@ -1,4 +1,5 @@
 import { loadProgress } from "../systems/progress";
+import { applyEquipment } from "./equipment";
 
 export type EnemyType = "crawler" | "mutant" | "hunter" | "aegis" | "boss" | "bomber" | "sniper" | "drone" | "aegis_prime" | "archon_zero";
 
@@ -146,7 +147,7 @@ export type HeroMods = {
   healFull: boolean;
 };
 
-export const baseMods = (): HeroMods => {
+export const baseMods = (useEquipment = true): HeroMods => {
   const p = loadProgress();
   const up = p.upgrades || {};
   const hpBonus = (up.hp ?? 0) * 15;
@@ -154,7 +155,7 @@ export const baseMods = (): HeroMods => {
   const cdReduction = Math.pow(0.96, up.cooldown ?? 0);
   const damageBonus = 1 + (up.damage ?? 0) * 0.05;
 
-  return {
+  const mods = {
     damage: damageBonus,
     maxHp: hpBonus,
     energyGain: 1 + energyGainBonus,
@@ -165,6 +166,7 @@ export const baseMods = (): HeroMods => {
     crit: 0.05,
     healFull: false,
   };
+  return useEquipment ? applyEquipment(mods, p.equipment) : mods;
 };
 
 export const UPGRADES: Upgrade[] = [

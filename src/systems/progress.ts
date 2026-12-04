@@ -1,5 +1,6 @@
-import { loadBest } from "../config/constants";
+import { loadBest, setBestScoreProfile } from "../config/constants";
 import type { EchoDifficulty } from "../config/echo";
+import { DAILY_SUPPLY, EQUIPMENT_CATALOG, MAX_EQUIPMENT_LEVEL, equipmentCost, normalizeEquipment, supplyDay, type Equipment, type GearAction } from "../config/equipment";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
 
 type OperationRecord = { clears: number; bestTime: number; medal: Medal; trophy?: true };
@@ -19,6 +20,7 @@ export type Progress = {
   bestScore: number;
   unlocks: string[];
   upgrades: Record<string, number>;
+  equipment: Equipment;
   codex: string[];
   achievements: string[];
   endlessLeaderboard: EndlessScore[];
@@ -57,6 +59,7 @@ const DEFAULT_PROGRESS: Progress = {
     cooldown: 0,
     damage: 0,
   },
+  equipment: normalizeEquipment(null),
   codex: [],
   achievements: [],
   endlessLeaderboard: [],
@@ -73,11 +76,29 @@ const DEFAULT_PROGRESS: Progress = {
 };
 
 let cachedProgress: Progress | null = null;
+let progressKey = KEY;
+let progressListener: ((progress: Progress) => void) | undefined;
+
+export function setProgressProfile(name?: string, snapshot?: unknown) {
+  progressKey = name ? `${KEY}.${name}` : KEY;
+  setBestScoreProfile(name);
+  if (snapshot && typeof snapshot === "object") {
+    try { localStorage.setItem(progressKey, JSON.stringify(snapshot)); } catch {}
+  } else if (snapshot === null) {
+    try { localStorage.removeItem(progressKey); } catch {}
+  }
+  cachedProgress = null;
+  return loadProgress();
+}
+
+export function onProgressSaved(listener: (progress: Progress) => void) {
+  progressListener = listener;
+}
 
 export const loadProgress = (): Progress => {
   if (cachedProgress) return { ...cachedProgress };
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(progressKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
@@ -88,6 +109,7 @@ export const loadProgress = (): Progress => {
           v: 1,
           unlocks: mergedUnlocks,
           upgrades: { ...DEFAULT_PROGRESS.upgrades, ...(parsed.upgrades || {}) },
+          equipment: normalizeEquipment(parsed.equipment),
           codex: Array.isArray(parsed.codex) ? parsed.codex : [],
           achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
           endlessLeaderboard: Array.isArray(parsed.endlessLeaderboard) ? parsed.endlessLeaderboard : [],
@@ -103,7 +125,7 @@ export const loadProgress = (): Progress => {
           claimedContracts: Array.isArray(parsed.claimedContracts) ? parsed.claimedContracts : [],
         };
         // sync with old bestScore if available
-        const oldBest = loadBest();
+        const oldBest = progressKey === KEY ? loadBest() : 0;
         if (oldBest > loaded.bestScore) {
           loaded.bestScore = oldBest;
         }
@@ -116,13 +138,13 @@ export const loadProgress = (): Progress => {
   }
 
   // First time migration from element-armor.best
-  const oldBest = loadBest();
+  const oldBest = progressKey === KEY ? loadBest() : 0;
   cachedProgress = {
     ...DEFAULT_PROGRESS,
     bestScore: oldBest,
   };
   try {
-    localStorage.setItem(KEY, JSON.stringify(cachedProgress));
+    localStorage.setItem(progressKey, JSON.stringify(cachedProgress));
   } catch {}
   return { ...cachedProgress };
 };
@@ -136,10 +158,47 @@ export const saveProgress = (patch: Partial<Progress>): Progress => {
   };
   cachedProgress = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(progressKey, JSON.stringify(next));
   } catch {}
+  progressListener?.(next);
   return { ...next };
 };
+
+export function changeEquipment(id: string, action: GearAction) {
+  const item = EQUIPMENT_CATALOG.find((entry) => entry.id === id);
+  if (!item) return false;
+  const { coins, equipment } = loadProgress();
+  const level = equipment.owned[id] ?? 0;
+  const selected = equipment.equipped[item.slot] === id;
+  if (action === "equip" || action === "unequip") {
+    if (!level || selected === (action === "equip")) return false;
+    const equipped = { ...equipment.equipped };
+    if (action === "equip") equipped[item.slot] = id;
+    else delete equipped[item.slot];
+    saveProgress({ equipment: { ...equipment, equipped } });
+    return true;
+  }
+  if (action === "buy" ? level !== 0 : level === 0 || level >= MAX_EQUIPMENT_LEVEL) return false;
+  const cost = equipmentCost(item, level);
+  if (coins < cost) return false;
+  saveProgress({
+    coins: coins - cost,
+    equipment: { ...equipment, owned: { ...equipment.owned, [id]: level + 1 } },
+  });
+  return true;
+}
+
+export function claimDailySupply() {
+  const { coins, equipment } = loadProgress();
+  const day = supplyDay();
+  if (equipment.supplyDate >= day) return false;
+  saveProgress({ coins: coins + DAILY_SUPPLY, equipment: { ...equipment, supplyDate: day } });
+  return true;
+}
+
+export function recordBestScore(score: number) {
+  if (score > loadProgress().bestScore) saveProgress({ bestScore: score });
+}
 
 export const addCoins = (amount: number): number => {
   const cur = loadProgress();

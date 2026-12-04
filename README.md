@@ -35,6 +35,12 @@ Trong Võ đường, bấm **Lắp lõi** hoặc **F3** để thử cả ba cấ
 
 Điểm có hệ số combo; kỷ lục lưu trong trình duyệt.
 
+## Trang bị và tài khoản
+
+- **Cửa hàng** bán vũ khí, giáp và mô-đun bằng xu kiếm trong game. Mỗi món nâng tối đa cấp III. Lắp hai món cùng bộ để nhận thêm thưởng bộ. Tiếp tế nhận một lần mỗi ngày theo giờ Việt Nam.
+- **Tài khoản** dùng chung cho web và iOS. Đăng ký sẽ lưu tiến độ khách hiện tại lên tài khoản mới. Khi có hai bản lưu khác nhau, bảng Tài khoản cho chọn giữ bản trên máy hoặc bản trên máy chủ.
+- API tài khoản chạy ở Vercel và lưu dữ liệu trong một Blob store riêng tư. Tài khoản quản trị quản lý trạng thái người chơi và thu hồi phiên khi khóa. Để tạo quản trị viên cho một môi trường mới, chạy `node --env-file=<tệp-môi-trường-riêng> scripts/create-admin.mjs <đường-dẫn-tệp-thông-tin-riêng>` với thư mục đích đã tồn tại.
+
 ## Điều khiển
 
 | | P1 | P2 |

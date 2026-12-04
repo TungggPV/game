@@ -16,6 +16,7 @@ import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
 import { mountMobileLobby, unmountMobileLobby } from "../ui/mobileLobby";
+import { openPlayerPanel } from "../ui/playerPanel";
 import { skinCrestKey } from "../ui/skinCrests";
 import { Button } from "../ui/widgets";
 
@@ -153,6 +154,8 @@ export class MenuScene extends Phaser.Scene {
       sectionLabel(this, x, 28, label).setOrigin(0.5, 0);
       text(this, x, 45, value, 21, index === 1 ? hex(AMBER) : INK, "800").setOrigin(0.5, 0);
     });
+    new Button(this, 674, 47, 118, 40, "Cửa hàng", () => openPlayerPanel("shop", () => this.scene.restart()), AMBER, true);
+    new Button(this, 798, 47, 118, 40, "Tài khoản", () => openPlayerPanel("account", () => this.scene.restart()), CYAN, true);
 
     sectionLabel(this, 42, 177, "CHẾ ĐỘ CHƠI");
     STANDARD_MODES.forEach((mode, index) => {

@@ -21,10 +21,15 @@ export const DEPTH = {
 };
 
 export const STORAGE_KEY = "element-armor.best";
+let bestScoreKey = STORAGE_KEY;
+
+export function setBestScoreProfile(name?: string) {
+  bestScoreKey = name ? `${STORAGE_KEY}.${name}` : STORAGE_KEY;
+}
 
 export const loadBest = (): number => {
   try {
-    return Number(localStorage.getItem(STORAGE_KEY) ?? 0) || 0;
+    return Number(localStorage.getItem(bestScoreKey) ?? 0) || 0;
   } catch {
     return 0;
   }
@@ -32,7 +37,7 @@ export const loadBest = (): number => {
 
 export const saveBest = (score: number) => {
   try {
-    if (score > loadBest()) localStorage.setItem(STORAGE_KEY, String(score));
+    if (score > loadBest()) localStorage.setItem(bestScoreKey, String(score));
   } catch {
     /* storage unavailable (private mode) */
   }

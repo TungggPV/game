@@ -66,7 +66,7 @@ export class Hero extends Actor {
   energy = 30;
   score = 0;
   kills = 0;
-  mods: HeroMods = baseMods();
+  mods: HeroMods = baseMods(this.scene.mode !== "pk");
   cooldowns: Record<SkillSlot | "dash", number> = { basic: 0, skill1: 0, skill2: 0, ultimate: 0, dash: 0 };
   equippedCores: ArmorCore[] = [];
   readonly coreEffects = new HeroCoreEffects(this, this.scene);

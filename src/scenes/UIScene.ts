@@ -19,7 +19,7 @@ import { addImg, hasTex, heroArtKey } from "../systems/assets";
 import type { AerialFinisher } from "../systems/aerialFinishers";
 import { isMobileUi, setSceneFlag, setTouchOverlayHidden, syncTouchHud } from "../systems/controls";
 import { expDecay } from "../systems/motionSynth";
-import { getEchoRecord, getOperationRecord, loadProgress } from "../systems/progress";
+import { getEchoRecord, getOperationRecord, loadProgress, recordBestScore } from "../systems/progress";
 import { RESONANCE_COLORS, RESONANCE_PAIRS, RESONANCE_READY, RESONANCE_WINDOW } from "../systems/Resonance";
 import { sfx } from "../systems/sfx";
 import { loadSettings, saveSettings } from "../systems/settings";
@@ -1350,8 +1350,11 @@ export class UIScene extends Phaser.Scene {
     setTouchOverlayHidden(true);
     const bossTrial = this.game_.campaignBossTrial;
     const echo = this.game_.echo?.hud;
-    if (!bossTrial && r.mode !== "pk" && r.mode !== "operation" && r.mode !== "expedition" && r.mode !== "forge" && r.mode !== "echo") saveBest(r.score);
-    const best = r.mode === "rift" ? loadProgress().riftRecord.score : loadBest();
+    if (!bossTrial && r.mode !== "pk" && r.mode !== "operation" && r.mode !== "expedition" && r.mode !== "forge" && r.mode !== "echo") {
+      saveBest(r.score);
+      recordBestScore(r.score);
+    }
+    const best = r.mode === "rift" ? loadProgress().riftRecord.score : Math.max(loadBest(), loadProgress().bestScore);
     const root = this.add.container(0, 0).setDepth(100);
     root.add(this.dim().setAlpha(0.85));
     const operation = this.game_.operation;

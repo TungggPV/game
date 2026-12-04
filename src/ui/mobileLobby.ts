@@ -19,6 +19,7 @@ import { getDailyRecord, getEchoRecord, getEndlessLeaderboard, loadProgress } fr
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { skinCrestKey } from "./skinCrests";
+import { openPlayerPanel } from "./playerPanel";
 
 export type MobileLobbyActionHost = {
   scene: Phaser.Scenes.ScenePlugin;
@@ -435,6 +436,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
           <span class="ml-stat-pill is-coin"><i>Xu</i><b>${SCORE_FMT.format(p.coins)}</b></span>
         </div>
         <div class="ml-top-actions">
+          <button type="button" class="ml-top-btn ml-shop-btn" data-ml-open="shop" aria-haspopup="dialog">Cửa hàng</button>
+          <button type="button" class="ml-top-btn" data-ml-open="account" aria-haspopup="dialog">Tài khoản</button>
           <button type="button" class="ml-top-btn" data-ml-nav="training">Võ đường</button>
           <button type="button" class="ml-top-btn" data-ml-open="more" aria-haspopup="dialog">Tiện ích</button>
         </div>
@@ -523,6 +526,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
 
     root.querySelector("[data-ml-open='skins']")?.addEventListener("click", showSkinSheet);
     root.querySelector("[data-ml-open='skills']")?.addEventListener("click", showSkillsSheet);
+    root.querySelector("[data-ml-open='shop']")?.addEventListener("click", () => openPlayerPanel("shop", renderLobby));
+    root.querySelector("[data-ml-open='account']")?.addEventListener("click", () => openPlayerPanel("account", renderLobby));
     root.querySelector("[data-ml-open='modes']")?.addEventListener("click", showModeSheet);
     root.querySelector("[data-ml-open='more']")?.addEventListener("click", showMoreSheet);
     root.querySelector("[data-ml-nav='training']")?.addEventListener("click", () => {

@@ -10,9 +10,11 @@ import { UIScene } from "./scenes/UIScene";
 import { WorkshopScene } from "./scenes/WorkshopScene";
 import { TrainingScene } from "./scenes/TrainingScene";
 import { bindTouchControls } from "./systems/controls";
+import { initializeAccount } from "./systems/account";
 import { getGameAudioContext } from "./systems/music";
 
 bindTouchControls();
+initializeAccount();
 
 const params = new URLSearchParams(window.location.search);
 const forceMobile = params.get("mobile") === "1";

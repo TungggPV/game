@@ -5,6 +5,7 @@ import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { loadProgress, saveProgress, unlockEntry } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { archiveBackdrop, Button, ButtonGroup, text } from "../ui/widgets";
+import { openPlayerPanel } from "../ui/playerPanel";
 import type { DispatchData } from "./DispatchScene";
 
 type UpgradeBranch = {
@@ -71,6 +72,8 @@ export class WorkshopScene extends Phaser.Scene {
     const p = loadProgress();
     text(this, GAME_WIDTH - 94, 32, "SỐ DƯ", 12, "#a9baca", "800").setLetterSpacing(2).setOrigin(1, 0);
     text(this, GAME_WIDTH - 94, 53, `${new Intl.NumberFormat("vi-VN").format(p.coins)} XU`, 30, "#ffc276", "900").setOrigin(1, 0);
+    new Button(this, 855, 62, 218, 46, "Cửa hàng & Kho đồ", () =>
+      openPlayerPanel("shop", () => this.scene.restart({ dispatch: this.dispatch })), 0xffc276, true);
 
     const buttons: Button[] = [];
 

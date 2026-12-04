@@ -79,7 +79,7 @@ export class HeroCoreEffects {
   }
 
   replaceLoadout(entries: readonly CoreLoadoutEntry[]) {
-    this.hero.mods = baseMods();
+    this.hero.mods = baseMods(this.scene.mode !== "pk");
     this.hero.equippedCores = [];
     this.owned.clear();
     this.dashHits.clear();

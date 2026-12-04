@@ -1,0 +1,313 @@
+import {
+  DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_SETS, EQUIPMENT_SLOTS, MAX_EQUIPMENT_LEVEL,
+  equipmentBonus, equipmentCost, equipmentSetCounts, supplyDay, type EquipmentItem, type GearAction,
+} from "../config/equipment";
+import {
+  accountView, authenticateAccount, getPlayers, onAccountChanged, resolveSaveConflict,
+  setPlayerStatus, signOut, syncProgress, updatePassword,
+} from "../systems/account";
+import { changeEquipment, claimDailySupply, loadProgress } from "../systems/progress";
+import { sfx } from "../systems/sfx";
+
+type Panel = "shop" | "inventory" | "account" | "admin";
+const SCORE = new Intl.NumberFormat("vi-VN");
+const SYNC_LABEL = {
+  guest: "", checking: "Đang kiểm tra tài khoản…", saved: "Đã đồng bộ",
+  pending: "Đang lưu thay đổi…", offline: "Đã lưu trên thiết bị · Chưa đồng bộ", conflict: "Có hai bản lưu khác nhau",
+} as const;
+
+let dialog: HTMLDialogElement | undefined;
+let body: HTMLElement;
+let section: Panel = "shop";
+let afterClose: (() => void) | undefined;
+let lastUsername: string | undefined;
+let busy = false;
+
+const button = (caption: string, action: string, highlight = false, disabled = false) =>
+  `<button type="button" class="player-button${highlight ? " is-primary" : ""}" data-player-action="${action}"${disabled ? " disabled" : ""}>${caption}</button>`;
+
+function ensureDialog() {
+  if (dialog) return dialog;
+  dialog = document.createElement("dialog");
+  dialog.className = "player-dialog";
+  dialog.setAttribute("aria-labelledby", "player-panel-title");
+  dialog.innerHTML = `
+    <header class="player-header">
+      <h2 id="player-panel-title"></h2>
+      <button type="button" class="player-button" data-player-action="close">Đóng</button>
+    </header>
+    <div class="player-body"></div>
+    <p class="player-message" role="status"></p>
+  `;
+  body = dialog.querySelector<HTMLElement>(".player-body")!;
+  document.body.append(dialog);
+  dialog.addEventListener("click", (event) => {
+    const control = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-player-action]");
+    if (control) handle(control.dataset.playerAction!);
+  });
+  dialog.addEventListener("submit", submit);
+  dialog.addEventListener("keydown", (event) => event.stopPropagation());
+  dialog.addEventListener("close", () => {
+    busy = false;
+    const callback = afterClose;
+    afterClose = undefined;
+    callback?.();
+  });
+  onAccountChanged(() => {
+    if (!dialog?.open || section !== "account") return;
+    const view = accountView();
+    if (view.user?.username !== lastUsername) render();
+    else updateSync();
+  });
+  return dialog;
+}
+
+export function openPlayerPanel(panel: "shop" | "account", onClose?: () => void) {
+  const el = ensureDialog();
+  afterClose = onClose;
+  switchPanel(panel);
+  if (!el.open) el.showModal();
+}
+
+function message(text: string) {
+  dialog!.querySelector(".player-message")!.textContent = text;
+}
+
+function switchPanel(panel: Panel) {
+  section = panel;
+  render();
+  body.scrollTop = 0;
+}
+
+function render() {
+  const title = section === "shop" ? "Cửa hàng trang bị" : section === "inventory" ? "Kho trang bị" : section === "admin" ? "Quản trị người chơi" : "Tài khoản";
+  dialog!.querySelector("#player-panel-title")!.textContent = title;
+  message("");
+  if (section === "shop" || section === "inventory") renderGear();
+  else if (section === "account") renderAccount();
+  else {
+    body.innerHTML = `
+      ${button("← Tài khoản", "account")}
+      <div class="player-list" aria-label="Danh sách tài khoản"></div>
+      <div class="player-list-more"></div>
+    `;
+    void loadPlayers();
+  }
+}
+
+function renderGear() {
+  const { coins, equipment } = loadProgress();
+  const sets = equipmentSetCounts(equipment);
+  const today = supplyDay();
+  const gear = section === "shop" ? EQUIPMENT_CATALOG : EQUIPMENT_CATALOG.filter(({ id }) => equipment.owned[id]);
+  const selected = Object.entries(EQUIPMENT_SLOTS).map(([slot, label]) => {
+    const item = EQUIPMENT_CATALOG.find(({ id }) => id === equipment.equipped[slot as EquipmentItem["slot"]]);
+    return `<div><small>${label}</small><strong>${item ? item.name : "Trống"}</strong></div>`;
+  }).join("");
+  body.innerHTML = `
+    <div class="player-gear-top">
+      <nav aria-label="Trang bị">
+        ${button("Cửa hàng", "shop", section === "shop")}
+        ${button("Kho đồ", "inventory", section === "inventory")}
+      </nav>
+      <strong class="player-balance"><img src="/assets/items/credit_coin.png" alt="" /> ${SCORE.format(coins)} xu</strong>
+    </div>
+    <div class="player-loadout">${selected}</div>
+    <div class="player-supply">
+      <span>Tiếp tế hằng ngày</span>
+      ${button(equipment.supplyDate >= today ? "Đã nhận hôm nay" : `Nhận ${DAILY_SUPPLY} xu`, "supply", false, equipment.supplyDate >= today)}
+    </div>
+    <div class="player-sets">
+      ${(Object.keys(EQUIPMENT_SETS) as Array<keyof typeof EQUIPMENT_SETS>).map((id) => {
+        const set = EQUIPMENT_SETS[id];
+        return `<p class="${sets[id] >= 2 ? "is-active" : ""}"><b>${set.name} ${sets[id]}/2</b> · ${set.bonus}</p>`;
+      }).join("")}
+    </div>
+    <div class="player-gear-grid">
+      ${gear.map((item) => gearCard(item, coins, equipment.owned[item.id] ?? 0, equipment.equipped[item.slot] === item.id)).join("")}
+    </div>
+    ${gear.length ? "" : `<p class="player-empty">Kho đồ còn trống.</p>${button("Mở cửa hàng", "shop", true)}`}
+  `;
+}
+
+function gearCard(item: EquipmentItem, coins: number, level: number, equipped: boolean) {
+  const cost = equipmentCost(item, level);
+  const upgrade = level >= MAX_EQUIPMENT_LEVEL
+    ? `<span class="player-card-max">Đã đạt cấp tối đa</span>`
+    : button(level ? `Nâng cấp · ${cost} xu` : `Mua · ${cost} xu`, `gear:${level ? "upgrade" : "buy"}:${item.id}`, !level, coins < cost);
+  return `
+    <article class="player-card player-card--${item.set}">
+      <div class="player-card-main">
+        <img src="/assets/cores/${item.icon}.webp" alt="" />
+        <div>
+          <small>${EQUIPMENT_SLOTS[item.slot]} · ${EQUIPMENT_SETS[item.set].name}</small>
+          <h3>${item.name}</h3>
+          <p>${level ? `Cấp ${level}/${MAX_EQUIPMENT_LEVEL} · ` : ""}${equipmentBonus(item, level || 1)}</p>
+        </div>
+      </div>
+      <div class="player-card-actions">
+        ${upgrade}
+        ${level ? button(equipped ? "Tháo" : "Lắp", `gear:${equipped ? "unequip" : "equip"}:${item.id}`, !equipped) : ""}
+      </div>
+    </article>
+  `;
+}
+
+function renderAccount() {
+  const { user } = accountView();
+  lastUsername = user?.username;
+  if (!user) {
+    body.innerHTML = `
+      <p class="player-lead">Dùng một tài khoản trên web và iPhone để lưu trang bị, xu và tiến độ.</p>
+      <form class="player-form" data-form="auth">
+        <label>Tên tài khoản<input name="username" required autocomplete="username" autocapitalize="none" maxlength="24" minlength="3" pattern="[A-Za-z0-9_]+" /></label>
+        <label>Mật khẩu<input name="password" required type="password" autocomplete="current-password" minlength="10" maxlength="96" /></label>
+        <div class="player-actions">
+          <button class="player-button is-primary" type="submit" value="login">Đăng nhập</button>
+          <button class="player-button" type="submit" value="register">Tạo tài khoản</button>
+        </div>
+      </form>
+      <p class="player-note">Khi tạo tài khoản, bản lưu hiện tại trên thiết bị sẽ được đưa lên tài khoản mới.</p>
+    `;
+    return;
+  }
+  body.innerHTML = `
+    <div class="player-identity">
+      <strong data-player-name></strong>
+      <span>${user.role === "admin" ? "Quản trị viên" : "Chiến binh"}</span>
+    </div>
+    <p class="player-lead" data-player-sync></p>
+    <div class="player-conflict" hidden>
+      <p>Chọn bản lưu muốn giữ. Cả hai thiết bị chưa cùng phiên bản.</p>
+      <div class="player-actions">${button("Dùng bản máy chủ", "use-cloud")}${button("Ghi bản trên máy", "use-local")}</div>
+    </div>
+    <div class="player-actions">
+      ${button("Đồng bộ ngay", "sync")}
+      ${user.role === "admin" ? button("Quản trị", "admin", true) : ""}
+      ${button("Đăng xuất", "logout")}
+    </div>
+    <details class="player-password">
+      <summary>Đổi mật khẩu</summary>
+      <form class="player-form" data-form="password">
+        <label>Mật khẩu hiện tại<input name="currentPassword" type="password" required autocomplete="current-password" minlength="10" maxlength="96" /></label>
+        <label>Mật khẩu mới<input name="password" type="password" required autocomplete="new-password" minlength="10" maxlength="96" /></label>
+        <button class="player-button is-primary" type="submit">Lưu mật khẩu</button>
+      </form>
+    </details>
+  `;
+  body.querySelector("[data-player-name]")!.textContent = user.username;
+  updateSync();
+}
+
+function updateSync() {
+  const view = accountView();
+  const label = body.querySelector("[data-player-sync]");
+  if (label) label.textContent = SYNC_LABEL[view.status];
+  const conflict = body.querySelector<HTMLElement>(".player-conflict");
+  if (conflict) conflict.hidden = !view.conflict;
+}
+
+async function loadPlayers(cursor?: string) {
+  const list = body.querySelector(".player-list")!;
+  const more = body.querySelector(".player-list-more")!;
+  if (!cursor) list.textContent = "Đang tải danh sách…";
+  more.replaceChildren();
+  try {
+    const page = await getPlayers(cursor);
+    if (!list.isConnected) return;
+    if (!cursor) list.replaceChildren();
+    for (const player of page.users) {
+      const row = document.createElement("div");
+      row.className = "player-list-row";
+      const name = document.createElement("strong");
+      name.textContent = player.username;
+      const badge = document.createElement("span");
+      badge.textContent = player.role === "admin" ? "Quản trị viên" : player.enabled ? "Hoạt động" : "Đã khóa";
+      row.append(name, badge);
+      if (player.role !== "admin") {
+        const action = document.createElement("button");
+        action.type = "button";
+        action.className = "player-button";
+        action.textContent = player.enabled ? "Khóa" : "Mở khóa";
+        action.addEventListener("click", () => {
+          void run(async () => {
+            await setPlayerStatus(player.username, !player.enabled);
+            await loadPlayers();
+          });
+        });
+        row.append(action);
+      }
+      list.append(row);
+    }
+    if (page.cursor) {
+      const next = document.createElement("button");
+      next.type = "button";
+      next.className = "player-button";
+      next.textContent = "Tải thêm";
+      next.addEventListener("click", () => void loadPlayers(page.cursor));
+      more.append(next);
+    }
+  } catch (error) {
+    if (list.isConnected) list.textContent = error instanceof Error ? error.message : "Không tải được danh sách.";
+  }
+}
+
+async function run(action: () => Promise<void>) {
+  if (busy) return;
+  busy = true;
+  dialog?.setAttribute("aria-busy", "true");
+  message("Đang xử lý…");
+  try {
+    await action();
+    if (dialog?.querySelector(".player-message")?.textContent === "Đang xử lý…") message("");
+  } catch (error) {
+    if (dialog?.open) message(error instanceof Error ? error.message : "Thao tác chưa hoàn tất.");
+  } finally {
+    busy = false;
+    dialog?.removeAttribute("aria-busy");
+  }
+}
+
+function submit(event: SubmitEvent) {
+  event.preventDefault();
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  const values = new FormData(form);
+  const password = String(values.get("password") ?? "");
+  if (form.dataset.form === "auth") {
+    const username = String(values.get("username") ?? "");
+    const action = (event.submitter as HTMLButtonElement | null)?.value === "register" ? "register" : "login";
+    void run(async () => {
+      await authenticateAccount(action, username, password);
+      if (dialog?.open) switchPanel("account");
+    });
+  } else if (form.dataset.form === "password") {
+    void run(async () => {
+      await updatePassword(String(values.get("currentPassword") ?? ""), password);
+      form.reset();
+      message("Đã đổi mật khẩu và thu hồi phiên trên các thiết bị khác.");
+    });
+  }
+}
+
+function handle(action: string) {
+  if (action === "close") dialog?.close();
+  else if (action === "shop" || action === "inventory" || action === "account" || action === "admin") switchPanel(action);
+  else if (action === "supply" || action.startsWith("gear:")) {
+    const [_, verb, item] = action.split(":");
+    const success = action === "supply" ? claimDailySupply() : changeEquipment(item, verb as GearAction);
+    if (success) {
+      sfx.confirm();
+      const scroll = body.scrollTop;
+      renderGear();
+      body.scrollTop = scroll;
+      message(action === "supply" ? `Đã nhận ${DAILY_SUPPLY} xu.` : "Đã cập nhật kho trang bị.");
+    }
+  } else if (action === "sync") {
+    void run(async () => { await syncProgress(); message(SYNC_LABEL[accountView().status]); });
+  } else if (action === "logout") {
+    void run(async () => { await signOut(); switchPanel("account"); });
+  } else if (action === "use-cloud" || action === "use-local") {
+    resolveSaveConflict(action === "use-cloud" ? "cloud" : "local");
+  }
+}
