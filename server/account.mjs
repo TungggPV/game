@@ -45,7 +45,9 @@ export async function readAccount(username) {
   try {
     const found = await get(pathname(username), { ...PRIVATE, useCache: false });
     if (!found || found.statusCode !== 200) return null;
-    return { account: await new Response(found.stream).json(), etag: found.blob.etag };
+    // Private reads may return a weak CDN ETag for the same Blob version.
+    const etag = found.blob.etag.replace(/^W\//, "");
+    return { account: await new Response(found.stream).json(), etag };
   } catch (error) {
     if (error instanceof BlobNotFoundError) return null;
     throw error;

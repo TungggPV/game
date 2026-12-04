@@ -17,6 +17,7 @@ let session: Session | undefined;
 let status: SyncStatus = "guest";
 let conflict: CloudState | undefined;
 let generation = 0;
+let writeRetries = 0;
 let scheduled: number | undefined;
 let inflight: Promise<void> | undefined;
 
@@ -95,6 +96,7 @@ async function request<T>(action: string, payload: Record<string, unknown> = {},
 }
 
 function adopt(remote: CloudState, token: string) {
+  writeRetries = 0;
   const pending = storedPending(remote.user.username);
   session = { user: remote.user, revision: pending ?? remote.revision, token };
   persist();
@@ -123,14 +125,15 @@ export function initializeAccount() {
   onProgressSaved(() => {
     if (!session) return;
     generation += 1;
+    writeRetries = 0;
     setPending(session, true);
     if (!conflict) {
       notify("pending");
       queueSync();
     }
   });
-  window.addEventListener("online", queueSync);
-  window.addEventListener("focus", queueSync);
+  window.addEventListener("online", () => queueSync());
+  window.addEventListener("focus", () => queueSync());
   try {
     const value = JSON.parse(localStorage.getItem(SESSION_KEY) || "null") as Session | null;
     if (value && /^[a-z0-9_]{3,24}$/.test(value.user?.username) && typeof value.token === "string") {
@@ -159,10 +162,10 @@ export async function authenticateAccount(action: "login" | "register", username
   adopt(remote, remote.token);
 }
 
-function queueSync() {
+function queueSync(delay = 950) {
   window.clearTimeout(scheduled);
   if (!session || conflict || storedPending(session.user.username) === undefined) return;
-  scheduled = window.setTimeout(() => { void syncProgress(); }, 950);
+  scheduled = window.setTimeout(() => { void syncProgress(); }, delay);
 }
 
 export function syncProgress() {
@@ -175,6 +178,7 @@ export function syncProgress() {
     .then((remote) => {
       if (session !== current) return;
       current.revision = remote.revision;
+      writeRetries = 0;
       persist();
       setPending(current, sent !== generation);
       notify(sent === generation ? "saved" : "pending");
@@ -186,8 +190,12 @@ export function syncProgress() {
         forget();
       } else if (error instanceof RequestError && error.code === 409 && error.cloud) {
         if (error.cloud.revision === revision) {
-          notify("pending");
-          queueSync();
+          if (writeRetries >= 2) notify("offline");
+          else {
+            writeRetries += 1;
+            notify("pending");
+            queueSync(950 * writeRetries);
+          }
         } else {
           conflict = error.cloud;
           notify("conflict");
