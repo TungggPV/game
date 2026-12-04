@@ -311,7 +311,8 @@ export class Hero extends Actor {
       if (!this.controls.just(a)) continue;
       const aerial = this.airChain && !this.onGround;
       const chainInput = a === "basic" || a === "skill1" || a === "skill2";
-      this.buffer.set(a, aerial && a === "ultimate" && this.airStep >= 2 ? 0.46 : aerial && chainInput ? 0.33 : BUFFER);
+      this.buffer.set(a, a === "setUltimate" ? 0.32
+        : aerial && a === "ultimate" && this.airStep >= 2 ? 0.46 : aerial && chainInput ? 0.33 : BUFFER);
     }
   }
 
@@ -360,6 +361,10 @@ export class Hero extends Actor {
       this.think();
     }
 
+    if (this.state === "setUltimate") {
+      this.render(dt);
+      return;
+    }
     const airborne = !this.onGround;
     if (!airborne) this.jumpsLeft = this.def.jumps + this.coreEffects.jumpBonus;
     const friction = this.state === "free" ? 0 : 7;
@@ -419,7 +424,13 @@ export class Hero extends Actor {
 
   private think() {
     const done = this.stateTime >= this.stateDuration;
+    const setCastAllowed = this.state === "free"
+      || this.state === "attack" && this.meleeAt < 0 && this.stateTime >= this.motionReleaseAt
+      || this.state === "cast" && this.castSlot !== "ultimate" && !this.pendingCast && this.stateTime >= 0.15;
+    if (setCastAllowed && this.take("setUltimate") && this.equipmentEffects.bossUltimate?.tryCast()) return;
     switch (this.state) {
+      case "setUltimate":
+        return;
       case "hurt":
         if (this.buffer.has("ultimate")) {
           this.tryCast("ultimate");
@@ -1130,6 +1141,21 @@ export class Hero extends Actor {
     this.vx = 0;
   }
 
+  beginBossSetCast(duration: number, impactAt: number, facing: number) {
+    this.pendingCast = undefined;
+    this.finisherPose = undefined;
+    this.clearAerial();
+    this.vx = this.vy = 0;
+    this.facing = facing;
+    this.setState("setUltimate", duration);
+    this.motionReleaseAt = impactAt;
+    this.invuln = Math.max(this.invuln, 0.1);
+  }
+
+  endBossSetCast() {
+    if (this.state === "setUltimate") this.setState("free", 0);
+  }
+
   prepareFinisherPose(id: AerialFinisher["id"], dir: number) {
     this.finisherPose = { id, dir, started: this.scene.time.now };
   }
@@ -1252,11 +1278,12 @@ export class Hero extends Actor {
       const hold = this.comboStep === this.def.basic.combo.length ? 0.055 : 0.032;
       return `${prefix}_${actionFrame(this.stateTime, this.stateDuration, this.motionReleaseAt, count, impact, hold)}` as HeroPose;
     }
-    if (this.state === "cast") {
-      const prefix = this.castAnim === "ult" ? "cast_ult" : "attack_blast";
+    if (this.state === "cast" || this.state === "setUltimate") {
+      const big = this.castUltimate || this.state === "setUltimate";
+      const prefix = big || this.castAnim === "ult" ? "cast_ult" : "attack_blast";
       const count = this.animationFrames(prefix);
-      const impact = count >= 8 ? this.castAnim === "ult" ? 5 : 4 : this.castAnim === "ult" ? 3 : 2;
-      return `${prefix}_${actionFrame(this.stateTime, this.stateDuration, this.motionReleaseAt, count, impact, this.castUltimate ? 0.072 : 0.042)}` as HeroPose;
+      const impact = count >= 8 ? prefix === "cast_ult" ? 5 : 4 : prefix === "cast_ult" ? 3 : 2;
+      return `${prefix}_${actionFrame(this.stateTime, this.stateDuration, this.motionReleaseAt, count, impact, big ? 0.072 : 0.042)}` as HeroPose;
     }
     if (!this.onGround || touchdown) {
       const frame = jumpFrame(this.animationFrames("jump"), this.anim.airAge, this.vy, GROUND_Y - this.y, this.onGround);
@@ -1343,7 +1370,7 @@ export class Hero extends Actor {
     const poseFamily = this.state === "free" || this.state === "dash" ? pose.replace(/_\d+$/, "") : "";
     const turnTarget = this.state === "free" && speed > 86 ? Math.sign(this.vx) || this.facing : this.facing;
     a.turn = expDecay(a.turn, turnTarget, 32, dt);
-    const finisher = this.sampleFinisher();
+    const finisher = this.equipmentEffects.bossUltimate?.pose ?? this.sampleFinisher();
     const sign = finisher?.facing ?? (this.state === "free" ? Math.sign(a.turn) || this.facing : this.facing);
     const flip = (sign < 0) !== artFacesLeft(key);
 
@@ -1382,7 +1409,7 @@ export class Hero extends Actor {
       launch: grounded ? 0 : Math.exp(-a.launchAge * 19),
       landing: grounded ? Math.exp(-a.landingAge * 16) * a.landingPower : 0,
       rigged: Boolean(this.rigSkinKey),
-      ultimate: this.castUltimate,
+      ultimate: this.castUltimate || this.state === "setUltimate",
     });
     const pivot = this.locomotionCues.pivot;
     const travel = this.locomotion && (this.state === "free" || this.state === "dash")

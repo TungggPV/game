@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 
-export type Action = "left" | "right" | "jump" | "dash" | "basic" | "skill1" | "skill2" | "ultimate";
-export const ACTIONS: Action[] = ["left", "right", "jump", "dash", "basic", "skill1", "skill2", "ultimate"];
+export type Action = "left" | "right" | "jump" | "dash" | "basic" | "skill1" | "skill2" | "ultimate" | "setUltimate";
+export const ACTIONS: Action[] = ["left", "right", "jump", "dash", "basic", "skill1", "skill2", "ultimate", "setUltimate"];
 
 export interface Controls {
   poll(): void;
@@ -22,6 +22,7 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
     skill1: [K.K],
     skill2: [K.L],
     ultimate: [K.U, K.I],
+    setUltimate: [K.O],
   },
   1: {
     left: [K.LEFT],
@@ -32,6 +33,7 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
     skill1: [K.NUMPAD_TWO, K.PERIOD],
     skill2: [K.NUMPAD_THREE, K.FORWARD_SLASH],
     ultimate: [K.NUMPAD_FOUR, K.QUOTES],
+    setUltimate: [K.NUMPAD_FIVE],
   },
 };
 
@@ -47,6 +49,7 @@ export type TouchHudSync = {
   accentHex: string;
   energy: number;
   ultimateReady: boolean;
+  setUltimate?: { charge: number; ready: boolean; name: string; color: string };
   skill1Cd: number;
   skill1Max: number;
   skill2Cd: number;
@@ -58,6 +61,9 @@ export type TouchHudSync = {
 let touchNavEl: HTMLElement | null = null;
 const touchCdEls: Partial<Record<"skill1" | "skill2" | "dash", { btn: HTMLButtonElement; cd: HTMLElement | null }>> = {};
 let touchUltBtn: HTMLButtonElement | null = null;
+let touchSetUltBtn: HTMLButtonElement | null = null;
+let touchSetUltPct: HTMLElement | null = null;
+let lastSetUltimateState = "";
 let lastAccentHex = "";
 let lastEnergyPct = -1;
 let lastUltReady: boolean | null = null;
@@ -73,6 +79,9 @@ export const bindTouchControls = () => {
       touchCdEls[action] = { btn: button, cd: button.querySelector<HTMLElement>(".touch-cd") };
     } else if (action === "ultimate") {
       touchUltBtn = button;
+    } else if (action === "setUltimate") {
+      touchSetUltBtn = button;
+      touchSetUltPct = button.querySelector<HTMLElement>(".touch-main");
     }
 
     const start = (event: PointerEvent) => {
@@ -265,6 +274,23 @@ export const syncTouchHud = (state: TouchHudSync) => {
     if (ready !== lastUltReady) {
       lastUltReady = ready;
       touchUltBtn.classList.toggle("is-ready", ready);
+    }
+  }
+  if (touchSetUltBtn) {
+    const stateOfSet = state.setUltimate;
+    const percent = stateOfSet ? Math.floor(stateOfSet.charge) : 0;
+    const nextState = stateOfSet ? `${stateOfSet.name}:${percent}:${stateOfSet.ready}` : "";
+    if (lastSetUltimateState !== nextState) {
+      lastSetUltimateState = nextState;
+      touchSetUltBtn.hidden = !stateOfSet;
+      touchSetUltBtn.disabled = !stateOfSet?.ready;
+      touchSetUltBtn.classList.toggle("is-ready", !!stateOfSet?.ready);
+      if (stateOfSet) {
+        touchSetUltBtn.setAttribute("aria-label", `${stateOfSet.name} · ${percent}%`);
+        touchSetUltBtn.style.setProperty("--button-accent", stateOfSet.color);
+        touchSetUltBtn.style.setProperty("--energy-pct", (percent / 100).toFixed(2));
+        if (touchSetUltPct) touchSetUltPct.textContent = stateOfSet.ready ? "✧" : `${percent}%`;
+      }
     }
   }
 };

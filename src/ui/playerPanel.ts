@@ -1,5 +1,5 @@
 import {
-  BOSS_SET_RESONANCE, DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
+  BOSS_SET_RESONANCE, BOSS_SET_ULTIMATES, DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
   LEGENDARY_ITEMS, LEGENDARY_UPGRADES, MAX_EQUIPMENT_LEVEL, canCraftEquipment, canUpgradeLegendary,
   bossSetPieces, equipmentBonus, equipmentCost, equipmentRecipe, equipmentSalvage, equipmentSetCounts, hasBossSetEquipped,
   nextLegendaryRank, supplyDay, type Equipment, type EquipmentItem, type EquipmentMaterial, type EquipmentSet, type GearAction, type LegendaryRecipe,
@@ -125,7 +125,7 @@ function renderGear() {
     </div>
     ${section === "inventory" ? `<div class="player-loadout">${selected}</div>` : ""}
     ${section === "sets" ? `
-      <p class="player-workshop-note">Lắp đủ ba món ghi trên thẻ, gồm món Huyền thoại đã rèn. Cộng hưởng bộ giáp chỉ kích hoạt khi giao chiến với boss.</p>
+      <p class="player-workshop-note">Lắp đủ ba món trên thẻ. Đánh trúng boss và kích hoạt hiệu ứng bộ giáp để tích Cộng hưởng. Khi đầy, nhấn O hoặc chạm nút Cộng hưởng để tung tuyệt kỹ.</p>
       <div class="player-gear-grid player-boss-sets">${SET_IDS.map((set) => bossSetCard(set, equipment)).join("")}</div>
     ` : `
     <div class="player-materials" aria-label="Nguyên liệu">
@@ -166,6 +166,7 @@ function bossSetCard(set: EquipmentSet, equipment: Equipment) {
   const owned = pieces.filter((piece) => equipment.owned[piece.id]).length;
   const active = hasBossSetEquipped(equipment, set);
   const { title, trigger, detail, cooldown } = BOSS_SET_RESONANCE[set];
+  const ultimate = BOSS_SET_ULTIMATES[set];
   return `
     <article class="player-card player-boss-set player-card--${set}${active ? " is-equipped" : ""}">
       <header><h3>${EQUIPMENT_SETS[set].name}</h3><span>${active ? "Đã lắp đủ bộ" : `${owned}/3 đã sở hữu`}</span></header>
@@ -179,6 +180,7 @@ function bossSetCard(set: EquipmentSet, equipment: Equipment) {
         }).join("")}
       </ul>
       <div class="player-craft-effect"><strong>${title}</strong><p>${trigger}</p><p>${detail} Hồi ${cooldown} giây.</p></div>
+      <div class="player-craft-effect player-set-ultimate"><strong>${ultimate.name}</strong><p>${ultimate.detail}</p></div>
       <div class="player-card-actions">${button(active ? "Đang lắp" : "Lắp đủ bộ", `equip-set:${set}`, !active, active || owned !== pieces.length)}</div>
     </article>
   `;

@@ -150,6 +150,12 @@ export const BOSS_SET_RESONANCE = {
   },
 } as const;
 
+export const BOSS_SET_ULTIMATES = {
+  forge: { name: "Thiên Chùy Dung Nham", detail: "Bật lên rồi giáng chùy. Sức nổ bào thế thủ và có thể bóc một lớp giáp Chiến dịch." },
+  rift: { name: "Ảnh Trảm Xuyên Pha", detail: "Lướt xuyên boss, chém hai nhịp từ hai phía rồi làm lộ mạch." },
+  orbit: { name: "Thiên Phá Vệ Tinh", detail: "Bay lên dẫn ba tia quỹ đạo. Tia cuối hội tụ và bào mạnh thế thủ." },
+} as const;
+
 export function bossSetPieces(set: EquipmentSet): EquipmentItem[] {
   const legendary = LEGENDARY_ITEMS.find((item) => item.set === set);
   if (!legendary) return [];

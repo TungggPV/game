@@ -1,4 +1,4 @@
-export type HeroMotionState = "free" | "attack" | "cast" | "dash" | "hurt" | "sweep" | "down";
+export type HeroMotionState = "free" | "attack" | "cast" | "setUltimate" | "dash" | "hurt" | "sweep" | "down";
 
 export const unit = (value: number) => Math.min(1, Math.max(0, value));
 const smooth = (value: number) => value * value * (3 - 2 * value);
@@ -62,7 +62,7 @@ type MotionInput = {
 export function readHeroMotion(input: MotionInput) {
   const { state, time, length, releaseAt, combo, finisher, facing, run, vxFraction, vy, grounded, launch, landing, rigged, ultimate } = input;
   const attack = state === "attack";
-  const cast = state === "cast";
+  const cast = state === "cast" || state === "setUltimate";
   const acting = attack || cast;
   const charging = acting && time < releaseAt;
   const age = Math.max(0, time - releaseAt);

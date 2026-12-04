@@ -540,6 +540,50 @@ export const sfx = {
     }
   },
 
+  bossSetUltimate: (set: "forge" | "rift" | "orbit", cue: "ready" | "charge" | number) => {
+    if (!track(`boss-set-ultimate:${set}:${cue}`, 85, true)) return;
+    if (cue === "ready") {
+      const pitch = { forge: 392, rift: 587.33, orbit: 493.88 }[set];
+      chime(pitch, 0.14, 0.13);
+      chime(pitch * 1.5, 0.22, 0.15, 0.08);
+      return;
+    }
+    if (set === "forge") {
+      if (cue === "charge") {
+        fmTone(79, 268, 72, 409, 0.59, 0.23, 0, true);
+        noise(0.42, 0.25, 610, 0.09, "bandpass", 180, 1.7, true);
+        return;
+      }
+      subDrop(159, 32, 0.54, 0.57);
+      noise(0.32, 0.39, 1620, 0.012, "bandpass", 230, 1.4, true);
+      fmTone(319, 81, 124, 764, 0.27, 0.23, 0.01, false);
+    } else if (set === "rift") {
+      if (cue === "charge") {
+        fmTone(178, 1180, 191, 576, 0.29, 0.18, 0, true);
+        chime(1760, 0.16, 0.12, 0.11, -0.38);
+        return;
+      }
+      const side = cue === 0 ? -0.59 : 0.59;
+      noise(cue === 0 ? 0.155 : 0.205, 0.37, 2850, 0, "bandpass", 740, 1.5, false, side);
+      chime(cue === 0 ? 1280 : 1480, 0.26, 0.17, 0.015, side);
+      if (cue === 1) subDrop(142, 43, 0.36, 0.43);
+    } else {
+      if (cue === "charge") {
+        fmTone(312, 1670, 140, 668, 0.37, 0.21, 0, true);
+        chime(658, 0.18, 0.14, 0.11, -0.36);
+        chime(986, 0.21, 0.15, 0.23, 0.36);
+        return;
+      }
+      const final = cue === 2;
+      fmTone(671 + 210 * cue, 108, 244, 790, final ? 0.41 : 0.22, final ? 0.35 : 0.23, 0, true);
+      chime(783 * Math.pow(1.19, cue), 0.28, 0.18, 0.046, 0.43 * (cue - 1));
+      if (final) {
+        subDrop(131, 31, 0.49, 0.56);
+        noise(0.22, 0.26, 3240, 0.01, "bandpass", 560, 1.4, true);
+      }
+    }
+  },
+
   hurt: () => {
     if (!track("hurt", 57)) return;
     subDrop(192, 58, 0.15, 0.36);

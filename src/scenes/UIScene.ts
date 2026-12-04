@@ -45,6 +45,7 @@ type Panel = {
   energyText: Phaser.GameObjects.Text;
   playerTag: Phaser.GameObjects.Text;
   setTag?: Phaser.GameObjects.Text;
+  setMeter?: { track: Phaser.GameObjects.Rectangle; fill: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text };
   coinText?: Phaser.GameObjects.Text;
   slots: {
     icon: Phaser.GameObjects.Image;
@@ -358,9 +359,19 @@ export class UIScene extends Phaser.Scene {
     const setTag = hero.equipmentEffects.status ? text(this, bx + BAR_W, mobile ? 100 : 158,
       hero.equipmentEffects.status, mobile ? 13 : 14, hex(hero.equipmentEffects.color), "900").setOrigin(1, 0.5) : undefined;
     if (setTag) root.add(setTag);
+    let setMeter: Panel["setMeter"];
+    if (hero.equipmentEffects.bossUltimate) {
+      const y = mobile ? 126 : 185;
+      const track = this.add.rectangle(bx, y, BAR_W, 4, 0x334357).setOrigin(0, 0).setVisible(false);
+      const fill = this.add.rectangle(bx, y, 0, 4, hero.equipmentEffects.color).setOrigin(0, 0).setVisible(false);
+      const label = text(this, bx + BAR_W, y - 4, "", mobile ? 12 : 13, "#dcecff", "900").setOrigin(1, 1).setVisible(false);
+      root.add([track, fill, label]);
+      setMeter = { track, fill, label };
+    }
     return {
       hero,
       setTag,
+      setMeter,
       root,
       hp,
       hpTrail,
@@ -503,6 +514,7 @@ export class UIScene extends Phaser.Scene {
         accentHex: hex(skinDisp.color),
         energy: p1.energy,
         ultimateReady: p1.canUse("ultimate"),
+        setUltimate: p1.equipmentEffects.bossUltimate?.hud,
         skill1Cd: p1.cooldowns.skill1,
         skill1Max: s1.cooldown * p1.mods.cooldown * p1.coreEffects.skillRecovery,
         skill2Cd: p1.cooldowns.skill2,
@@ -759,6 +771,22 @@ export class UIScene extends Phaser.Scene {
     );
     this.setTextFast(p.playerTag, h.counterReady ? "PHẢN KÍCH" : `P${h.index + 1}`, h.counterReady ? "#ffc276" : hex(skinCol));
     if (p.setTag) this.setTextFast(p.setTag, h.equipmentEffects.status);
+    if (p.setMeter) {
+      const meter = p.setMeter;
+      const set = h.equipmentEffects.bossUltimate?.hud;
+      if (meter.track.visible !== !!set) {
+        meter.track.setVisible(!!set);
+        meter.fill.setVisible(!!set);
+        meter.label.setVisible(!!set);
+      }
+      if (set) {
+        meter.fill.width = BAR_W * set.charge / 100;
+        const key = isMobileUi() ? "" : h.index === 0 ? " · O" : " · NUM 5";
+        const label = set.casting ? "ĐANG TUNG CỘNG HƯỞNG" : set.ready ? `CỘNG HƯỞNG SẴN SÀNG${key}`
+          : `CỘNG HƯỞNG · ${Math.floor(set.charge)}%`;
+        this.setTextFast(meter.label, label, set.ready || set.casting ? set.color : "#dcecff");
+      }
+    }
     p.portrait.setAlpha(h.dead ? 0.35 : 1);
     if (p.coinText) this.setTextFast(p.coinText, String(this.game_.pendingCoins));
 

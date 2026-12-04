@@ -66,6 +66,8 @@ export class HeroEquipmentEffects {
     return key ? EQUIPMENT_SETS[key].color : 0xffffff;
   }
 
+  get bossUltimate() { return this.bossResonance?.ultimate; }
+
   get status() {
     const bossStatus = this.bossResonance?.status;
     if (bossStatus) return bossStatus;

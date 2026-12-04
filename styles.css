@@ -1258,6 +1258,26 @@ body.mobile-ui .mobile-modal.is-open {
   animation: ultPulse 1.35s ease-in-out infinite;
 }
 
+.touch-action-pad .act-set-ultimate {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--touch-gap));
+  width: max(59px, var(--touch-size));
+  height: max(43px, calc(var(--touch-size) * 0.79));
+  border-radius: 12px;
+  color: var(--button-accent);
+}
+
+.touch-action-pad .act-set-ultimate[hidden] { display: none; }
+.act-set-ultimate .touch-main { font-size: clamp(13px, 4dvh, 18px); }
+.act-set-ultimate .touch-label { font-size: 8px; letter-spacing: 0; }
+.act-set-ultimate .touch-ring {
+  background: conic-gradient(color-mix(in srgb, var(--button-accent) 38%, transparent) calc(var(--energy-pct, 0) * 100%), transparent 0);
+}
+.touch-action-pad .act-set-ultimate.is-ready {
+  box-shadow: 0 0 19px color-mix(in srgb, var(--button-accent) 65%, transparent), inset 0 0 15px rgba(255, 255, 255, 0.15);
+}
+
 .touch-controls .touch-btn:is(.is-pressed, :active) {
   border-color: #ffffff;
   background: var(--touch-accent);
@@ -1573,6 +1593,7 @@ body.mobile-ui .mobile-modal.is-open {
 .player-set-pieces li.is-equipped { background: color-mix(in srgb, var(--gear-color) 14%, #111e31); }
 .player-set-pieces img { width: 27px; height: 27px; flex-shrink: 0; object-fit: contain; }
 .player-boss-set .player-card-actions { margin-top: auto; }
+.player-card .player-set-ultimate { background: color-mix(in srgb, var(--gear-color) 12%, #10192e); }
 
 @media (max-width: 690px) {
   .player-boss-sets { grid-template-columns: repeat(2, minmax(0, 1fr)); }

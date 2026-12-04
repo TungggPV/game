@@ -5,6 +5,7 @@ import { CampaignBoss } from "../entities/CampaignBoss";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
+import { BossSetUltimate } from "./BossSetUltimate";
 import type { FlowKey } from "./CombatFlow";
 import { sfx } from "./sfx";
 
@@ -24,12 +25,15 @@ type Sequence = BossTimer & { keys: Set<FlowKey>; airborne: boolean };
 const isBoss = (enemy: Enemy) => enemy.isBoss || enemy.def.type === "aegis_prime";
 
 export class BossSetResonance {
+  readonly ultimate: BossSetUltimate;
   private cooldown = 0;
   private sequence?: Sequence;
   private exposure?: BossTimer;
   private volley?: BossTimer & { beat: number };
 
-  constructor(private readonly scene: GameScene, private readonly hero: Hero, private readonly set: EquipmentSet) {}
+  constructor(private readonly scene: GameScene, private readonly hero: Hero, private readonly set: EquipmentSet) {
+    this.ultimate = new BossSetUltimate(scene, hero, set, (target) => this.expose(target));
+  }
 
   get status() {
     const active = this.scene.boss;
@@ -45,6 +49,7 @@ export class BossSetResonance {
   }
 
   update(dt: number) {
+    this.ultimate.update(dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.sequence && !this.tick(this.sequence, dt)) this.sequence = undefined;
     if (this.exposure && !this.tick(this.exposure, dt)) this.exposure = undefined;
@@ -90,12 +95,13 @@ export class BossSetResonance {
   }
 
   onHit(target: Enemy, hit: Hit) {
+    this.ultimate.onHit(target, hit.flow);
     if (this.cooldown > 0 || target.dead || target.invuln > 0 || !isBoss(target) || this.scene.phase !== "fight") return;
     const sequence = this.sequence;
     const matches = sequence && sequence.target === target && this.valid(sequence);
     if (this.set === "rift") {
       if (!matches) return;
-      this.consume();
+      this.consume(target);
       this.counter(target);
       return;
     }
@@ -105,10 +111,10 @@ export class BossSetResonance {
     current.keys.add(flow.key);
     current.airborne ||= flow.aerialFollowup || !this.hero.onGround;
     if (this.set === "forge" && current.keys.size === 2) {
-      this.consume();
+      this.consume(target);
       this.crackArmor(target);
     } else if (this.set === "orbit" && current.keys.size === 3 && current.airborne) {
-      this.consume();
+      this.consume(target);
       this.beginVolley(target);
     }
   }
@@ -119,9 +125,10 @@ export class BossSetResonance {
     return sequence;
   }
 
-  private consume() {
+  private consume(target: Enemy) {
     this.sequence = undefined;
     this.cooldown = BOSS_SET_RESONANCE[this.set].cooldown;
+    this.ultimate.onResonance(target);
   }
 
   private hitBoss(target: Enemy, damage: number, heavy: boolean, postureMult = 1) {
@@ -169,9 +176,13 @@ export class BossSetResonance {
     fx.lightning(x + 133, y - 94, x - 99, y + 60, pal.light, 1.7, 1, 290);
     fx.shards(x, y, pal, 22, 580);
     this.hitBoss(target, 50, false);
-    if (!target.dead && target.phase === phase) this.exposure = { target, phase, time: EXPOSE_TIME };
+    if (!target.dead && target.phase === phase) this.expose(target);
     this.impact(target, 1.52, "PHẢN ẢNH · LỘ MẠCH");
     sfx.bossSetResonance("rift");
+  }
+
+  private expose(target: Enemy) {
+    this.exposure = { target, phase: target.phase, time: EXPOSE_TIME };
   }
 
   private beginVolley(target: Enemy) {
