@@ -496,6 +496,30 @@ export const sfx = {
     chime(lift, kind === "coin" ? 0.124 : 0.2, 0.12, 0.045, 0.18);
   },
 
+  equipmentLoot: (rank: number) => {
+    if (!track("equipment-loot", 110)) return;
+    chime(493.88, 0.13, 0.13, 0, -0.2);
+    chime(739.99, 0.17, 0.14, 0.052, 0.16);
+    if (rank >= 1) chime(rank >= 3 ? 1480 : 1109, 0.24, 0.17, 0.12, 0.25);
+    if (rank >= 2) bladeRing(659.25, 0.34, 0.17, 0.06);
+    if (rank >= 3) subDrop(151, 52, 0.23, 0.31);
+  },
+
+  equipmentEffect: (set: "forge" | "rift" | "orbit") => {
+    if (!track(`equipment-effect:${set}`, 130)) return;
+    if (set === "forge") {
+      subDrop(192, 41, 0.32, 0.39);
+      noise(0.185, 0.28, 2780, 0.015, "bandpass", 350, 1.2, true);
+    } else if (set === "rift") {
+      fmTone(1460, 578, 179, 624, 0.142, 0.19, 0, false);
+      chime(1174.66, 0.21, 0.17, 0.057, 0.3);
+    } else {
+      fmTone(641, 117, 202, 556, 0.26, 0.18, 0, true);
+      chime(784, 0.14, 0.12, 0.028, -0.29);
+      chime(987.77, 0.24, 0.16, 0.108, 0.27);
+    }
+  },
+
   hurt: () => {
     if (!track("hurt", 57)) return;
     subDrop(192, 58, 0.15, 0.36);

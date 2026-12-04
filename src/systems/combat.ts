@@ -357,7 +357,10 @@ export class CombatSystem {
       if (this.combo >= 50 && unlockEntry("achievements", "combo_50")) {
         this.scene.events.emit("toast", "Thành tựu: Vũ Điệu Hào Quang (50 Combo)!");
       }
-      if (target instanceof Enemy && hit.flow) this.flow.onHit(attacker, target, hit.flow);
+      if (target instanceof Enemy) {
+        if (hit.flow) this.flow.onHit(attacker, target, hit.flow);
+        attacker.equipmentEffects.onHit(target, hit);
+      }
     }
     return dealt;
   }

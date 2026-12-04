@@ -37,7 +37,9 @@ Trong Võ đường, bấm **Lắp lõi** hoặc **F3** để thử cả ba cấ
 
 ## Trang bị và tài khoản
 
-- **Cửa hàng** bán vũ khí, giáp và mô-đun bằng xu kiếm trong game. Mỗi món nâng tối đa cấp III. Lắp hai món cùng bộ để nhận thêm thưởng bộ. Tiếp tế nhận một lần mỗi ngày theo giờ Việt Nam.
+- **Cửa hàng** bán vũ khí, giáp và mô-đun bằng xu kiếm trong game. Quái thường và tinh anh có cơ hội rơi trang bị. Boss bảo đảm rơi một món từ Hiếm trở lên, còn boss Ác Mộng bảo đảm từ Sử thi. Đi qua vật phẩm để nhặt. Đồ chưa nhặt được thu gom khi qua khu hoặc thắng trận. Võ đường và đường dẫn thử boss không cấp đồ.
+- **Nâng trang bị** cần xu và Mảnh Hợp Kim. Lên cấp III cần thêm Tinh Thể Lõi. Nhặt bản hiếm hơn nâng độ hiếm của món đang có và giữ cấp; bản trùng cùng hoặc thấp hơn chuyển thành nguyên liệu. Tiếp tế xu và Hợp Kim nhận một lần mỗi ngày theo giờ Việt Nam.
+- **Hiệu ứng bộ** mở từ hai món và cường hóa khi đủ ba: Lò Rèn tạo sóng lửa khi đòn nặng trúng, Khe Pha dội xung sau né chuẩn rồi đánh trúng, còn Vệ Tinh gọi chùm tia khi đánh thường và cả hai chiêu đều trúng trong sáu giây. Vệ Tinh chỉ có thể tìm bằng chiến lợi phẩm.
 - **Tài khoản** dùng chung cho web và iOS. Đăng ký sẽ lưu tiến độ khách hiện tại lên tài khoản mới. Khi có hai bản lưu khác nhau, bảng Tài khoản cho chọn giữ bản trên máy hoặc bản trên máy chủ.
 - API tài khoản chạy ở Vercel và lưu dữ liệu trong một Blob store riêng tư. Tài khoản quản trị quản lý trạng thái người chơi và thu hồi phiên khi khóa. Để tạo quản trị viên cho một môi trường mới, chạy `node --env-file=<tệp-môi-trường-riêng> scripts/create-admin.mjs <đường-dẫn-tệp-thông-tin-riêng>` với thư mục đích đã tồn tại.
 

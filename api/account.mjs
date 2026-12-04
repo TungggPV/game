@@ -124,7 +124,19 @@ async function saveProfile(entry, body) {
   if (!Number.isSafeInteger(body.revision) || body.revision !== account.revision) {
     refuse(409, "Có một bản lưu mới trên thiết bị khác.", { state: stateFor(account) });
   }
-  const next = { ...account, revision: account.revision + 1, progress: body.progress };
+  const progress = { ...body.progress };
+  const storedGear = account.progress?.equipment;
+  if (storedGear?.materials && !progress.equipment?.materials) {
+    // Older clients can still save their run without erasing loot they cannot display.
+    const incomingGear = progress.equipment ?? {};
+    const owned = { ...storedGear.owned, ...incomingGear.owned };
+    const equipped = { ...incomingGear.equipped };
+    for (const [slot, item] of Object.entries(storedGear.equipped ?? {})) {
+      if (!incomingGear.owned?.[item] && !equipped[slot]) equipped[slot] = item;
+    }
+    progress.equipment = { ...storedGear, ...incomingGear, owned, equipped, rarity: storedGear.rarity, materials: storedGear.materials };
+  }
+  const next = { ...account, revision: account.revision + 1, progress };
   if (!await updateAccount(entry, next)) {
     const latest = await readAccount(account.username);
     refuse(409, "Dữ liệu tài khoản vừa thay đổi. Hãy thử lại.", { state: stateFor((latest ?? entry).account) });

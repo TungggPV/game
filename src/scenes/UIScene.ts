@@ -44,6 +44,7 @@ type Panel = {
   energy: Phaser.GameObjects.Rectangle;
   energyText: Phaser.GameObjects.Text;
   playerTag: Phaser.GameObjects.Text;
+  setTag?: Phaser.GameObjects.Text;
   coinText?: Phaser.GameObjects.Text;
   slots: {
     icon: Phaser.GameObjects.Image;
@@ -354,8 +355,12 @@ export class UIScene extends Phaser.Scene {
     }
 
     const initHpRatio = Math.max(0, hero.hp / hero.maxHp);
+    const setTag = hero.equipmentEffects.set ? text(this, bx + BAR_W, mobile ? 100 : 158,
+      hero.equipmentEffects.status, mobile ? 13 : 14, hex(hero.equipmentEffects.color), "900").setOrigin(1, 0.5) : undefined;
+    if (setTag) root.add(setTag);
     return {
       hero,
+      setTag,
       root,
       hp,
       hpTrail,
@@ -753,6 +758,7 @@ export class UIScene extends Phaser.Scene {
       ultimateReady ? "#7af3f1" : "#a8c6d8",
     );
     this.setTextFast(p.playerTag, h.counterReady ? "PHẢN KÍCH" : `P${h.index + 1}`, h.counterReady ? "#ffc276" : hex(skinCol));
+    if (p.setTag) this.setTextFast(p.setTag, h.equipmentEffects.status);
     p.portrait.setAlpha(h.dead ? 0.35 : 1);
     if (p.coinText) this.setTextFast(p.coinText, String(this.game_.pendingCoins));
 

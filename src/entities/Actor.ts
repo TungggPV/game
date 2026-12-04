@@ -34,6 +34,7 @@ export type Hit = {
   campaignFinisher?: CampaignFinisherHit;
   campaignPrelude?: CampaignFinisherHit;
   echoImprint?: boolean;
+  equipmentEffect?: boolean;
 };
 
 const STATUS_TICK: Record<StatusKind, { every: number; damage: number; color: number }> = {

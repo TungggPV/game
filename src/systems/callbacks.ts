@@ -108,6 +108,7 @@ export class EventCallbacks {
     hero.gainEnergy(15);
     hero.cooldowns.dash = 0;
     hero.coreEffects.perfectDodge();
+    hero.equipmentEffects.onDodge();
     const pal = this.scene.paletteFor(hero);
     this.scene.fx.label(hero.x, hero.y - 190, "NÉ HOÀN HẢO", "#9ff8ff");
     this.scene.fx.tintScreen(pal.main, 0.35, 220);

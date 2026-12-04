@@ -18,6 +18,7 @@ import { AfterimageRingBuffer, expDecay, ProceduralSmearArc } from "../systems/m
 import { TravelRibbon } from "../systems/TravelRibbon";
 import type { ArmorCore } from "../systems/armorCores";
 import { HeroCoreEffects } from "../systems/HeroCoreEffects";
+import { HeroEquipmentEffects } from "../systems/HeroEquipmentEffects";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { castSkill } from "../systems/skills";
@@ -70,6 +71,7 @@ export class Hero extends Actor {
   cooldowns: Record<SkillSlot | "dash", number> = { basic: 0, skill1: 0, skill2: 0, ultimate: 0, dash: 0 };
   equippedCores: ArmorCore[] = [];
   readonly coreEffects = new HeroCoreEffects(this, this.scene);
+  readonly equipmentEffects = new HeroEquipmentEffects(this.scene, this);
   state: State = "free";
   locked = false;
   reviveTimer = 0;
@@ -319,6 +321,7 @@ export class Hero extends Actor {
     this.afterimages.update(dt);
     this.smearArc.update(dt);
     this.coreEffects.update(dt);
+    this.equipmentEffects.update(dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
     if (this.superArmor > 0) this.superArmor = Math.max(0, this.superArmor - dt);
     if (this.guardTimer > 0) this.guardTimer = Math.max(0, this.guardTimer - dt);

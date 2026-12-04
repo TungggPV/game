@@ -321,7 +321,8 @@ export class EchoRun {
     s.fieldSys.clear();
     s.hazardSys.clear();
     if (final) {
-      s.finish(true);
+      if (s.echoBossTrial) s.finish(true);
+      else s.showLootVictory();
       return;
     }
     for (const hero of s.heroes) {

@@ -411,6 +411,7 @@ export class GameScene extends Phaser.Scene {
   // Delegate helpers
   startStage() { this.spawnDirector.startStage(); }
   startWave() {
+    if (this.anyHeroAlive()) this.pickupSys.collectFieldLoot();
     this.riftArena?.startWave(this.waveIndex);
     this.spawnDirector.startWave();
     this.echo?.startWave(this.waveIndex);
@@ -501,6 +502,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!run.choose(id)) return false;
     this.spawnDirector.clear();
+    this.pickupSys.collectFieldLoot();
     this.pickupSys.clear();
     this.enemies.forEach((enemy) => enemy.destroy());
     this.enemies = [];
@@ -703,11 +705,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (this.mode === "bossrush") {
+      if (!this.anyHeroAlive()) { this.finish(false); return; }
       for (const h of this.heroes) {
         if (!h.dead) h.heal(Math.round(h.maxHp * 0.3));
       }
       if (this.waveIndex >= 2) {
-        this.finish(true);
+        this.showLootVictory();
       } else {
         this.setPhase("advance", 0);
         this.events.emit("go", true);
@@ -732,12 +735,21 @@ export class GameScene extends Phaser.Scene {
 
   private afterStageClear() {
     if (this.campaignBossTrial) { this.finish(this.anyHeroAlive()); return; }
+    if (this.mode === "bossrush" || this.mode === "echo") {
+      this.finish(this.anyHeroAlive());
+      return;
+    }
     if (this.mode === "rift") {
       this.afterRiftWave();
       return;
     }
     if (this.stageIndex >= STAGES.length - 1) { this.finish(true); return; }
     this.offerArmorCores("stage");
+  }
+
+  showLootVictory() {
+    this.setPhase("stageClear", 1.35);
+    this.lockHeroes(true);
   }
 
   private afterRiftWave() {
@@ -853,6 +865,7 @@ export class GameScene extends Phaser.Scene {
       this.projectileSys.clear();
       this.fieldSys.clear();
       this.hazardSys.clear();
+      this.pickupSys.collectFieldLoot();
       this.pickupSys.clear();
       this.enemies.forEach((e) => e.destroy());
       this.enemies = [];
@@ -878,6 +891,7 @@ export class GameScene extends Phaser.Scene {
   finish(win: boolean) {
     if (this.phase === "over") return;
     this.setPhase("over", 0);
+    if (win) this.pickupSys.collectFieldLoot();
     this.circuit.clear();
     this.combatSys.flow.clear();
     this.resonance.clear();
@@ -1301,6 +1315,12 @@ export class GameScene extends Phaser.Scene {
   }
   onHeroDown(hero: Hero) { this.callbacks.onHeroDown(hero); }
   onEnemyKilled(enemy: Enemy, hit: Hit) {
+    if (this.phase === "fight" && this.mode !== "training" && !this.campaignBossTrial && !this.echoBossTrial
+      && (!this.boss?.dead || this.boss === enemy)) {
+      const boss = enemy.isBoss || enemy.def.type === "aegis_prime";
+      const nightmare = this.operation?.difficulty === "nightmare" || (this.mode === "echo" && this.echoDifficulty === "nightmare");
+      this.pickupSys.dropEquipment(enemy, boss ? (nightmare ? "nightmare" : "boss") : enemy.isElite ? "elite" : "enemy");
+    }
     if (this.phase !== "over") {
       this.defeatedEnemies += 1;
       this.operation?.recordKill(enemy);

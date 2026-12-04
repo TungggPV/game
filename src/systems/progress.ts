@@ -1,6 +1,10 @@
 import { loadBest, setBestScoreProfile } from "../config/constants";
 import type { EchoDifficulty } from "../config/echo";
-import { DAILY_SUPPLY, EQUIPMENT_CATALOG, MAX_EQUIPMENT_LEVEL, equipmentCost, normalizeEquipment, supplyDay, type Equipment, type GearAction } from "../config/equipment";
+import {
+  DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, MAX_EQUIPMENT_LEVEL,
+  equipmentCost, equipmentRecipe, normalizeEquipment, supplyDay, type Equipment, type GearAction,
+} from "../config/equipment";
+import type { EquipmentDrop } from "../config/equipmentLoot";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
 
 type OperationRecord = { clears: number; bestTime: number; medal: Medal; trophy?: true };
@@ -178,21 +182,65 @@ export function changeEquipment(id: string, action: GearAction) {
     saveProgress({ equipment: { ...equipment, equipped } });
     return true;
   }
-  if (action === "buy" ? level !== 0 : level === 0 || level >= MAX_EQUIPMENT_LEVEL) return false;
+  if (action === "buy" ? level !== 0 || "lootOnly" in item : level === 0 || level >= MAX_EQUIPMENT_LEVEL) return false;
   const cost = equipmentCost(item, level);
   if (coins < cost) return false;
+  const requirements = action === "upgrade" ? equipmentRecipe(level) : { alloy: 0, prism: 0 };
+  const { alloy, prism } = equipment.materials;
+  if (alloy < requirements.alloy || prism < requirements.prism) return false;
   saveProgress({
     coins: coins - cost,
-    equipment: { ...equipment, owned: { ...equipment.owned, [id]: level + 1 } },
+    equipment: {
+      ...equipment,
+      owned: { ...equipment.owned, [id]: level + 1 },
+      rarity: { ...equipment.rarity, [id]: equipment.rarity[id] ?? "common" },
+      materials: { alloy: alloy - requirements.alloy, prism: prism - requirements.prism },
+    },
   });
   return true;
+}
+
+export function grantEquipmentLoot(drops: readonly EquipmentDrop[]) {
+  if (!drops.length) return [];
+  const { equipment } = loadProgress();
+  const owned = { ...equipment.owned };
+  const rarity = { ...equipment.rarity };
+  const materials = { ...equipment.materials };
+  const reports = drops.map((drop) => {
+    if (drop.kind === "material") {
+      materials[drop.material] += drop.amount;
+      const { color, name } = EQUIPMENT_MATERIALS[drop.material];
+      return { label: `+${drop.amount} ${name}`, color };
+    }
+    const { id, name } = drop.item;
+    const grade = EQUIPMENT_RARITIES[drop.rarity];
+    if (!owned[id]) {
+      owned[id] = 1;
+      rarity[id] = drop.rarity;
+      return { label: `${name} · ${grade.label}`, color: grade.color };
+    }
+    if (grade.rank > EQUIPMENT_RARITIES[rarity[id] ?? "common"].rank) {
+      rarity[id] = drop.rarity;
+      return { label: `${name} lên ${grade.label}`, color: grade.color };
+    }
+    const alloy = 1 + grade.rank;
+    const prism = Number(grade.rank >= 2);
+    materials.alloy += alloy;
+    materials.prism += prism;
+    return { label: `Đồ trùng · +${alloy} Hợp Kim${prism ? " · +1 Tinh Thể" : ""}`, color: grade.color };
+  });
+  saveProgress({ equipment: { ...equipment, owned, rarity, materials } });
+  return reports;
 }
 
 export function claimDailySupply() {
   const { coins, equipment } = loadProgress();
   const day = supplyDay();
   if (equipment.supplyDate >= day) return false;
-  saveProgress({ coins: coins + DAILY_SUPPLY, equipment: { ...equipment, supplyDate: day } });
+  saveProgress({
+    coins: coins + DAILY_SUPPLY,
+    equipment: { ...equipment, supplyDate: day, materials: { ...equipment.materials, alloy: equipment.materials.alloy + 1 } },
+  });
   return true;
 }
 

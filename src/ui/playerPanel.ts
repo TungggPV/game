@@ -1,6 +1,7 @@
 import {
-  DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_SETS, EQUIPMENT_SLOTS, MAX_EQUIPMENT_LEVEL,
-  equipmentBonus, equipmentCost, equipmentSetCounts, supplyDay, type EquipmentItem, type GearAction,
+  DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
+  MAX_EQUIPMENT_LEVEL, equipmentBonus, equipmentCost, equipmentRecipe, equipmentSetCounts, supplyDay,
+  type Equipment, type EquipmentItem, type GearAction,
 } from "../config/equipment";
 import {
   accountView, authenticateAccount, getPlayers, onAccountChanged, resolveSaveConflict,
@@ -112,29 +113,46 @@ function renderGear() {
       </nav>
       <strong class="player-balance"><img src="/assets/items/credit_coin.png" alt="" /> ${SCORE.format(coins)} xu</strong>
     </div>
-    <div class="player-loadout">${selected}</div>
+    ${section === "inventory" ? `<div class="player-loadout">${selected}</div>` : ""}
+    <div class="player-materials" aria-label="Nguyên liệu nâng cấp">
+      ${(["alloy", "prism"] as const).map((key) => {
+        const { name, icon } = EQUIPMENT_MATERIALS[key];
+        return `<span><img src="/assets/items/${icon}" alt="" /> ${name} <b>${SCORE.format(equipment.materials[key])}</b></span>`;
+      }).join("")}
+    </div>
     <div class="player-supply">
       <span>Tiếp tế hằng ngày</span>
-      ${button(equipment.supplyDate >= today ? "Đã nhận hôm nay" : `Nhận ${DAILY_SUPPLY} xu`, "supply", false, equipment.supplyDate >= today)}
+      ${button(equipment.supplyDate >= today ? "Đã nhận hôm nay" : `Nhận ${DAILY_SUPPLY} xu + 1 Hợp Kim`, "supply", false, equipment.supplyDate >= today)}
     </div>
+    <div class="player-gear-grid">
+      ${gear.map((item) => gearCard(item, coins, equipment)).join("")}
+    </div>
+    ${gear.length ? "" : `<p class="player-empty">Kho đồ còn trống. Mua trang bị hoặc săn quái để tìm đồ.</p>${button("Mở cửa hàng", "shop", true)}`}
     <div class="player-sets">
       ${(Object.keys(EQUIPMENT_SETS) as Array<keyof typeof EQUIPMENT_SETS>).map((id) => {
         const set = EQUIPMENT_SETS[id];
-        return `<p class="${sets[id] >= 2 ? "is-active" : ""}"><b>${set.name} ${sets[id]}/2</b> · ${set.bonus}</p>`;
+        return `<article class="${sets[id] >= 2 ? "is-active" : ""}">
+          <h3>${set.name} · ${sets[id]}/3</h3>
+          <p><b>2 món · ${set.effect}</b> · ${set.bonus}</p>
+          <p><b>3 món</b> · ${set.full}</p>
+        </article>`;
       }).join("")}
     </div>
-    <div class="player-gear-grid">
-      ${gear.map((item) => gearCard(item, coins, equipment.owned[item.id] ?? 0, equipment.equipped[item.slot] === item.id)).join("")}
-    </div>
-    ${gear.length ? "" : `<p class="player-empty">Kho đồ còn trống.</p>${button("Mở cửa hàng", "shop", true)}`}
   `;
 }
 
-function gearCard(item: EquipmentItem, coins: number, level: number, equipped: boolean) {
+function gearCard(item: EquipmentItem, coins: number, equipment: Equipment) {
+  const level = equipment.owned[item.id] ?? 0;
+  const rarity = equipment.rarity[item.id] ?? "common";
+  const grade = EQUIPMENT_RARITIES[rarity];
+  const equipped = equipment.equipped[item.slot] === item.id;
   const cost = equipmentCost(item, level);
-  const upgrade = level >= MAX_EQUIPMENT_LEVEL
-    ? `<span class="player-card-max">Đã đạt cấp tối đa</span>`
-    : button(level ? `Nâng cấp · ${cost} xu` : `Mua · ${cost} xu`, `gear:${level ? "upgrade" : "buy"}:${item.id}`, !level, coins < cost);
+  const recipe = level > 0 && level < MAX_EQUIPMENT_LEVEL ? equipmentRecipe(level) : undefined;
+  const missing = recipe && (equipment.materials.alloy < recipe.alloy || equipment.materials.prism < recipe.prism);
+  const upgrade = level >= MAX_EQUIPMENT_LEVEL ? '<span class="player-card-max">Đã đạt cấp tối đa</span>'
+    : !level && item.lootOnly ? '<span class="player-card-max">Săn quái hoặc boss để tìm</span>'
+      : button(level ? `Nâng cấp · ${cost} xu` : `Mua · ${cost} xu`,
+        `gear:${level ? "upgrade" : "buy"}:${item.id}`, !level, coins < cost || !!missing);
   return `
     <article class="player-card player-card--${item.set}">
       <div class="player-card-main">
@@ -142,9 +160,11 @@ function gearCard(item: EquipmentItem, coins: number, level: number, equipped: b
         <div>
           <small>${EQUIPMENT_SLOTS[item.slot]} · ${EQUIPMENT_SETS[item.set].name}</small>
           <h3>${item.name}</h3>
-          <p>${level ? `Cấp ${level}/${MAX_EQUIPMENT_LEVEL} · ` : ""}${equipmentBonus(item, level || 1)}</p>
+          ${level || !item.lootOnly ? `<span class="player-grade" style="--grade:#${grade.color.toString(16)}">${grade.label}</span>` : ""}
+          <p>${level ? `Cấp ${level}/${MAX_EQUIPMENT_LEVEL} · ` : ""}${equipmentBonus(item, level || 1, rarity)}</p>
         </div>
       </div>
+      ${recipe ? `<small class="player-recipe${missing ? " is-missing" : ""}">${recipe.alloy} Hợp Kim${recipe.prism ? ` + ${recipe.prism} Tinh Thể` : ""} · ${equipmentBonus(item, level + 1, rarity)} sau nâng</small>` : ""}
       <div class="player-card-actions">
         ${upgrade}
         ${level ? button(equipped ? "Tháo" : "Lắp", `gear:${equipped ? "unequip" : "equip"}:${item.id}`, !equipped) : ""}
@@ -301,7 +321,7 @@ function handle(action: string) {
       const scroll = body.scrollTop;
       renderGear();
       body.scrollTop = scroll;
-      message(action === "supply" ? `Đã nhận ${DAILY_SUPPLY} xu.` : "Đã cập nhật kho trang bị.");
+      message(action === "supply" ? `Đã nhận ${DAILY_SUPPLY} xu và 1 Hợp Kim.` : "Đã cập nhật kho trang bị.");
     }
   } else if (action === "sync") {
     void run(async () => { await syncProgress(); message(SYNC_LABEL[accountView().status]); });
