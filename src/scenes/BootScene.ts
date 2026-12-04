@@ -804,6 +804,8 @@ export class BootScene extends Phaser.Scene {
       });
     } else if (link.get("mode") === "campaign-boss") {
       this.scene.start("menu", { bossChallenge: { difficulty: parseCampaignBossDifficulty(link.get("difficulty")) }, heroId: skin?.heroId ?? hero?.id });
+    } else if (link.get("mode") === "campaign-craft") {
+      this.scene.start("menu", { equipmentPanel: "craft" });
     } else if (link.get("mode") === "dispatch") {
       this.scene.start("dispatch", {
         heroId: hero?.id,

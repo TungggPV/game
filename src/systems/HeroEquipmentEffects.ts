@@ -1,11 +1,12 @@
 import { GROUND_Y } from "../config/constants";
-import { EQUIPMENT_SETS, LEGENDARY_ITEMS, equipmentSetCounts, hasBossSetEquipped, type EquipmentSet, type LegendaryRank } from "../config/equipment";
+import { EQUIPMENT_SETS, SET_LEGENDARY_ITEMS, equipmentSetCounts, hasBossSetEquipped, type EquipmentSet, type LegendaryRank } from "../config/equipment";
 import type { Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
 import type { FlowKey } from "./CombatFlow";
 import { BossSetResonance } from "./BossSetResonance";
+import { CampaignRelicEffects } from "./CampaignRelicEffects";
 import { loadProgress } from "./progress";
 import { sfx } from "./sfx";
 
@@ -36,6 +37,7 @@ export class HeroEquipmentEffects {
   readonly set?: EquipmentSet;
   private readonly full: boolean;
   private readonly bossResonance?: BossSetResonance;
+  private readonly campaign?: CampaignRelicEffects;
   private cooldown = 0;
   private armedFor = 0;
   private orbitSerial = 0;
@@ -55,13 +57,15 @@ export class HeroEquipmentEffects {
       this.bossResonance = new BossSetResonance(scene, hero, this.set);
     }
     if (scene.mode !== "pk") {
-      for (const item of LEGENDARY_ITEMS) {
+      this.campaign = new CampaignRelicEffects(scene, hero, equipment);
+      for (const item of SET_LEGENDARY_ITEMS) {
         if (equipment.equipped[item.slot] === item.id) this.legendary.set(item.set, equipment.resonance[item.id] ?? 0);
       }
     }
   }
 
   get color() {
+    if (!this.bossResonance?.status && this.campaign?.color) return this.campaign.color;
     const key = this.set ?? this.legendary.keys().next().value;
     return key ? EQUIPMENT_SETS[key].color : 0xffffff;
   }
@@ -74,6 +78,7 @@ export class HeroEquipmentEffects {
     if (this.shieldFor > 0 && this.shieldHits > 0) {
       return this.legendary.get("rift") === 2 ? `KHIÊN ẢNH · ${this.shieldHits} TẦNG` : "KHIÊN ẢNH · ĐANG BẬT";
     }
+    if (this.campaign?.status) return this.campaign.status;
     if (this.set === "forge") return this.cooldown > 0 ? `DƯ NHIỆT · ${Math.ceil(this.cooldown)}s` : "DƯ NHIỆT · ĐÒN NẶNG";
     if (this.set === "rift") return this.armedFor > 0 ? "DẤU PHA · ĐÁNH NGAY" : "DẤU PHA · NÉ CHUẨN";
     if (this.set === "orbit") return `VỆ TINH · ${this.orbitKeys.size}/3`;
@@ -89,6 +94,7 @@ export class HeroEquipmentEffects {
 
   update(dt: number) {
     this.bossResonance?.update(dt);
+    this.campaign?.update(dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.armedFor = Math.max(0, this.armedFor - dt);
     if (this.armedFor === 0 && this.orbitKeys.size) this.orbitKeys.clear();
@@ -117,6 +123,7 @@ export class HeroEquipmentEffects {
   onDodge(attacker?: Enemy) {
     if (this.scene.phase !== "fight" || this.hero.dead) return;
     this.bossResonance?.onDodge(attacker);
+    this.campaign?.onDodge();
     const h = this.hero;
     const { fx } = this.scene;
     const pal = PALETTES.rift;
@@ -145,6 +152,7 @@ export class HeroEquipmentEffects {
   }
 
   mitigateDamage(damage: number) {
+    damage = this.campaign?.mitigateDamage(damage) ?? damage;
     if (damage <= 0 || this.shieldFor <= 0 || this.shieldHits === 0 || this.scene.phase !== "fight") return damage;
     const rank = this.legendary.get("rift") ?? 0;
     const absorption = rank === 2 && this.shieldHits === 1 ? 45 : SHIELD[rank].absorption;
@@ -163,6 +171,7 @@ export class HeroEquipmentEffects {
   onHit(target: Enemy, hit: Hit) {
     if (this.hero.dead || this.scene.phase !== "fight" || hit.equipmentEffect) return;
     this.bossResonance?.onHit(target, hit);
+    this.campaign?.onHit(target, hit);
     const forge = this.legendary.get("forge");
     const orbit = this.legendary.get("orbit");
     if (hit.heavy && forge !== undefined && this.legendaryCooldown.forge === 0) this.openFissure(target, forge);

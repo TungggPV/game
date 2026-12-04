@@ -4,6 +4,7 @@ import { EQUIPMENT_MATERIALS } from "../config/equipment";
 import { getHeroSkinDisplay, getSelectedSkin, type HeroDef } from "../config/heroes";
 import { loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
+import { openPlayerPanel } from "./playerPanel";
 
 export type CampaignBossSelection = { id: CampaignBossId; difficulty: CampaignBossDifficulty };
 
@@ -42,6 +43,7 @@ export function openCampaignBossPanel(
       <div class="campaign-boss-info" aria-live="polite"></div>
     </div>
     <footer class="campaign-boss-actions">
+      <button type="button" class="player-button" data-campaign-craft>Xem công thức rèn</button>
       <button type="button" class="player-button" data-campaign-start>Đấu boss</button>
     </footer>
   `;
@@ -58,12 +60,12 @@ export function openCampaignBossPanel(
     const damageBonus = Math.round((rules.damage - 1) * 100);
     bossButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.campaignBoss === id)));
     levelButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.campaignDifficulty === difficulty)));
-    const reward = harder ? `${nightmare.trophy} · ${nightmare.pieces}× ${EQUIPMENT_MATERIALS[nightmare.part].name}` : "";
+    const firstPrize = claimed ? "Đã nhận thưởng đầu" : `Thắng lần đầu · ${rules.coins} xu${harder ? ` + ${nightmare.pieces}× ${EQUIPMENT_MATERIALS[nightmare.part].name}` : ""}`;
     info.style.setProperty("--boss-color", hex(rules.color));
     start.style.setProperty("--boss-color", hex(rules.color));
     info.innerHTML = `
       <strong>${harder ? nightmare.move.name : moves.map((move) => move.name).join(" → ")}</strong>
-      <p class="campaign-boss-reward">${claimed ? "Đã nhận" : "Thắng lần đầu"} · ${rules.coins} xu${reward ? ` · ${reward}` : ""}</p>
+      <p class="campaign-boss-reward">${harder ? `Mỗi trận thắng · 1× ${EQUIPMENT_MATERIALS[id].name} · ` : ""}${firstPrize}</p>
       <p>${harder ? `${nightmare.tip} Boss có thêm ${hpBonus}% máu và ${damageBonus}% sát thương.` : "Boss phản công hai nhịp sau khi bị ngắt tuyệt kỹ."}</p>
     `;
   };
@@ -82,6 +84,10 @@ export function openCampaignBossPanel(
     launch({ id, difficulty });
   });
   dialog.querySelector("[data-campaign-close]")?.addEventListener("click", () => dialog.close());
+  dialog.querySelector("[data-campaign-craft]")?.addEventListener("click", () => {
+    dialog.close();
+    openPlayerPanel("craft");
+  });
   dialog.addEventListener("keydown", (event) => event.stopPropagation());
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   document.body.append(dialog);

@@ -1013,6 +1013,7 @@ export class Hero extends Actor {
     if (finisher) hitOpts.damage *= this.coreEffects.finisherDamage;
     hitOpts.flow = this.scene.combatSys.flow.action("J");
     if (this.dashCut) {
+      hitOpts.dashStrike = true;
       hitOpts.heavy = true;
       hitOpts.damage *= 1.24;
       this.scene.fx.impactBurst(fxX, fxY, this.pal, 1.08);
@@ -1161,6 +1162,7 @@ export class Hero extends Actor {
       postureMult: this.skinId === "tideforge" ? 1.35 : 1,
       ionMark: shape === "rail" ? 4 : undefined,
       flow: this.scene.combatSys.flow.action(key, aerialFollowup),
+      dashStrike: this.dashCut && key === "J",
     }, (target) => {
       if (!this.basicTarget || target === this.airTarget ||
         (this.basicTarget !== this.airTarget && Math.abs(target.x - this.x) < Math.abs(this.basicTarget.x - this.x))) this.basicTarget = target;

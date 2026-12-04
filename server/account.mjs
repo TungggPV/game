@@ -34,8 +34,16 @@ export async function makeAccount(username, password, role = "player") {
 }
 
 const ADMIN_HEROES = ["nova_blade", "crimson_flare", "volt_sentinel", "emerald_phantom", "obsidian_warden", "cryo_archon", "void_reaper"];
+export const CAMPAIGN_GEAR_SLOTS = {
+  "neon-warden": "weapon",
+  "aegis-prime": "armor",
+  "abyssal-colossus": "weapon",
+  "orbit-warden": "module",
+  "archon-zero": "module",
+};
+const CAMPAIGN_GEAR = Object.keys(CAMPAIGN_GEAR_SLOTS).map((boss) => `campaign_${boss}`);
 const ADMIN_GEAR = ["forge_blade", "forge_plate", "forge_module", "rift_blade", "rift_plate", "rift_module",
-  "orbit_blade", "orbit_plate", "orbit_module", "forge_legend", "rift_legend", "orbit_legend"];
+  "orbit_blade", "orbit_plate", "orbit_module", "forge_legend", "rift_legend", "orbit_legend", ...CAMPAIGN_GEAR];
 
 function adminProgress(progress) {
   const equipment = progress?.equipment;
@@ -46,8 +54,9 @@ function adminProgress(progress) {
       ...equipment,
       owned: Object.fromEntries(ADMIN_GEAR.map((id) => [id, 3])),
       rarity: Object.fromEntries(ADMIN_GEAR.map((id) => [id, "legendary"])),
-      resonance: { forge_legend: 2, rift_legend: 2, orbit_legend: 2 },
-      materials: { alloy: 999, prism: 999, ember: 999, phase: 999, star: 999 },
+      resonance: { forge_legend: 2, rift_legend: 2, orbit_legend: 2, ...Object.fromEntries(CAMPAIGN_GEAR.map((id) => [id, 2])) },
+      materials: { alloy: 999, prism: 999, ember: 999, phase: 999, star: 999,
+        ...Object.fromEntries(Object.keys(CAMPAIGN_GEAR_SLOTS).map((id) => [id, 999])) },
     },
   };
 }

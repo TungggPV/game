@@ -1,7 +1,7 @@
 import type { HeroElement } from "./Fx";
 import type { EchoKind } from "../config/echo";
 import type { OperationId } from "../config/operations";
-import type { CampaignResponse } from "../config/campaignBosses";
+import type { CampaignBossId, CampaignResponse } from "../config/campaignBosses";
 import type { CoreRank, SynergyTag } from "./armorCores";
 import { FINISHER_SAMPLE_RATE, renderFinisherSound, type FinisherId, type FinisherSoundKind } from "./finisherSounds";
 import { FINISHER_CINEMATICS, finisherImpactMs } from "./finisherCinematics";
@@ -541,6 +541,34 @@ export const sfx = {
       fmTone(641, 117, 202, 556, 0.26, 0.18, 0, true);
       chime(784, 0.14, 0.12, 0.028, -0.29);
       chime(987.77, 0.24, 0.16, 0.108, 0.27);
+    }
+  },
+
+  campaignGear: (boss: CampaignBossId, impact = false) => {
+    if (!track(`campaign-gear:${boss}:${impact ? "impact" : "trigger"}`, 100, true)) return;
+    switch (boss) {
+      case "neon-warden":
+        bladeRing(905, 0.22, 0.20);
+        tone(1410, 440, 0.17, { wave: "triangle", vol: 0.17, pan: -0.42, panTo: 0.38, priority: true });
+        break;
+      case "aegis-prime":
+        if (impact) subDrop(182, 64, 0.22, 0.35);
+        chime(530, 0.19, 0.16);
+        chime(impact ? 1060 : 710, 0.21, 0.15, 0.07);
+        break;
+      case "abyssal-colossus":
+        if (impact) subDrop(131, 34, 0.27, 0.32);
+        noise(0.18, 0.22, impact ? 1540 : 730, 0, "bandpass", 285, 1.5, true);
+        break;
+      case "orbit-warden":
+        tone(406, 890, 0.18, { wave: "triangle", vol: 0.19, pan: 0.35, panTo: -0.35, priority: true });
+        chime(1080, 0.19, 0.14, 0.08);
+        break;
+      case "archon-zero":
+        tone(194, 42, 0.32, { wave: "sine", vol: 0.30, wet: true, priority: true });
+        chime(349, 0.28, 0.17);
+        chime(659, 0.37, 0.14, 0.09, -0.25);
+        break;
     }
   },
 

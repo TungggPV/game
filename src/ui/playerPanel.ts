@@ -1,9 +1,11 @@
 import {
-  BOSS_SET_RESONANCE, BOSS_SET_ULTIMATES, DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
+  BOSS_SET_RESONANCE, BOSS_SET_ULTIMATES, CAMPAIGN_LEGENDARY_ITEMS, DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, EQUIPMENT_SETS, EQUIPMENT_SLOTS,
   LEGENDARY_ITEMS, LEGENDARY_UPGRADES, MAX_EQUIPMENT_LEVEL, canCraftEquipment, canUpgradeLegendary,
   bossSetPieces, equipmentBonus, equipmentCost, equipmentRecipe, equipmentSalvage, equipmentSetCounts, hasBossSetEquipped,
   nextLegendaryRank, supplyDay, type Equipment, type EquipmentItem, type EquipmentMaterial, type EquipmentSet, type GearAction, type LegendaryRecipe,
+  SET_LEGENDARY_ITEMS,
 } from "../config/equipment";
+import { parseCampaignBoss } from "../config/campaignBosses";
 import { getHeroSkins, HEROES, skinUnlockGoal } from "../config/heroes";
 import {
   accountView, authenticateAccount, getPlayers, onAccountChanged, resolveSaveConflict,
@@ -153,14 +155,17 @@ function renderGear() {
       <div class="player-gear-grid player-boss-sets">${SET_IDS.map((set) => bossSetCard(set, equipment)).join("")}</div>
     ` : `
     <div class="player-materials" aria-label="Nguyên liệu">
-      ${(Object.keys(EQUIPMENT_MATERIALS) as EquipmentMaterial[]).map((key) => {
+      ${(Object.keys(EQUIPMENT_MATERIALS) as EquipmentMaterial[]).filter((key) => !parseCampaignBoss(key) || (section === "inventory" && equipment.materials[key] > 0)).map((key) => {
         const { name, icon } = EQUIPMENT_MATERIALS[key];
         return `<span><img src="${icon}" alt="" /> ${name} <b>${SCORE.format(equipment.materials[key])}</b></span>`;
       }).join("")}
     </div>
     ${section === "craft" ? `
-      <p class="player-workshop-note">Rèn đồ Huyền thoại bằng linh kiện boss. Với món đã rèn, dùng thêm linh kiện cùng loại để nâng Cộng hưởng I và II.</p>
-      <div class="player-gear-grid player-craft-grid">${LEGENDARY_ITEMS.map((item) => craftCard(item, coins, equipment)).join("")}</div>
+      <h3 class="player-craft-heading">Di vật Ác Mộng</h3>
+      <p class="player-workshop-note">Mỗi lần hạ boss Chiến dịch ở mức Ác Mộng nhận 1 di vật riêng để rèn và nâng Cộng hưởng.</p>
+      <div class="player-gear-grid player-craft-grid">${CAMPAIGN_LEGENDARY_ITEMS.map((item) => craftCard(item, coins, equipment)).join("")}</div>
+      <h3 class="player-craft-heading">Trang bị bộ</h3>
+      <div class="player-gear-grid player-craft-grid">${SET_LEGENDARY_ITEMS.map((item) => craftCard(item, coins, equipment)).join("")}</div>
     ` : `
     <div class="player-supply">
       <span>Tiếp tế hằng ngày</span>
@@ -216,10 +221,11 @@ function salvageText({ alloy, prism }: ReturnType<typeof equipmentSalvage>) {
 
 function craftCard(item: EquipmentItem & { craft: LegendaryRecipe }, coins: number, equipment: Equipment) {
   const { base: baseId, bossPart, alloy, prism, effect, detail, source } = item.craft;
-  const base = EQUIPMENT_CATALOG.find((entry) => entry.id === baseId)!;
-  const level = equipment.owned[baseId];
+  const base = EQUIPMENT_CATALOG.find((entry) => entry.id === baseId);
+  const level = base && equipment.owned[base.id];
   const ready = canCraftEquipment(item, equipment, coins);
   const owned = equipment.owned[item.id];
+  const equipped = equipment.equipped[item.slot] === item.id;
   const rank = equipment.resonance[item.id];
   const current = rank ? item.craft.resonance[rank] : { effect, detail };
   const next = nextLegendaryRank(rank);
@@ -237,9 +243,9 @@ function craftCard(item: EquipmentItem & { craft: LegendaryRecipe }, coins: numb
       </div>
       <div class="player-craft-effect"><strong>${current.effect}</strong><p>${current.detail}</p></div>
       ${owned ? "" : `<div>
-        <p class="player-craft-base${level ? "" : " is-missing"}">${base.name}${level ? ` · Giữ cấp ${level} khi rèn` : " · Chưa có"}</p>
+        ${base ? `<p class="player-craft-base${level ? "" : " is-missing"}">${base.name}${level ? ` · Giữ cấp ${level} khi rèn` : " · Chưa có"}</p>` : ""}
         ${workshopMaterials(equipment, [[bossPart, 1], ["alloy", alloy], ["prism", prism]])}
-        <small class="player-craft-source"><b>Nguồn linh kiện</b> · ${source} Ác Mộng rớt 2.</small>
+        <small class="player-craft-source"><b>Nguồn linh kiện</b> · ${source}${base ? " Ác Mộng rớt 2." : " · 1 di vật mỗi lần thắng."}</small>
       </div>`}
       ${upgrade && next ? `
         <div class="player-resonance-preview">
@@ -253,6 +259,7 @@ function craftCard(item: EquipmentItem & { craft: LegendaryRecipe }, coins: numb
           !canUpgradeLegendary(item, equipment, coins, next))
           : owned ? '<span class="player-card-max">Đã đạt Cộng hưởng tối đa</span>'
             : button(`Rèn · ${item.craft.coins} xu`, `craft:${item.id}`, true, !ready)}
+        ${owned ? button(equipped ? "Tháo khỏi bộ" : "Lắp", `gear:${equipped ? "unequip" : "equip"}:${item.id}`, !equipped) : ""}
       </div>
     </article>`;
 }

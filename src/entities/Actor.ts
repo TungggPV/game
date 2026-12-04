@@ -31,6 +31,7 @@ export type Hit = {
   source?: Actor;
   element?: "pyro" | "cryo" | "electro" | "geo" | "void";
   flow?: FlowAction;
+  dashStrike?: boolean;
   campaignFinisher?: CampaignFinisherHit;
   campaignPrelude?: CampaignFinisherHit;
   echoImprint?: boolean;

@@ -1,9 +1,11 @@
 import type { HeroMods } from "./content";
+import type { CampaignBossId } from "./campaignBosses";
+import { CAMPAIGN_TROPHIES } from "./campaignTrophies";
 
 export type EquipmentSlot = "weapon" | "armor" | "module";
 export type EquipmentRarity = "common" | "rare" | "epic" | "legendary";
 export type BossMaterial = "ember" | "phase" | "star";
-export type EquipmentMaterial = "alloy" | "prism" | BossMaterial;
+export type EquipmentMaterial = "alloy" | "prism" | BossMaterial | CampaignBossId;
 export type LegendaryRank = 1 | 2;
 export type Equipment = {
   owned: Record<string, number>;
@@ -29,6 +31,7 @@ export const EQUIPMENT_MATERIALS = {
   ember: { name: "Tâm Nham", color: 0xff9a56, texture: "core_card_overdrive", icon: "/assets/cores/overdrive.webp" },
   phase: { name: "Mảnh Đảo Pha", color: 0x70f4e5, texture: "core_card_dash", icon: "/assets/cores/dash.webp" },
   star: { name: "Hạch Quỹ Đạo", color: 0xc1a1ff, texture: "core_card_elemental", icon: "/assets/cores/elemental.webp" },
+  ...CAMPAIGN_TROPHIES,
 } as const;
 
 export const LEGENDARY_UPGRADES = {
@@ -38,15 +41,27 @@ export const LEGENDARY_UPGRADES = {
 
 type EquipmentEffect = { effect: string; detail: string };
 
-export type LegendaryRecipe = EquipmentEffect & {
+export type LegendaryRecipe = EquipmentEffect & ({
   base: string;
   bossPart: BossMaterial;
+} | {
+  base?: never;
+  bossPart: CampaignBossId;
+}) & {
   alloy: number;
   prism: number;
   coins: number;
   source: string;
   resonance: Record<LegendaryRank, EquipmentEffect>;
 };
+
+export const CAMPAIGN_GEAR_EFFECTS = {
+  "neon-warden": { hud: "ẢNH ĐAO", cooldown: [6.8, 6.2, 5.6], damage: [48, 63, 80] },
+  "aegis-prime": { hud: "PHẢN ÁP", cooldown: [8.2, 7.5, 6.8], absorption: [38, 49, 60], energy: [10, 13, 17] },
+  "abyssal-colossus": { hud: "MIỆNG LÒ", cooldown: [8.6, 7.8, 7], damage: [28, 39, 50], radius: [83, 96, 108] },
+  "orbit-warden": { hud: "ĐẢO QUỸ ĐẠO", cooldown: [8, 7.2, 6.4], energy: [8, 12, 16] },
+  "archon-zero": { hud: "ĐIỂM KỲ DỊ", cooldown: [9, 8.1, 7.2], damage: [51, 67, 86], radius: [158, 187, 230] },
+} as const satisfies Record<CampaignBossId, object>;
 
 type CatalogItem = {
   id: string;
@@ -107,11 +122,75 @@ export const EQUIPMENT_CATALOG = [
       },
     },
   },
+  {
+    id: "campaign_neon-warden", name: "Ảnh Đao Neon", slot: "weapon", set: "rift", price: 80, stat: "crit", amount: 2, icon: "dash",
+    craft: {
+      bossPart: "neon-warden", alloy: 6, prism: 1, coins: 120, effect: "Nhát Chém Tàn Ảnh",
+      detail: "Lướt rồi đánh thường trúng để tàn ảnh chém xuyên qua đối thủ. Hồi 6,8 giây.",
+      source: "Neon Warden · Boss Chiến dịch Ác Mộng",
+      resonance: {
+        1: { effect: "Ảnh Đao Xuyên Sườn", detail: "Tàn ảnh gây thêm sát thương, quét rộng hơn. Hồi 6,2 giây." },
+        2: { effect: "Ảnh Đao Xé Mạch", detail: "Vệt chém đạt uy lực và tầm quét tối đa. Hồi 5,6 giây." },
+      },
+    },
+  },
+  {
+    id: "campaign_aegis-prime", name: "Giáp Thành Lũy Đảo Áp", slot: "armor", set: "rift", price: 80, stat: "hp", amount: 13, icon: "fortress",
+    craft: {
+      bossPart: "aegis-prime", alloy: 6, prism: 1, coins: 120, effect: "Khiên Phản Áp",
+      detail: "Né chuẩn dựng khiên trong 3 giây. Chặn 38% đòn kế tiếp và đổi lực va chạm thành 10 năng lượng. Hồi 8,2 giây.",
+      source: "Aegis Prime · Boss Chiến dịch Ác Mộng",
+      resonance: {
+        1: { effect: "Khiên Phản Áp Tụ Điện", detail: "Khiên chặn 49% đòn kế tiếp, nạp 13 năng lượng. Hồi 7,5 giây." },
+        2: { effect: "Khiên Phản Áp Cao Thế", detail: "Khiên chặn 60% đòn kế tiếp, nạp 17 năng lượng. Hồi 6,8 giây." },
+      },
+    },
+  },
+  {
+    id: "campaign_abyssal-colossus", name: "Chùy Tim Lò", slot: "weapon", set: "forge", price: 80, stat: "damage", amount: 4, icon: "overdrive",
+    craft: {
+      bossPart: "abyssal-colossus", alloy: 7, prism: 1, coins: 135, effect: "Miệng Lò Song Chấn",
+      detail: "Chiêu 2 trúng mở hai miệng lò luân phiên phun dung nham ngay dưới vùng giao tranh. Hồi 8,6 giây.",
+      source: "Abyssal Colossus · Boss Chiến dịch Ác Mộng",
+      resonance: {
+        1: { effect: "Miệng Lò Dâng Nhiệt", detail: "Hai cột dung nham đánh rộng hơn và gây thêm sát thương. Hồi 7,8 giây." },
+        2: { effect: "Miệng Lò Vỡ Đập", detail: "Vùng phun rộng nhất và dư nhiệt mạnh nhất. Hồi 7 giây." },
+      },
+    },
+  },
+  {
+    id: "campaign_orbit-warden", name: "Lõi Neo Không Trọng Lực", slot: "module", set: "orbit", price: 80, stat: "dash", amount: 5, icon: "aerial",
+    craft: {
+      bossPart: "orbit-warden", alloy: 7, prism: 2, coins: 135, effect: "Đảo Quỹ Đạo",
+      detail: "Đánh trúng trên không khi Lướt đang hồi để đặt lại hồi Lướt và nạp 8 năng lượng. Hồi 8 giây.",
+      source: "Orbit Warden · Boss Chiến dịch Ác Mộng",
+      resonance: {
+        1: { effect: "Đảo Quỹ Đạo Tiếp Lực", detail: "Đặt lại hồi Lướt và nạp 12 năng lượng. Hồi 7,2 giây." },
+        2: { effect: "Đảo Quỹ Đạo Ly Tâm", detail: "Đặt lại hồi Lướt và nạp 16 năng lượng. Hồi 6,4 giây." },
+      },
+    },
+  },
+  {
+    id: "campaign_archon-zero", name: "Vương Miện Kỳ Dị", slot: "module", set: "orbit", price: 80, stat: "skill", amount: 4, icon: "void_reaper",
+    craft: {
+      bossPart: "archon-zero", alloy: 8, prism: 2, coins: 150, effect: "Điểm Kỳ Dị",
+      detail: "Chiêu 1 và Chiêu 2 trúng cùng địch trong 4 giây tạo hố xoáy, hút quái gần và làm chậm cả boss. Hồi 9 giây.",
+      source: "Archon Zero · Boss Chiến dịch Ác Mộng",
+      resonance: {
+        1: { effect: "Điểm Kỳ Dị Hội Tụ", detail: "Hố xoáy lớn hơn, gây thêm sát thương và làm chậm lâu hơn. Hồi 8,1 giây." },
+        2: { effect: "Điểm Kỳ Dị Nuốt Sáng", detail: "Vùng hút, sát thương và thời gian làm chậm đạt mức tối đa. Hồi 7,2 giây." },
+      },
+    },
+  },
 ] as const satisfies readonly CatalogItem[];
 
 export type EquipmentItem = CatalogItem;
 export type GearAction = "buy" | "upgrade" | "equip" | "unequip";
 export const LEGENDARY_ITEMS = EQUIPMENT_CATALOG.filter((item) => "craft" in item);
+type LegendaryItem = typeof LEGENDARY_ITEMS[number];
+type SetLegendaryItem = Extract<LegendaryItem, { craft: { base: string } }>;
+export const SET_LEGENDARY_ITEMS = LEGENDARY_ITEMS.filter((item): item is SetLegendaryItem => "base" in item.craft);
+export const CAMPAIGN_LEGENDARY_ITEMS = LEGENDARY_ITEMS.filter((item): item is Exclude<LegendaryItem, SetLegendaryItem> => !("base" in item.craft));
 
 export const EQUIPMENT_SETS = {
   forge: {
@@ -162,19 +241,21 @@ export function inSetCounterWindow(set: EquipmentSet, progress: number) {
 }
 
 export function bossSetPieces(set: EquipmentSet): EquipmentItem[] {
-  const legendary = LEGENDARY_ITEMS.find((item) => item.set === set);
+  const legendary = SET_LEGENDARY_ITEMS.find((item) => item.set === set);
   if (!legendary) return [];
-  return EQUIPMENT_CATALOG.filter((item) => item.set === set && item.id !== legendary.craft.base);
+  return EQUIPMENT_CATALOG.filter((item) => item.set === set && item.id !== legendary.craft.base
+    && (!("craft" in item) || item.id === legendary.id));
 }
 
 export function hasBossSetEquipped(equipment: Equipment, set: EquipmentSet) {
-  return bossSetPieces(set).every((piece) => equipment.owned[piece.id] && equipment.equipped[piece.slot] === piece.id);
+  const pieces = bossSetPieces(set);
+  return pieces.length === 3 && pieces.every((piece) => equipment.owned[piece.id] && equipment.equipped[piece.slot] === piece.id);
 }
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value)
   ? value as Record<string, unknown> : {};
 
-export function normalizeEquipment(value: unknown): Equipment {
+export function normalizeEquipment(value: unknown, legacyBossVictories: readonly CampaignBossId[] = []): Equipment {
   const raw = record(value);
   const levels = record(raw.owned);
   const oldRarity = record(raw.rarity);
@@ -198,11 +279,11 @@ export function normalizeEquipment(value: unknown): Equipment {
     if (slots[slot] === id) equipped[slot] = id;
   }
   const date = raw.supplyDate;
-  const materials = { alloy: 0, prism: 0, ember: 0, phase: 0, star: 0 };
-  for (const key of Object.keys(EQUIPMENT_MATERIALS) as EquipmentMaterial[]) {
+  const materials = Object.fromEntries(Object.keys(EQUIPMENT_MATERIALS).map((key) => {
     const amount = rawMaterials[key];
-    if (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0) materials[key] = amount;
-  }
+    const fallback = legacyBossVictories.some((id) => id === key) && !Object.hasOwn(rawMaterials, key) ? 1 : 0;
+    return [key, typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0 ? amount : fallback];
+  })) as Equipment["materials"];
   return { owned, rarity, equipped, materials, resonance, supplyDate: typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "" };
 }
 
@@ -221,7 +302,7 @@ export function equipmentSalvage(level: number, rarity: EquipmentRarity) {
 
 export function canCraftEquipment(item: EquipmentItem, equipment: Equipment, coins: number) {
   const recipe = item.craft;
-  return !!recipe && !equipment.owned[item.id] && !!equipment.owned[recipe.base] && coins >= recipe.coins
+  return !!recipe && !equipment.owned[item.id] && (!recipe.base || !!equipment.owned[recipe.base]) && coins >= recipe.coins
     && equipment.materials.alloy >= recipe.alloy && equipment.materials.prism >= recipe.prism
     && equipment.materials[recipe.bossPart] >= 1;
 }

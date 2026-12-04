@@ -42,7 +42,6 @@ export type CampaignResponse = {
   nightmare: {
     move: CampaignMove;
     tip: string;
-    trophy: string;
     part: BossMaterial;
     pieces: number;
   };
@@ -70,7 +69,7 @@ export const CAMPAIGN_BOSSES = {
       nightmare: {
         move: { ...rush("Ảnh Đao Chặn Lối", 810, 0.96, 22), layout: "flank" },
         tip: "Neon đổi sang sườn đối diện. Nhảy qua đường chém khi hắn lao tới.",
-        trophy: "Mặt Nạ Đứt Mạch", part: "phase", pieces: 1,
+        part: "phase", pieces: 1,
       },
     },
     phases: [
@@ -91,7 +90,7 @@ export const CAMPAIGN_BOSSES = {
       nightmare: {
         move: { ...pillars("Thành Lũy Đảo Áp", 72, 2, 1.31, 22), layout: "offset-wall" },
         tip: "Hai tường áp suất khép lại. Lướt tới khe xanh lệch khỏi vị trí đang đứng.",
-        trophy: "Ấn Khiên Vỡ", part: "phase", pieces: 2,
+        part: "phase", pieces: 2,
       },
     },
     phases: [
@@ -112,7 +111,7 @@ export const CAMPAIGN_BOSSES = {
       nightmare: {
         move: { ...pillars("Cửa Lò Bùng Cháy", 78, 4, 1.14, 23), layout: "vents" },
         tip: "Lửa phụt lên ở những khe giữa các cột của nhịp trước. Đổi chỗ theo vạch cảnh báo.",
-        trophy: "Trái Tim Lò Cháy", part: "ember", pieces: 2,
+        part: "ember", pieces: 2,
       },
     },
     phases: [
@@ -133,7 +132,7 @@ export const CAMPAIGN_BOSSES = {
       nightmare: {
         move: { ...rush("Quỹ Đạo Sát Đỉnh", 920, 1.14, 22), layout: "overhead" },
         tip: "Vệt chém quét ngang trên cao. Tiếp đất và đứng dưới vệt tím để né.",
-        trophy: "Vòng Neo Gãy", part: "star", pieces: 1,
+        part: "star", pieces: 1,
       },
     },
     phases: [
@@ -154,7 +153,7 @@ export const CAMPAIGN_BOSSES = {
       nightmare: {
         move: eclipse("Kỳ Dị Hồi Quang", 81, 1.45, 24),
         tip: "Sau khi đảo gương, khe an toàn dời thêm một lần và thu hẹp. Bám theo ô xanh cuối cùng.",
-        trophy: "Miện Hư Không", part: "star", pieces: 2,
+        part: "star", pieces: 2,
       },
     },
     phases: [

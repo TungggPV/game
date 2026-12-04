@@ -1,5 +1,5 @@
 import {
-  RESERVED_ADMIN, createAccount, isPassword, issueSession, listPlayers, makeAccount,
+  CAMPAIGN_GEAR_SLOTS, RESERVED_ADMIN, createAccount, isPassword, issueSession, listPlayers, makeAccount,
   passwordDigest, readAccount, sessionHash, sessionPattern, stateFor, updateAccount,
   usernamePattern, validSession, verifyPassword,
 } from "../server/account.mjs";
@@ -175,6 +175,26 @@ async function saveProfile(entry, body) {
       if (progress.equipment.owned?.[id] && (rank === 1 || rank === 2)) resonance[id] = rank;
     }
     progress.equipment = { ...progress.equipment, resonance };
+  }
+  if (Object.hasOwn(storedGear?.materials ?? {}, "neon-warden")
+    && !Object.hasOwn(body.progress.equipment?.materials ?? {}, "neon-warden")) {
+    const current = progress.equipment;
+    const materials = { ...current.materials };
+    const owned = { ...current.owned };
+    const rarity = { ...current.rarity };
+    const equipped = { ...current.equipped };
+    const resonance = { ...current.resonance };
+    for (const [boss, slot] of Object.entries(CAMPAIGN_GEAR_SLOTS)) {
+      materials[boss] = storedGear.materials[boss] ?? 0;
+      const id = `campaign_${boss}`;
+      if (!storedGear.owned?.[id]) continue;
+      owned[id] = storedGear.owned[id];
+      rarity[id] = "legendary";
+      if (!equipped[slot] && storedGear.equipped?.[slot] === id) equipped[slot] = id;
+      const rank = storedGear.resonance?.[id];
+      if (rank === 1 || rank === 2) resonance[id] = rank;
+    }
+    progress.equipment = { ...current, materials, owned, rarity, equipped, resonance };
   }
   const next = { ...account, revision: account.revision + 1, progress };
   if (!await updateAccount(entry, next)) {

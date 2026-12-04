@@ -147,7 +147,7 @@ export const loadProgress = (): Progress => {
           campaignBossRewards,
           heroBossWins,
           upgrades: { ...DEFAULT_PROGRESS.upgrades, ...(parsed.upgrades || {}) },
-          equipment: normalizeEquipment(parsed.equipment),
+          equipment: normalizeEquipment(parsed.equipment, CAMPAIGN_BOSS_ORDER.filter((id) => campaignBossRewards[id]?.nightmare)),
           codex: Array.isArray(parsed.codex) ? parsed.codex : [],
           achievements,
           endlessLeaderboard: Array.isArray(parsed.endlessLeaderboard) ? parsed.endlessLeaderboard : [],
@@ -215,12 +215,16 @@ export function recordCampaignBossClear(stage: number, heroes: string[]) {
 
 export function claimCampaignBossReward(id: CampaignBossId, difficulty: CampaignBossDifficulty): OperationTrophy | undefined {
   const { campaignBossRewards, equipment, coins } = loadProgress();
-  if (campaignBossRewards[id]?.[difficulty]) return;
-  const { coins: prize } = CAMPAIGN_BOSS_DIFFICULTIES[difficulty];
-  const { trophy, part, pieces } = CAMPAIGN_BOSSES[id].response.nightmare;
+  const firstClear = !campaignBossRewards[id]?.[difficulty];
   const nightmare = difficulty === "nightmare";
-  const name = nightmare ? `${trophy} · ${pieces}× ${EQUIPMENT_MATERIALS[part].name}` : "Thưởng hạ boss lần đầu";
-  const nextGear = nightmare ? { ...equipment, materials: { ...equipment.materials, [part]: equipment.materials[part] + pieces } } : equipment;
+  if (!firstClear && !nightmare) return;
+  const prize = firstClear ? CAMPAIGN_BOSS_DIFFICULTIES[difficulty].coins : 0;
+  const { part, pieces } = CAMPAIGN_BOSSES[id].response.nightmare;
+  const name = nightmare ? `1× ${EQUIPMENT_MATERIALS[id].name}${firstClear ? ` · ${pieces}× ${EQUIPMENT_MATERIALS[part].name}` : ""}` : "Thưởng hạ boss lần đầu";
+  const nextGear = nightmare ? {
+    ...equipment,
+    materials: { ...equipment.materials, [id]: equipment.materials[id] + 1, [part]: equipment.materials[part] + (firstClear ? pieces : 0) },
+  } : equipment;
   saveProgress({
     campaignBossRewards: { ...campaignBossRewards, [id]: { ...campaignBossRewards[id], [difficulty]: true } },
     equipment: nextGear,
@@ -300,16 +304,19 @@ export function craftEquipment(id: string) {
   const item = LEGENDARY_ITEMS.find((entry) => entry.id === id);
   const { coins, equipment } = loadProgress();
   if (!item || !canCraftEquipment(item, equipment, coins)) return false;
-  const { base, alloy, prism, bossPart } = item.craft;
+  const { alloy, prism, bossPart } = item.craft;
+  const base = "base" in item.craft ? item.craft.base : undefined;
   const owned = { ...equipment.owned };
   const rarity = { ...equipment.rarity };
   const equipped = { ...equipment.equipped };
   const materials = { ...equipment.materials };
-  owned[id] = owned[base];
+  owned[id] = base ? owned[base] : 1;
   rarity[id] = "legendary";
-  delete owned[base];
-  delete rarity[base];
-  if (equipped[item.slot] === base) equipped[item.slot] = id;
+  if (base) {
+    delete owned[base];
+    delete rarity[base];
+    if (equipped[item.slot] === base) equipped[item.slot] = id;
+  }
   materials.alloy -= alloy;
   materials.prism -= prism;
   materials[bossPart] -= 1;
