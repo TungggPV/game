@@ -22,6 +22,7 @@ import { HeroEquipmentEffects } from "../systems/HeroEquipmentEffects";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { castSkill } from "../systems/skills";
+import { isAimSlot, type AimSlot, type SkillAim } from "../systems/skillAim";
 import type { GameScene } from "../scenes/GameScene";
 import { Actor, type Hit } from "./Actor";
 import { Enemy } from "./Enemy";
@@ -83,7 +84,7 @@ export class Hero extends Actor {
   private castAnim: "blast" | "ult" = "blast";
   private castUltimate = false;
   private castSlot: Exclude<SkillSlot, "basic"> = "skill1";
-  private pendingCast?: { slot: Exclude<SkillSlot, "basic">; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast };
+  private pendingCast?: { slot: AimSlot; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast; aim?: SkillAim };
   private finisherPose?: { id: AerialFinisher["id"]; dir: number; beat: Phaser.Time.TimerEvent; afterHit?: number };
   private comboStep = 0;
   private comboWindow = 0;
@@ -108,6 +109,7 @@ export class Hero extends Actor {
   private airCredit = 0;
   private readonly baseHp: number;
   private buffer = new Map<Action, number>();
+  private readonly bufferedAims = new Map<AimSlot, SkillAim>();
   private scaleFactor: number;
   private trailDistance = 0;
   private freeStep?: number;
@@ -319,12 +321,30 @@ export class Hero extends Actor {
     return campaignFinisherTarget(this.scene, this.aerialLink) === target && !!aerialFinisherFor(this.skinId, this.aerialLink?.route);
   }
 
+  aimPreview(slot: AimSlot) {
+    const aerial = slot !== "ultimate" && this.airChain && this.airStep < 3 && !this.airSkills.has(slot)
+      && (!this.onGround || this.dashLift) ? aerialSkill(this.skinId, slot) : undefined;
+    const lock = slot === "ultimate" && this.aerialLink && !this.aerialLink.target.dead ? this.aerialLink.target : undefined;
+    return { aerial, lock };
+  }
+
+  private takeSkillAim(slot: AimSlot) {
+    const aim = this.bufferedAims.get(slot);
+    this.bufferedAims.delete(slot);
+    return aim;
+  }
+
   /** Runs every frame, including hitstop frames, so presses during freeze-frames aren't lost. */
   readInput() {
     const pressed = this.controls.poll();
     if (this.locked || this.dead) return;
     const signature = this.airChain;
     for (const a of pressed) {
+      if (isAimSlot(a)) {
+        const aim = this.controls.takeAim?.(a);
+        if (aim) this.bufferedAims.set(a, aim);
+        else this.bufferedAims.delete(a);
+      }
       const comboInput = a === "basic" || a === "skill1" || a === "skill2";
       this.buffer.set(a, a === "setUltimate" ? 0.32 : signature && a === "ultimate" ? ULTIMATE_BUFFER
         : signature && comboInput ? COMBO_BUFFER : BUFFER);
@@ -356,7 +376,10 @@ export class Hero extends Actor {
     this.stateTime += dt;
     for (const k of Object.keys(this.cooldowns) as (SkillSlot | "dash")[]) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
     for (const [a, t] of this.buffer) {
-      if (t - dt <= 0) this.buffer.delete(a);
+      if (t - dt <= 0) {
+        this.buffer.delete(a);
+        if (isAimSlot(a)) this.bufferedAims.delete(a);
+      }
       else this.buffer.set(a, t - dt);
     }
 
@@ -373,6 +396,7 @@ export class Hero extends Actor {
     if (this.isStunned() || this.locked) {
       this.pendingCast = undefined;
       this.buffer.clear();
+      this.bufferedAims.clear();
       this.clearAerial();
       this.coreEffects.cancelSlam();
       if (this.state !== "hurt") this.setState("free", 0);
@@ -550,13 +574,13 @@ export class Hero extends Actor {
         return;
       case "cast":
         if (this.pendingCast && this.stateTime >= this.pendingCast.at) {
-          const { slot, skill, link, finisher } = this.pendingCast;
+          const { slot, skill, link, finisher, aim } = this.pendingCast;
           this.pendingCast = undefined;
           this.impulse(slot === "ultimate" ? 1.13 : 1.07, slot === "ultimate" ? 0.91 : 0.96);
           if (finisher?.counter) this.scene.combatSys.flow.commitBossFinisher(this, finisher.counter.target);
           const boost = slot === "ultimate" && this.scene.resonance.spend(this, "ultimate");
           if (link) aerialUltimate(this.scene, this, link, skill.damage, finisher?.counter);
-          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher);
+          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher, aim);
           this.coreEffects.releaseSkill(slot);
         }
         const nextSkill = this.castSlot === "skill1" ? "skill2" : "skill1";
@@ -1070,7 +1094,7 @@ export class Hero extends Actor {
     this.take(slot);
     this.spendSkill(slot, skill, skill.cost);
     this.airSkills.add(slot);
-    this.startAerial(move, false, technique);
+    this.startAerial(move, false, technique, this.takeSkillAim(slot));
     sfx.skillWindup(this.def.element, slot);
     this.scene.events.emit("skillCast", this, slot, { ...skill, name: move.name });
     return true;
@@ -1097,7 +1121,7 @@ export class Hero extends Actor {
     return this.useAerialSkill(technique);
   }
 
-  private startAerial(strike: AerialStrike, dash: boolean, technique?: AerialTechnique) {
+  private startAerial(strike: AerialStrike, dash: boolean, technique?: AerialTechnique, aim?: SkillAim) {
     this.airStep += 1;
     this.comboStep = this.airStep;
     this.airStrike = strike;
@@ -1109,8 +1133,10 @@ export class Hero extends Actor {
     this.setState("attack", strike.duration / speed);
     this.meleeAt = this.motionReleaseAt = strike.windup / speed;
     const target = this.airTarget;
-    if (technique && target && !target.dead && Math.abs(target.x - this.x) > 6) this.facing = target.x < this.x ? -1 : 1;
-    const distance = target && !target.dead ? (target.x - this.x) * this.facing : undefined;
+    if (aim?.direction) this.facing = aim.direction;
+    else if (technique && target && !target.dead && Math.abs(target.x - this.x) > 6) this.facing = target.x < this.x ? -1 : 1;
+    const distance = target && !target.dead && (!aim || (target.x - this.x) * this.facing >= -16)
+      ? (target.x - this.x) * this.facing : undefined;
     const gap = technique?.move.shape === "rush" ? 44 : 62;
     const force = strike.push + (dash ? 110 : 0);
     const push = distance === undefined ? force : Math.min(force, Math.max(0, distance - gap) / (this.meleeAt + 0.06));
@@ -1199,6 +1225,8 @@ export class Hero extends Actor {
   }
 
   private tryCast(slot: Exclude<SkillSlot, "basic">, link?: AerialLink) {
+    const bufferedAim = this.takeSkillAim(slot);
+    const aim = link ? undefined : bufferedAim;
     const skill = this.skill(slot);
     const cost = Math.max(0, skill.cost - (link?.credit ?? 0));
     if (this.cooldowns[slot] > 0) return;
@@ -1207,6 +1235,7 @@ export class Hero extends Actor {
       return;
     }
     this.spendSkill(slot, skill, cost);
+    if (aim?.direction) this.facing = aim.direction;
     if (link) {
       this.aerialLink = undefined;
       this.airFloat = 0.26;
@@ -1234,7 +1263,7 @@ export class Hero extends Actor {
       this.superArmor = Math.max(this.superArmor, 0.24);
     }
     const finisher = slot === "ultimate" ? aerialFinisherFor(this.skinId, link?.route) : undefined;
-    this.pendingCast = { slot, skill, at: windup, link, finisher: link && finisher ? prepareAerialFinisher(this.scene, this, link, finisher) : undefined };
+    this.pendingCast = { slot, skill, at: windup, link, aim, finisher: link && finisher ? prepareAerialFinisher(this.scene, this, link, finisher) : undefined };
     this.setState("cast", windup + (slot === "ultimate" ? 0.35 : 0.24));
     this.motionReleaseAt = windup;
     if (link || this.airChain && slot !== "ultimate") this.skinRig?.blendIntoStrike();

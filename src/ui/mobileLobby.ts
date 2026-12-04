@@ -277,8 +277,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
             <h3>ĐIỀU KHIỂN CẢM ỨNG</h3>
             <div class="ml-guide-row"><b>Cần gạt trái</b><span>Kéo sang hai bên để chạy. Đẩy lên hoặc chéo lên để nhảy. Trả cần về giữa trước lần nhảy tiếp theo.</span></div>
             <div class="ml-guide-row"><b>Đánh</b><span>Chạm liên tiếp để tung combo 3 đòn đánh thường.</span></div>
-            <div class="ml-guide-row"><b>Chiêu 1 và Chiêu 2</b><span>Chạm vào biểu tượng chiêu của hero. Số trên nút cho biết thời gian hồi.</span></div>
-            <div class="ml-guide-row"><b>Tuyệt kỹ</b><span>Vòng vàng sáng khi đủ điều kiện tung chiêu. Vòng xanh báo có thể Bẻ Mạch.</span></div>
+            <div class="ml-guide-row"><b>Ngắm chiêu</b><span>Giữ và kéo nút chiêu để xem tầm đánh, rồi thả tay để tung. Kéo vào ô Hủy chiêu để hủy. Chạm nhanh dùng cách ngắm mặc định.</span></div>
+            <div class="ml-guide-row"><b>Tuyệt kỹ</b><span>Kéo để xem vùng tác động. Khi combo khóa mục tiêu, tuyệt kỹ nối vào đúng mục tiêu đó. Vòng xanh báo có thể Bẻ Mạch.</span></div>
             <div class="ml-guide-row"><b>Lướt</b><span>Chạm nút Lướt để né đòn hoặc mở combo đánh thường.</span></div>
             <div class="ml-guide-row"><b>Ⅱ TẠM DỪNG</b><span>Ở góc trên bên phải để tạm dừng, chỉnh âm thanh hoặc về sảnh.</span></div>
           </div>

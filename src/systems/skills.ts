@@ -35,12 +35,13 @@ import { spawnPlasmaBeamImage, spawnVoidVortexImage } from "./shaders";
 import { skinUltimateFor } from "./SkinUltimateFx";
 import type { SpellRequest } from "./SpellFx";
 import { scheduleAerialFinisher, type AerialFinisherCast } from "./aerialFinishers";
+import { aimedSkillSpec, flightVector, planShadowStep, strikeAimX, type SkillAim } from "./skillAim";
 
 const spell = (scene: GameScene, hero: Hero, request: Omit<SpellRequest, "element" | "palette" | "facing">) => {
   scene.fx.spell({ skinId: hero.skinId, ...request, element: hero.def.element, palette: hero.activePal, facing: hero.facing });
 };
 
-const castProjectile = (scene: GameScene, hero: Hero, skill: ProjectileSkill, pal: Palette, dir: number, base: Hit) => {
+const castProjectile = (scene: GameScene, hero: Hero, skill: ProjectileSkill, pal: Palette, dir: number, base: Hit, aim?: SkillAim) => {
   sfx.skillCast(hero.def.element, "skill1");
   const mx = hero.x + dir * 74;
   const my = hero.y - 88;
@@ -62,8 +63,7 @@ const castProjectile = (scene: GameScene, hero: Hero, skill: ProjectileSkill, pa
     owner: hero,
     x: mx,
     y: my,
-    vx: dir * skill.speed,
-    vy: 0,
+    ...flightVector(skill.speed, dir, aim?.pitch),
     size: skill.size,
     color: skill.color,
     pierce: skill.pierce ?? 1,
@@ -338,7 +338,7 @@ const castCharge = (scene: GameScene, hero: Hero, skill: ChargeSkill, pal: Palet
   });
 };
 
-const castEruptionWave = (scene: GameScene, hero: Hero, skill: EruptionWaveSkill, pal: Palette, dir: number, base: Hit) => {
+const castEruptionWave = (scene: GameScene, hero: Hero, skill: EruptionWaveSkill, pal: Palette, dir: number, base: Hit, aimedX?: number) => {
   sfx.skillCast("fire", "skill2");
   const [minX, maxX] = scene.arenaBounds();
   const tint = hero.skinId !== "default" ? pal.main : undefined;
@@ -348,7 +348,7 @@ const castEruptionWave = (scene: GameScene, hero: Hero, skill: EruptionWaveSkill
   for (let i = 0; i < skill.count; i += 1) {
     scene.time.delayedCall(i * 75, () => {
       if (hero.dead) return;
-      const gx = Phaser.Math.Clamp(hero.x + dir * (105 + i * skill.spacing), minX + 55, maxX - 55);
+      const gx = Phaser.Math.Clamp((aimedX ?? hero.x) + dir * (105 + i * skill.spacing), minX + 55, maxX - 55);
       const pow = 1.15 + i * 0.1;
       spell(scene, hero, { phase: i === 0 ? "release" : "impact", kind: skill.kind, x: gx, y: GROUND_Y - 14, radius: skill.radius * pow, duration: 530 });
       scene.fx.playAnim(gx, GROUND_Y + 8, fxSeq("fx_fire_vortex", 8), {
@@ -572,7 +572,7 @@ const castAegisWall = (scene: GameScene, hero: Hero, skill: AegisWallSkill, pal:
   });
 };
 
-const castFissureSpires = (scene: GameScene, hero: Hero, skill: FissureSpiresSkill, pal: Palette, dir: number, base: Hit) => {
+const castFissureSpires = (scene: GameScene, hero: Hero, skill: FissureSpiresSkill, pal: Palette, dir: number, base: Hit, aimedX?: number) => {
   sfx.skillCast("earth", "skill2");
   const [minX, maxX] = scene.arenaBounds();
   scene.fx.groundCrack(hero.x + dir * 40, 1.25, pal.main, 950);
@@ -580,7 +580,7 @@ const castFissureSpires = (scene: GameScene, hero: Hero, skill: FissureSpiresSki
   for (let i = 0; i < skill.count; i += 1) {
     scene.time.delayedCall(i * 70, () => {
       if (hero.dead) return;
-      const sx = Phaser.Math.Clamp(hero.x + dir * (95 + i * skill.spacing), minX + 55, maxX - 55);
+      const sx = Phaser.Math.Clamp((aimedX ?? hero.x) + dir * (95 + i * skill.spacing), minX + 55, maxX - 55);
       const sc = 0.76 + i * 0.08;
       spell(scene, hero, { phase: i === 0 ? "release" : "impact", kind: skill.kind, x: sx, y: GROUND_Y - 4, radius: skill.radius * sc, duration: 560 });
       scene.fx.playAnim(sx, GROUND_Y + 6, fxSeq("fx_earth_spire", 8), {
@@ -669,7 +669,7 @@ const castWorldbreaker = (scene: GameScene, hero: Hero, skill: WorldbreakerSkill
 
 // -------------------- CRYO ARCHON (CRYO) --------------------
 
-const castFanVolley = (scene: GameScene, hero: Hero, skill: FanVolleySkill, pal: Palette, dir: number, base: Hit) => {
+const castFanVolley = (scene: GameScene, hero: Hero, skill: FanVolleySkill, pal: Palette, dir: number, base: Hit, aim?: SkillAim) => {
   sfx.skillCast("cryo", "skill1");
   const mx = hero.x + dir * 70;
   const my = hero.y - 88;
@@ -682,13 +682,12 @@ const castFanVolley = (scene: GameScene, hero: Hero, skill: FanVolleySkill, pal:
   const half = (skill.count - 1) / 2;
   for (let i = 0; i < skill.count; i += 1) {
     const deg = (i - half) * skill.spreadDeg;
-    const rad = Phaser.Math.DegToRad(deg) * dir;
+    const rad = Phaser.Math.DegToRad(deg) * dir + (aim?.pitch ?? 0);
     scene.spawnProjectile({
       owner: hero,
       x: mx,
       y: my + (i - half) * 10,
-      vx: Math.cos(rad) * skill.speed * dir,
-      vy: Math.sin(rad) * skill.speed,
+      ...flightVector(skill.speed, dir, rad),
       size: skill.size,
       color: skill.color,
       pierce: skill.pierce,
@@ -699,11 +698,12 @@ const castFanVolley = (scene: GameScene, hero: Hero, skill: FanVolleySkill, pal:
   }
 };
 
-const castPermafrost = (scene: GameScene, hero: Hero, skill: PermafrostSkill, pal: Palette, dir: number, base: Hit) => {
+const castPermafrost = (scene: GameScene, hero: Hero, skill: PermafrostSkill, pal: Palette, dir: number, base: Hit, aim?: SkillAim) => {
   const targets = scene.targetsFor(hero).filter((t) => !t.dead);
   const [minX, maxX] = scene.arenaBounds();
   const totalMs = skill.count * skill.interval * 1000;
   const landedCoords: number[] = [];
+  const aimedX = aim && strikeAimX(scene, hero, dir, aim);
   sfx.skillCast("cryo", "ultimate");
   spell(scene, hero, { phase: "release", kind: skill.kind, x: hero.cx, y: GROUND_Y - 64, radius: 155, duration: 560, ultimate: true });
   scene.fx.castSigil(hero.x, hero.y - 80, pal, 1.9, 700, true);
@@ -712,7 +712,7 @@ const castPermafrost = (scene: GameScene, hero: Hero, skill: PermafrostSkill, pa
   for (let i = 0; i < skill.count; i += 1) {
     scene.time.delayedCall(i * skill.interval * 1000, () => {
       const alive = targets.filter((t) => !t.dead);
-      const x = alive.length ? alive[i % alive.length].x + Phaser.Math.Between(-30, 30) : Phaser.Math.Between(minX + 120, maxX - 120);
+      const x = aimedX ?? (alive.length ? alive[i % alive.length].x + Phaser.Math.Between(-30, 30) : Phaser.Math.Between(minX + 120, maxX - 120));
       const iceKeys = fxSeq("fx_ice_monolith", 8);
       const ice = addImg(scene, x, -120, hasTex(scene, iceKeys[0]) ? iceKeys[0] : "shard")
         .setOrigin(0.5, 1)
@@ -749,7 +749,7 @@ const castPermafrost = (scene: GameScene, hero: Hero, skill: PermafrostSkill, pa
   scene.time.delayedCall(totalMs + 220, () => {
     if (hero.dead) return;
     const alive = scene.targetsFor(hero).filter((t) => !t.dead);
-    const center = alive.length ? alive[0].x : Phaser.Math.Clamp(hero.x + dir * 220, minX + 160, maxX - 160);
+    const center = aimedX ?? (alive.length ? alive[0].x : Phaser.Math.Clamp(hero.x + dir * 220, minX + 160, maxX - 160));
     spell(scene, hero, { phase: "finale", kind: skill.kind, x: center, y: GROUND_Y - 57, radius: 225, ultimate: true });
     scene.fx.speedLines(pal.light, 520, 28);
     scene.fx.impactFrame(0xe0faff, 60);
@@ -768,7 +768,7 @@ const castPermafrost = (scene: GameScene, hero: Hero, skill: PermafrostSkill, pa
 
 // -------------------- VOID REAPER (VOID) --------------------
 
-const castGravityWell = (scene: GameScene, hero: Hero, skill: GravityWellSkill, pal: Palette, dir: number, base: Hit) => {
+const castGravityWell = (scene: GameScene, hero: Hero, skill: GravityWellSkill, pal: Palette, dir: number, base: Hit, aim?: SkillAim) => {
   sfx.skillCast("void", "skill1");
   const mx = hero.x + dir * 74;
   const my = hero.y - 86;
@@ -781,8 +781,7 @@ const castGravityWell = (scene: GameScene, hero: Hero, skill: GravityWellSkill, 
     owner: hero,
     x: mx,
     y: my,
-    vx: dir * skill.speed,
-    vy: 0,
+    ...flightVector(skill.speed, dir, aim?.pitch),
     size: skill.size,
     color: skill.color,
     pierce: 99,
@@ -795,29 +794,20 @@ const castGravityWell = (scene: GameScene, hero: Hero, skill: GravityWellSkill, 
   });
 };
 
-const castShadowStep = (scene: GameScene, hero: Hero, skill: ShadowStepSkill, pal: Palette, dir: number, base: Hit) => {
+const castShadowStep = (scene: GameScene, hero: Hero, skill: ShadowStepSkill, pal: Palette, dir: number, base: Hit, aim?: SkillAim) => {
   sfx.skillCast("void", "skill2");
-  const [minX, maxX] = scene.arenaBounds();
   const originX = hero.x;
   const tint = hero.skinId !== "default" ? pal.main : undefined;
-  const target = scene
-    .targetsFor(hero)
-    .filter((t) => !t.dead && Math.abs(t.x - hero.x) <= skill.maxRange)
-    .sort((a, b) => Math.abs(a.x - hero.x) - Math.abs(b.x - hero.x))[0];
+  const plan = planShadowStep(scene, hero, skill, dir, aim);
 
   scene.fx.playAnim(originX, hero.cy, fxSeq("fx_void_rift", 8), { scale: 0.7, endScale: 0.94, duration: 240, tint });
   scene.fx.smoke(originX, hero.cy, 6, 40, tint === undefined ? 0x1b0b28 : pal.dark, 45);
 
-  if (target) {
-    const behindDir = Math.sign(target.x - originX) || dir;
-    hero.x = Phaser.Math.Clamp(target.x + behindDir * 78, minX + 55, maxX - 55);
-    hero.facing = -behindDir;
-  } else {
-    hero.x = Phaser.Math.Clamp(originX + dir * 240, minX + 55, maxX - 55);
-  }
+  hero.x = plan.landing;
+  hero.facing = plan.facing;
   hero.invuln = Math.max(hero.invuln, 0.28);
 
-  const cx = hero.x + hero.facing * 64;
+  const cx = plan.impactX;
   const cy = hero.y - 80;
   spell(scene, hero, { phase: "release", kind: skill.kind, x: originX, y: cy, endX: hero.x, radius: 78, duration: 310 });
   spell(scene, hero, { phase: "impact", kind: skill.kind, x: cx, y: cy, radius: skill.radius });
@@ -969,10 +959,11 @@ const castField = (scene: GameScene, hero: Hero, skill: FieldSkill, pal: Palette
   });
 };
 
-const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Palette, dir: number, base: Hit, finisher?: AerialFinisherCast) => {
+const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Palette, dir: number, base: Hit, finisher?: AerialFinisherCast, aim?: SkillAim) => {
   const targets = scene.targetsFor(hero).filter((t) => !t.dead);
   const [minX, maxX] = scene.arenaBounds();
   const totalMs = skill.count * skill.interval * 1000;
+  const aimedX = aim && strikeAimX(scene, hero, dir, aim);
   const skinId = hero.skinId;
   const tideforge = skill.meteor && skinUltimateFor(hero.def.element, skinId) === "tideforge";
   sfx.skillCast(hero.def.element, "ultimate");
@@ -987,7 +978,7 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
   for (let i = 0; i < skill.count; i += 1) {
     scene.time.delayedCall(i * skill.interval * 1000, () => {
       const alive = targets.filter((t) => !t.dead);
-      const x = alive.length ? alive[i % alive.length].x + Phaser.Math.Between(-35, 35) : Phaser.Math.Between(minX + 120, maxX - 120);
+      const x = aimedX ?? (alive.length ? alive[i % alive.length].x + Phaser.Math.Between(-35, 35) : Phaser.Math.Between(minX + 120, maxX - 120));
       if (skill.meteor) {
         scene.spawnMeteor(hero, x, skill.radius, { ...base, knock: 300, launch: 500, campaignPrelude: finisher?.counter });
         return;
@@ -1012,7 +1003,7 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
     scene.time.delayedCall(totalMs + 160, () => {
       if (hero.dead) return;
       const alive = scene.targetsFor(hero).filter((t) => !t.dead);
-      const fxX = alive.length ? alive[0].x : Phaser.Math.Clamp(hero.x + dir * 240, minX + 160, maxX - 160);
+      const fxX = aimedX ?? (alive.length ? alive[0].x : Phaser.Math.Clamp(hero.x + dir * 240, minX + 160, maxX - 160));
       scene.fx.speedLines(pal.main, 560, 26);
       scene.spawnMeteor(hero, fxX, Math.round(skill.radius * 1.48), { ...base, damage: skill.damage * 1.5, knock: 540, launch: 660 });
       scene.time.delayedCall(450, () => {
@@ -1030,7 +1021,7 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
     scene.time.delayedCall(totalMs + 140, () => {
       if (hero.dead) return;
       const alive = scene.targetsFor(hero).filter((t) => !t.dead);
-      const center = alive.length ? alive[0].x : Phaser.Math.Clamp(hero.x + dir * 220, minX + 160, maxX - 160);
+      const center = aimedX ?? (alive.length ? alive[0].x : Phaser.Math.Clamp(hero.x + dir * 220, minX + 160, maxX - 160));
       const top = scene.cameras.main.worldView.y - 20;
       spell(scene, hero, { phase: "finale", kind: skill.kind, x: center, y: GROUND_Y - 20, endX: center + 45, endY: top, radius: 219, ultimate: true });
       scene.fx.speedLines(pal.main, 480, 28);
@@ -1055,11 +1046,12 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
   castEclipse(scene, hero, { ...skill, kind: "eclipse", heal: 12 }, pal, dir, base);
 };
 
-export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef, finisher?: AerialFinisherCast) => {
+export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef, finisher?: AerialFinisherCast, aim?: SkillAim) => {
   const pal = hero.activePal;
-  const dir = hero.facing;
+  const dir = aim?.direction ?? hero.facing;
+  const directed = aimedSkillSpec(skill, aim);
   const col = hero.skinId !== "default" ? pal.main : skill.color;
-  const activeSkill = col === skill.color ? skill : ({ ...skill, color: col } as SkillDef);
+  const activeSkill = col === skill.color ? directed : { ...directed, color: col };
   const flow = slot === "skill1" || slot === "skill2" ? scene.combatSys.flow.action(slot === "skill1" ? "K" : "L") : undefined;
   const base: Hit = { damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1", flow };
 
@@ -1068,13 +1060,13 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
 
   switch (activeSkill.kind) {
     case "projectile":
-      return castProjectile(scene, hero, activeSkill, pal, dir, base);
+      return castProjectile(scene, hero, activeSkill, pal, dir, base, aim);
     case "burst":
       return castLocalBurst(scene, hero, activeSkill, pal, dir, base);
     case "field":
       return castField(scene, hero, activeSkill, pal, dir, base);
     case "strikes":
-      return castStrikes(scene, hero, activeSkill, pal, dir, base, finisher);
+      return castStrikes(scene, hero, activeSkill, pal, dir, base, finisher, aim);
     case "sweep":
       return castSweep(scene, hero, activeSkill, pal, dir, base);
     case "railbeam":
@@ -1086,7 +1078,7 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
     case "charge":
       return castCharge(scene, hero, activeSkill, pal, dir, base);
     case "eruption_wave":
-      return castEruptionWave(scene, hero, activeSkill, pal, dir, base);
+      return castEruptionWave(scene, hero, activeSkill, pal, dir, base, aim ? hero.x : undefined);
     case "blink_strike":
       return castBlinkStrike(scene, hero, activeSkill, pal, dir, base);
     case "boomerang":
@@ -1098,17 +1090,17 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
     case "aegis_wall":
       return castAegisWall(scene, hero, activeSkill, pal, dir, base);
     case "fissure_spires":
-      return castFissureSpires(scene, hero, activeSkill, pal, dir, base);
+      return castFissureSpires(scene, hero, activeSkill, pal, dir, base, aim ? hero.x : undefined);
     case "worldbreaker":
       return castWorldbreaker(scene, hero, activeSkill, pal, dir, base);
     case "fan_volley":
-      return castFanVolley(scene, hero, activeSkill, pal, dir, base);
+      return castFanVolley(scene, hero, activeSkill, pal, dir, base, aim);
     case "permafrost":
-      return castPermafrost(scene, hero, activeSkill, pal, dir, base);
+      return castPermafrost(scene, hero, activeSkill, pal, dir, base, aim);
     case "gravity_well":
-      return castGravityWell(scene, hero, activeSkill, pal, dir, base);
+      return castGravityWell(scene, hero, activeSkill, pal, dir, base, aim);
     case "shadow_step":
-      return castShadowStep(scene, hero, activeSkill, pal, dir, base);
+      return castShadowStep(scene, hero, activeSkill, pal, dir, base, aim);
     case "eclipse":
       return castEclipse(scene, hero, activeSkill, pal, dir, base, finisher);
   }

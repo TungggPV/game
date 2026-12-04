@@ -7,6 +7,7 @@ import { addImg, hasTex, setTex } from "./assets";
 import { fxSeq, PALETTE } from "./Fx";
 import { RibbonTrail } from "./motionSynth";
 import { sfx } from "./sfx";
+import { PROJECTILE_LIFETIME, WELL_DRAG } from "./skillAim";
 
 export type ProjectileStyle = "plasma" | "fire" | "volt" | "wind" | "earth" | "cryo" | "void" | "enemy";
 
@@ -127,8 +128,8 @@ export class ProjectileSystem {
           }
         }
       } else if (beh === "gravity_well") {
-        p.vx *= Math.exp(-2.6 * dt);
-        p.vy *= Math.exp(-2.6 * dt);
+        p.vx *= Math.exp(-WELL_DRAG * dt);
+        p.vy *= Math.exp(-WELL_DRAG * dt);
         p.x = Phaser.Math.Clamp(p.x + p.vx * dt, minX + 70, maxX - 70);
         p.y += p.vy * dt;
         const grow = 1 + (1 - Math.max(0, p.life) / p.totalLife) * 0.92;
@@ -407,7 +408,7 @@ export class ProjectileSystem {
         break;
     }
     const baseScales = parts.map((o) => o.scaleX);
-    const totalLife = spec.life ?? 1.6;
+    const totalLife = spec.life ?? PROJECTILE_LIFETIME;
     const proj: Projectile = {
       ...spec,
       parts,

@@ -17,7 +17,7 @@ import { OperationBoss } from "../entities/OperationBoss";
 import type { Hero } from "../entities/Hero";
 import { addImg, hasTex, heroArtKey, textureDataUrl } from "../systems/assets";
 import type { AerialFinisher } from "../systems/aerialFinishers";
-import { isMobileUi, setSceneFlag, setTouchOverlayHidden, setTouchSkillArt, syncTouchHud } from "../systems/controls";
+import { cancelTouchSkillAim, isMobileUi, setSceneFlag, setTouchOverlayHidden, setTouchSkillArt, syncTouchHud } from "../systems/controls";
 import { expDecay } from "../systems/motionSynth";
 import { getEchoRecord, getOperationRecord, loadProgress, recordBestScore } from "../systems/progress";
 import { RESONANCE_COLORS, RESONANCE_PAIRS, RESONANCE_READY, RESONANCE_WINDOW } from "../systems/Resonance";
@@ -31,6 +31,7 @@ import { skinCrestKey } from "../ui/skinCrests";
 import { buildCoreDraftCards } from "../ui/coreDraft";
 import { buildExpeditionRoute } from "../ui/expeditionRoute";
 import { EchoHud } from "../ui/EchoHud";
+import { TouchAimPreview } from "../ui/TouchAimPreview";
 
 const SLOTS: SkillSlot[] = ["basic", "skill1", "skill2", "ultimate"];
 const SLOT_KEYS: Record<0 | 1, string[]> = { 0: ["J", "K", "L", "U"], 1: ["1", "2", "3", "4"] };
@@ -108,6 +109,7 @@ export class UIScene extends Phaser.Scene {
   private game_!: GameScene;
   private panels: Panel[] = [];
   private scoreText!: Phaser.GameObjects.Text;
+  private aimPreview?: TouchAimPreview;
   private scoreShown = 0;
   private stageText!: Phaser.GameObjects.Text;
   private flowHud?: { root: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text; seals: Phaser.GameObjects.Rectangle[] };
@@ -217,6 +219,7 @@ export class UIScene extends Phaser.Scene {
       }
     });
     this.refreshTouchArt();
+    this.aimPreview = isMobileUi() ? new TouchAimPreview(this.game_) : undefined;
 
     if (this.game_.mode !== "training") {
       const rift = this.game_.mode === "rift";
@@ -274,6 +277,8 @@ export class UIScene extends Phaser.Scene {
     ];
     handlers.forEach(([name, fn]) => ev.on(name, fn, this));
     this.events.once("shutdown", () => {
+      this.aimPreview?.destroy();
+      this.aimPreview = undefined;
       this.scale.off(Phaser.Scale.Events.RESIZE, resizeHud);
       handlers.forEach(([name, fn]) => ev.off(name, fn, this));
       setTouchOverlayHidden(false);
@@ -295,6 +300,7 @@ export class UIScene extends Phaser.Scene {
   // ---------- HUD ----------
 
   private rebuildPanels() {
+    cancelTouchSkillAim();
     for (const p of this.panels) p.root.destroy();
     this.panels = this.game_.heroes.map((h, i) => this.buildPanel(h, i));
     this.refreshTouchArt();
@@ -558,6 +564,7 @@ export class UIScene extends Phaser.Scene {
       this.updateCombatTacticsHud(game, p1);
     }
     if (p1 && isMobileUi()) {
+      this.aimPreview?.update(p1);
       const skinDisp = getHeroSkinDisplay(p1.def, p1.skinId);
       const s1 = p1.skill("skill1");
       const s2 = p1.skill("skill2");
