@@ -34,6 +34,7 @@ import { sfx } from "./sfx";
 import { spawnPlasmaBeamImage, spawnVoidVortexImage } from "./shaders";
 import { skinUltimateFor } from "./SkinUltimateFx";
 import type { SpellRequest } from "./SpellFx";
+import { scheduleAerialFinisher, type AerialFinisherCast } from "./aerialFinishers";
 
 const spell = (scene: GameScene, hero: Hero, request: Omit<SpellRequest, "element" | "palette" | "facing">) => {
   scene.fx.spell({ skinId: hero.skinId, ...request, element: hero.def.element, palette: hero.activePal, facing: hero.facing });
@@ -125,7 +126,7 @@ const castRising = (scene: GameScene, hero: Hero, skill: RisingSkill, pal: Palet
   const cx = hero.x + dir * skill.offset;
   const cy = hero.y - 78;
   spell(scene, hero, { phase: "release", kind: skill.kind, x: cx, y: cy - 22, radius: skill.radius, duration: 460 });
-  hero.enterSweep(0.36, 0.4);
+  hero.enterSweep(0.36, 0.4, 0.18);
   hero.vx = dir * 180;
   hero.vy = -skill.heroLaunch;
   hero.y = Math.min(hero.y, GROUND_Y - 2);
@@ -178,7 +179,7 @@ const castRising = (scene: GameScene, hero: Hero, skill: RisingSkill, pal: Palet
   });
 };
 
-const castOrbitalRailgun = (scene: GameScene, hero: Hero, skill: OrbitalRailgunSkill, pal: Palette, dir: number, base: Hit) => {
+const castOrbitalRailgun = (scene: GameScene, hero: Hero, skill: OrbitalRailgunSkill, pal: Palette, dir: number, base: Hit, finisher?: AerialFinisherCast) => {
   const cy = hero.y - 80;
   const [minX, maxX] = scene.arenaBounds();
   const midX = (minX + maxX) / 2;
@@ -198,8 +199,9 @@ const castOrbitalRailgun = (scene: GameScene, hero: Hero, skill: OrbitalRailgunS
   }
   scene.fx.shards(hero.cx, cy, pal, moonsteel ? 16 : 28, 1300);
   scene.fx.embers(hero.cx, cy, pal, moonsteel ? 14 : 36, 320);
-  scene.areaHit(hero, midX, cy, skill.radius, { ...base, knock: 520, launch: skill.launch }, true);
+  scene.areaHit(hero, midX, cy, skill.radius, { ...base, knock: 520, launch: skill.launch, campaignPrelude: finisher?.counter }, true);
 
+  if (finisher) return scheduleAerialFinisher(scene, hero, finisher, base, 360);
   scene.time.delayedCall(360, () => {
     if (hero.dead) return;
     spell(scene, hero, { phase: "finale", kind: skill.kind, x: hero.cx + dir * (moonsteel ? 45 : 115), y: cy, endX, radius: moonsteel ? 204 : 156, duration: moonsteel ? 850 : 720, ultimate: true, skinId });
@@ -835,7 +837,7 @@ const castShadowStep = (scene: GameScene, hero: Hero, skill: ShadowStepSkill, pa
   scene.areaHit(hero, cx, cy, skill.radius, { ...base, pull: 120, knock: 0, launch: skill.launch ?? 340, lifesteal: skill.heal, heavy: true });
 };
 
-const castEclipse = (scene: GameScene, hero: Hero, skill: EclipseSkill, pal: Palette, dir: number, base: Hit) => {
+const castEclipse = (scene: GameScene, hero: Hero, skill: EclipseSkill, pal: Palette, dir: number, base: Hit, finisher?: AerialFinisherCast) => {
   const [minX, maxX] = scene.arenaBounds();
   const midArenaX = (minX + maxX) / 2;
   const step = 0.125;
@@ -887,14 +889,22 @@ const castEclipse = (scene: GameScene, hero: Hero, skill: EclipseSkill, pal: Pal
       sfx.elementImpact("void", false);
       for (const t of scene.targetsFor(hero)) {
         if (t.dead) continue;
-        t.x += (midArenaX - t.x) * 0.22;
+        if (t !== finisher?.counter?.target) t.x += (midArenaX - t.x) * 0.22;
         scene.fx.slash(t.cx, t.cy, hero.facing, pal, { scale: 1.4, tilt: i % 2 ? 0.28 : -0.28, sweep: 0.82, duration: 200, cross: i % 2 === 1 });
       }
-      scene.areaHit(hero, midArenaX, GROUND_Y - 200, 9999, { ...base, damage: skill.damage * 0.14, knock: 0, pull: 160 }, true);
+      scene.areaHit(hero, midArenaX, GROUND_Y - 200, 9999, {
+        ...base, damage: skill.damage * 0.14, knock: 0, pull: 160, campaignPrelude: finisher?.counter,
+      }, true);
     });
   }
 
-  scene.time.delayedCall(skill.hits * step * 1000 + 110, () => {
+  const finalBeat = totalSweepMs + 110;
+  if (finisher) {
+    return scheduleAerialFinisher(scene, hero, finisher, { ...base, lifesteal: skill.heal }, finalBeat, () => {
+      if (hero.state === "sweep") hero.endSweep();
+    });
+  }
+  scene.time.delayedCall(finalBeat, () => {
     if (hero.dead) {
       eclipseSun?.destroy();
       return;
@@ -959,7 +969,7 @@ const castField = (scene: GameScene, hero: Hero, skill: FieldSkill, pal: Palette
   });
 };
 
-const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Palette, dir: number, base: Hit) => {
+const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Palette, dir: number, base: Hit, finisher?: AerialFinisherCast) => {
   const targets = scene.targetsFor(hero).filter((t) => !t.dead);
   const [minX, maxX] = scene.arenaBounds();
   const totalMs = skill.count * skill.interval * 1000;
@@ -979,7 +989,7 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
       const alive = targets.filter((t) => !t.dead);
       const x = alive.length ? alive[i % alive.length].x + Phaser.Math.Between(-35, 35) : Phaser.Math.Between(minX + 120, maxX - 120);
       if (skill.meteor) {
-        scene.spawnMeteor(hero, x, skill.radius, { ...base, knock: 300, launch: 500 });
+        scene.spawnMeteor(hero, x, skill.radius, { ...base, knock: 300, launch: 500, campaignPrelude: finisher?.counter });
         return;
       }
       sfx.elementImpact("volt", false);
@@ -998,6 +1008,7 @@ const castStrikes = (scene: GameScene, hero: Hero, skill: StrikesSkill, pal: Pal
   }
 
   if (skill.meteor) {
+    if (finisher) return scheduleAerialFinisher(scene, hero, finisher, base, totalMs + 160);
     scene.time.delayedCall(totalMs + 160, () => {
       if (hero.dead) return;
       const alive = scene.targetsFor(hero).filter((t) => !t.dead);
@@ -1044,12 +1055,13 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
   castEclipse(scene, hero, { ...skill, kind: "eclipse", heal: 12 }, pal, dir, base);
 };
 
-export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef) => {
+export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef, finisher?: AerialFinisherCast) => {
   const pal = hero.activePal;
   const dir = hero.facing;
   const col = hero.skinId !== "default" ? pal.main : skill.color;
   const activeSkill = col === skill.color ? skill : ({ ...skill, color: col } as SkillDef);
-  const base: Hit = { damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1" };
+  const flow = slot === "skill1" || slot === "skill2" ? scene.combatSys.flow.action(slot === "skill1" ? "K" : "L") : undefined;
+  const base: Hit = { damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1", flow };
 
   switch (activeSkill.kind) {
     case "projectile":
@@ -1059,7 +1071,7 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
     case "field":
       return castField(scene, hero, activeSkill, pal, dir, base);
     case "strikes":
-      return castStrikes(scene, hero, activeSkill, pal, dir, base);
+      return castStrikes(scene, hero, activeSkill, pal, dir, base, finisher);
     case "sweep":
       return castSweep(scene, hero, activeSkill, pal, dir, base);
     case "railbeam":
@@ -1067,7 +1079,7 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
     case "rising":
       return castRising(scene, hero, activeSkill, pal, dir, base);
     case "orbital_railgun":
-      return castOrbitalRailgun(scene, hero, activeSkill, pal, dir, base);
+      return castOrbitalRailgun(scene, hero, activeSkill, pal, dir, base, finisher);
     case "charge":
       return castCharge(scene, hero, activeSkill, pal, dir, base);
     case "eruption_wave":
@@ -1095,6 +1107,6 @@ export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: 
     case "shadow_step":
       return castShadowStep(scene, hero, activeSkill, pal, dir, base);
     case "eclipse":
-      return castEclipse(scene, hero, activeSkill, pal, dir, base);
+      return castEclipse(scene, hero, activeSkill, pal, dir, base, finisher);
   }
 };

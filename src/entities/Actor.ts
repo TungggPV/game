@@ -3,6 +3,8 @@ import { DEPTH, GRAVITY, GROUND_Y, type Team } from "../config/constants";
 import type { StatusEffect, StatusKind } from "../config/heroes";
 import { addImg } from "../systems/assets";
 import type { GameScene } from "../scenes/GameScene";
+import type { FlowAction } from "../systems/CombatFlow";
+import type { CampaignFinisherHit } from "../systems/aerialFinishers";
 
 export type Hit = {
   damage: number;
@@ -16,6 +18,8 @@ export type Hit = {
   color: number;
   /** Ignore shields and super armour (skills, ultimates). */
   heavy?: boolean;
+  /** The skill plays a shared impact cue after resolving all targets. */
+  suppressImpactSound?: boolean;
   /** Optional posture break damage multiplier. */
   postureMult?: number;
   /** Optional flat HP healed per hit target. */
@@ -26,6 +30,10 @@ export type Hit = {
   shatterBonus?: boolean;
   source?: Actor;
   element?: "pyro" | "cryo" | "electro" | "geo" | "void";
+  flow?: FlowAction;
+  campaignFinisher?: CampaignFinisherHit;
+  campaignPrelude?: CampaignFinisherHit;
+  echoImprint?: boolean;
 };
 
 const STATUS_TICK: Record<StatusKind, { every: number; damage: number; color: number }> = {
@@ -148,7 +156,7 @@ export abstract class Actor {
       // 1.5x damage when broken
       dealt = Math.round(dealt * 1.5);
     }
-    dealt = this.capDamage(dealt);
+    dealt = this.capDamage(dealt, hit);
     if (dealt <= 0) return 0;
     this.hp = Math.max(0, this.hp - dealt);
     this.flashTime = IMPACT_TINT_TIME;
@@ -176,11 +184,16 @@ export abstract class Actor {
     return dealt;
   }
 
-  protected capDamage(damage: number) { return damage; }
+  protected capDamage(damage: number, _hit: Hit) { return damage; }
+  protected statusDamage(damage: number, color: number) {
+    this.hp = Math.max(0, this.hp - damage);
+    if (this.hp <= 0) this.die({ damage: 0, dir: this.facing, color });
+    return damage;
+  }
   protected abstract onHurt(hit: Hit, dealt: number): void;
   protected abstract die(hit: Hit): void;
 
-  protected physics(dt: number, friction: number, gravityScale = 1) {
+  protected physics(dt: number, friction: number, gravityScale = 1, horizontalStep?: number) {
     if (!this.flying) {
       const gMultiplier = !this.onGround && this.hitstun > 0 ? 0.55 : 1;
       const gravity = GRAVITY * gMultiplier * gravityScale;
@@ -196,7 +209,7 @@ export abstract class Actor {
       this.x += this.vx * (1 - drag) / friction;
       this.vx *= drag;
     } else {
-      this.x += this.vx * dt;
+      this.x += horizontalStep ?? this.vx * dt;
     }
     const [minX, maxX] = this.scene.arenaBounds();
     this.x = Phaser.Math.Clamp(this.x, minX + this.bodyW * 0.3, maxX - this.bodyW * 0.3);
@@ -217,9 +230,8 @@ export abstract class Actor {
         s.acc += dt;
         while (s.acc >= tick.every && !this.dead) {
           s.acc -= tick.every;
-          this.hp = Math.max(0, this.hp - tick.damage);
-          this.scene.fx.number(this.cx, this.y - this.bodyH, tick.damage, tick.color);
-          if (this.hp <= 0) this.die({ damage: 0, dir: this.facing, color: tick.color });
+          const dealt = this.statusDamage(tick.damage, tick.color);
+          if (dealt > 0) this.scene.fx.number(this.cx, this.y - this.bodyH, dealt, tick.color);
         }
       }
     }

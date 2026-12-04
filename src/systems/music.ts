@@ -2,10 +2,11 @@ import { loadSettings, saveSettings } from "./settings";
 import type { StageThemeId } from "../config/stageThemes";
 
 type MusicMode = "menu" | "stage" | "boss";
+type MusicStage = StageThemeId | "echo";
 
 type MusicDebugState = {
   mode: MusicMode;
-  stage: StageThemeId;
+  stage: MusicStage;
   bpm: number;
   intensity: number;
   isRunning: boolean;
@@ -38,7 +39,7 @@ const HANGAR: Score = {
   color: 0.58,
 };
 
-const STAGE_SCORES: Record<StageThemeId, Score> = {
+const STAGE_SCORES: Record<MusicStage, Score> = {
   city: {
     bpm: 128, tonic: 40,
     chords: [[0, 3, 10], [-4, 4, 11], [3, 4, 11], [-2, 4, 14], [0, 3, 14], [-4, 4, 11], [5, 3, 10], [-5, 4, 10]],
@@ -69,6 +70,19 @@ const STAGE_SCORES: Record<StageThemeId, Score> = {
     motif: [[0, 0, 3.2], [4, 1, 1.5], [7, 6, 2.2], [10, 3, 2.5], [14, 1, 1.6]],
     kicks: [0, 3, 5, 8, 10, 13, 15], bass: [0, 2, 3, 6, 8, 9, 11, 13, 15], grit: 0.68, color: 0.45,
   },
+  echo: {
+    bpm: 112, tonic: 43,
+    chords: [[0, 3, 14], [3, 4, 9], [-2, 3, 14], [-4, 4, 11], [0, 3, 14], [5, 3, 9], [-2, 3, 14], [-5, 4, 13]],
+    motif: [[0, 19, 4.1], [5, 14, 2.1], [8, 24, 3.2], [13, 19, 2.4]],
+    kicks: [0, 5, 8, 13], bass: [0, 3, 5, 8, 11, 13], grit: 0.21, color: 0.68,
+  },
+};
+
+const ECHO_WARDEN_SCORE: Score = {
+  ...STAGE_SCORES.echo,
+  bpm: 139,
+  motif: [[0, 19, 2.5], [3, 20, 1.4], [6, 14, 2], [8, 24, 3], [13, 19, 1.6]],
+  kicks: [0, 3, 6, 8, 10, 13, 15], bass: [0, 2, 3, 6, 8, 10, 13, 14], grit: 0.66,
 };
 
 const BOSS: Score = {
@@ -146,7 +160,7 @@ class MusicSynth {
   private step = 0;
   private stepsPlayed = 0;
   private mode: MusicMode = "menu";
-  private stage: StageThemeId = "city";
+  private stage: MusicStage = "city";
   private score = HANGAR;
   private intensity = 1; // 0..3
   private noiseBuffer: AudioBuffer | null = null;
@@ -266,7 +280,7 @@ class MusicSynth {
     this.publishDebug();
   }
 
-  start(mode: MusicMode = "stage", stage: StageThemeId = "city") {
+  start(mode: MusicMode = "stage", stage: MusicStage = "city") {
     this.initAudio();
     if (!this.ctx) return;
     if (this.isRunning && this.mode === mode && this.stage === stage) return;
@@ -306,7 +320,8 @@ class MusicSynth {
   }
 
   private updateScore() {
-    this.score = this.mode === "menu" ? HANGAR : this.mode === "boss" ? BOSS : STAGE_SCORES[this.stage];
+    this.score = this.mode === "menu" ? HANGAR
+      : this.mode === "boss" ? (this.stage === "echo" ? ECHO_WARDEN_SCORE : BOSS) : STAGE_SCORES[this.stage];
   }
 
   setMode(mode: MusicMode) {

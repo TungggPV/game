@@ -113,11 +113,9 @@ body.no-fullscreen #fullscreenBtn {
   0%,
   100% {
     box-shadow: 0 0 16px rgba(255, 194, 118, 0.62), 0 0 0 2px rgba(255, 224, 140, 0.78);
-    transform: scale(1);
   }
   50% {
     box-shadow: 0 0 28px rgba(255, 214, 118, 0.96), 0 0 0 3px rgba(255, 240, 178, 0.98);
-    transform: scale(1.06);
   }
 }
 
@@ -200,7 +198,7 @@ body.mobile-ui[data-scene="menu"] .mobile-lobby {
   background:
     radial-gradient(circle at 26% 48%, color-mix(in srgb, var(--ml-accent, #7af3f1) 24%, transparent), transparent 56%),
     linear-gradient(105deg, rgba(6, 12, 22, 0.92) 0%, rgba(7, 13, 24, 0.78) 48%, rgba(5, 10, 19, 0.94) 100%),
-    url("/assets/revamp/lobby_hangar.webp") center / cover no-repeat;
+    url("/assets/revamp/resonance-foundry.webp") 65% center / cover no-repeat;
   z-index: 40;
   overflow: hidden;
 }

@@ -67,9 +67,9 @@ export const STAGES: StageDef[] = [
     accent: 0x18e6ff,
     floor: 0x0b1a2e,
     waves: [
-      ["crawler", "crawler", "crawler"],
-      ["crawler", "crawler", "mutant", "crawler"],
-      ["hunter", "crawler", "hunter", "crawler", "crawler"],
+      ["crawler", "mutant", "crawler"],
+      ["hunter", "crawler", "sniper", "mutant"],
+      ["mutant"],
     ],
   },
   {
@@ -80,9 +80,9 @@ export const STAGES: StageDef[] = [
     accent: 0x37ffb0,
     floor: 0x08201c,
     waves: [
-      ["aegis", "crawler", "crawler", "crawler"],
-      ["mutant", "hunter", "mutant", "crawler", "crawler"],
-      ["aegis_prime", "hunter", "crawler", "crawler"],
+      ["aegis", "crawler", "hunter", "drone"],
+      ["sniper", "mutant", "crawler", "aegis", "bomber"],
+      ["aegis_prime"],
     ],
   },
   {
@@ -93,8 +93,8 @@ export const STAGES: StageDef[] = [
     accent: 0xff6a2a,
     floor: 0x24100a,
     waves: [
-      ["mutant", "aegis", "hunter", "hunter", "crawler", "crawler"],
-      ["crawler", "bomber", "crawler", "mutant", "aegis", "hunter"],
+      ["mutant", "aegis", "hunter", "bomber", "crawler", "crawler"],
+      ["crawler", "bomber", "drone", "mutant", "aegis", "sniper"],
       ["boss"],
     ],
   },
@@ -106,9 +106,9 @@ export const STAGES: StageDef[] = [
     accent: 0xa855f7,
     floor: 0x150b2e,
     waves: [
-      ["sniper", "drone", "crawler", "crawler"],
-      ["bomber", "bomber", "sniper", "drone", "mutant"],
-      ["aegis_prime", "sniper", "drone", "bomber", "crawler"],
+      ["sniper", "drone", "mutant", "crawler"],
+      ["bomber", "bomber", "sniper", "aegis", "mutant"],
+      ["aegis_prime"],
     ],
   },
   {
@@ -119,8 +119,8 @@ export const STAGES: StageDef[] = [
     accent: 0xd946ef,
     floor: 0x120324,
     waves: [
-      ["aegis_prime", "sniper", "drone", "mutant"],
-      ["bomber", "bomber", "hunter", "hunter", "aegis_prime"],
+      ["aegis", "sniper", "drone", "mutant"],
+      ["bomber", "drone", "hunter", "sniper", "aegis"],
       ["archon_zero"],
     ],
   },

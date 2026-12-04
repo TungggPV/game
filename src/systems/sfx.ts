@@ -1,6 +1,9 @@
 import type { HeroElement } from "./Fx";
+import type { AerialFinisher } from "./aerialFinishers";
+import type { EchoKind } from "../config/echo";
 import type { OperationId } from "../config/operations";
 import type { CoreRank, SynergyTag } from "./armorCores";
+import { finisherContact, finisherWindup, type FinisherSynth } from "./finisherSounds";
 import { getGameAudioContext, music } from "./music";
 import { loadSettings, saveSettings } from "./settings";
 
@@ -20,6 +23,7 @@ let muted = initialSettings.muted;
 let currentVolume = Math.max(0, Math.min(1, initialSettings.volume));
 const BASE_GAIN = 0.56;
 const SOURCE_LIMIT = 36;
+const FINISHER_VOICES = 8;
 const eventTimes = new Map<string, number>();
 
 type SfxDebugState = {
@@ -36,8 +40,10 @@ const debugState: SfxDebugState = {
   history: [],
 };
 
-const track = (event: string, cooldown = 0) => {
-  if (muted || currentVolume <= 0 || activeSources >= SOURCE_LIMIT) return false;
+const hasVoiceSpace = (priority = false) => activeSources < SOURCE_LIMIT + (priority ? FINISHER_VOICES : 0);
+
+const track = (event: string, cooldown = 0, priority = false) => {
+  if (muted || currentVolume <= 0 || !hasVoiceSpace(priority)) return false;
   if (cooldown > 0) {
     const now = performance.now();
     if (now - (eventTimes.get(event) ?? -Infinity) < cooldown) return false;
@@ -141,32 +147,39 @@ const reserve = (...sources: AudioScheduledSourceNode[]) => {
   }
 };
 
-const route = (out: AudioNode, wet: boolean, pan = 0) => {
+type PanSweep = { fromTime: number; toTime: number; to: number };
+
+const route = (out: AudioNode, wet: boolean, pan = 0, sweep?: PanSweep) => {
   if (!ctx || !compressor) return;
   let tail = out;
-  if (pan !== 0 && typeof ctx.createStereoPanner === "function") {
+  if ((pan !== 0 || sweep) && typeof ctx.createStereoPanner === "function") {
     const stereo = ctx.createStereoPanner();
     stereo.pan.value = pan;
+    if (sweep) {
+      stereo.pan.setValueAtTime(pan, sweep.fromTime);
+      stereo.pan.linearRampToValueAtTime(sweep.to, sweep.toTime);
+    }
     tail = out.connect(stereo);
   }
   tail.connect(compressor);
   if (wet && reverbSend) tail.connect(reverbSend);
 };
 
-type ToneOpts = {
+type MotionOptions = { attack?: number; panTo?: number; priority?: boolean };
+
+type ToneOpts = MotionOptions & {
   wave?: OscillatorType;
   vol?: number;
   delay?: number;
   wet?: boolean;
   drive?: boolean;
   detuneCents?: number;
-  attack?: number;
   pan?: number;
 };
 
 const tone = (freq: number, to: number, dur: number, opts: ToneOpts = {}) => {
   const ac = audio();
-  if (!ac || muted || activeSources >= SOURCE_LIMIT) return;
+  if (!ac || muted || !hasVoiceSpace(opts.priority)) return;
 
   const wave = opts.wave ?? "sine";
   const vol = opts.vol ?? 0.4;
@@ -194,7 +207,8 @@ const tone = (freq: number, to: number, dur: number, opts: ToneOpts = {}) => {
     osc.connect(gain);
   }
 
-  route(gain, opts.wet ?? false, opts.pan);
+  const sweep = opts.panTo === undefined ? undefined : { fromTime: t, toTime: t + dur, to: opts.panTo };
+  route(gain, opts.wet ?? false, opts.pan, sweep);
 
   reserve(osc);
   osc.start(t);
@@ -243,9 +257,10 @@ const noise = (
   q = 1.0,
   wet = false,
   pan = 0,
+  motion?: MotionOptions,
 ) => {
   const ac = audio();
-  if (!ac || !noiseBuffer || muted || activeSources >= SOURCE_LIMIT) return;
+  if (!ac || !noiseBuffer || muted || !hasVoiceSpace(motion?.priority)) return;
   const t = ac.currentTime + delay;
   const src = ac.createBufferSource();
   src.buffer = noiseBuffer;
@@ -257,11 +272,13 @@ const noise = (
 
   const gain = ac.createGain();
   gain.gain.setValueAtTime(0.001, t);
-  gain.gain.linearRampToValueAtTime(vol, t + Math.min(0.015, dur * 0.25));
+  const attack = motion?.attack === undefined ? Math.min(0.015, dur * 0.25) : Math.min(motion.attack, dur * 0.85);
+  gain.gain.linearRampToValueAtTime(vol, t + attack);
   gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
   src.connect(filter).connect(gain);
-  route(gain, wet, pan);
+  const sweep = motion?.panTo === undefined ? undefined : { fromTime: t, toTime: t + dur, to: motion.panTo };
+  route(gain, wet, pan, sweep);
   reserve(src);
   const offset = Math.random() * Math.max(0, noiseBuffer.duration - dur - 0.035);
   src.start(t, offset);
@@ -301,6 +318,12 @@ const SWING_TEXTURE: Record<HeroElement, { edge: number; heft: number; ring: num
 const chime = (note: number, duration: number, volume: number, delay = 0, pan = 0) => {
   tone(note, note * 0.998, duration, { wave: "triangle", vol: volume, delay, pan, wet: true, attack: 0.009 });
   tone(note * 2.004, note * 1.99, duration * 0.48, { vol: volume * 0.28, delay, pan, wet: true });
+};
+
+const finisherSynth: FinisherSynth = {
+  tone: (from, to, seconds, { level, ...motion }) => tone(from, to, seconds, { ...motion, vol: level, priority: true }),
+  noise: (from, to, seconds, { level, delay, filter = "bandpass", q, wet, pan, attack, panTo }) =>
+    noise(seconds, level, from, delay, filter, to, q, wet, pan, { attack, panTo, priority: true }),
 };
 
 const PICKUP_INTERVALS = {
@@ -486,6 +509,14 @@ export const sfx = {
     [392, 587.33, 783.99].forEach((note, i) => chime(note, 0.38, 0.14, i * 0.1, i % 2 ? -0.2 : 0.2));
   },
 
+  flowPair: (kind: "armor" | "recharge" | "blast", perfect: boolean) => {
+    if (!track("flowPair:" + kind, 96)) return;
+    const root = kind === "armor" ? 196 : kind === "recharge" ? 493.88 : 261.63;
+    if (kind !== "recharge") subDrop(root, 48, 0.19, 0.25);
+    chime(root * 2, 0.16, 0.13, 0, -0.20);
+    chime(root * (perfect ? 3 : 2.5), 0.24, 0.12, 0.073, 0.23);
+  },
+
   coreInstall: (rank: CoreRank = 1) => {
     if (!track("coreInstall", 240)) return;
     subDrop(172, 48, 0.31, 0.26);
@@ -522,6 +553,31 @@ export const sfx = {
       chime(base * 2, 0.32, 0.105, 0.14, -0.24);
       chime(base * 3, 0.43, 0.11, 0.25, 0.24);
     }
+  },
+
+  resonance: (cue: "ready" | "dash" | "ultimate") => {
+    if (!track(`resonance:${cue}`, 100)) return;
+    if (cue !== "ready") {
+      subDrop(cue === "ultimate" ? 195 : 145, 40, 0.32, 0.34);
+      noise(0.15, 0.16, 2250, 0, "bandpass", 850, 1.1);
+    }
+    const notes = cue === "ready" ? [392, 587.33, 783.99] : cue === "dash" ? [493.88, 740] : [329.63, 523.25, 783.99, 987.77];
+    notes.forEach((note, i) => chime(note, 0.22 + i * 0.04, 0.13, i * 0.065, i % 2 ? 0.23 : -0.23));
+  },
+
+  campaignBoss: (base: number, cue: "warn" | "signature" | "strike" | "shift" | "break") => {
+    if (!track(`campaignBoss:${base}:${cue}`, 90)) return;
+    if (cue === "strike" || cue === "break") {
+      const counter = cue === "break";
+      subDrop(base, 38, counter ? 0.33 : 0.27, 0.32);
+      noise(0.17, 0.20, counter ? 2850 : 1250, 0, "bandpass", 730, 1.2);
+      if (counter) [2, 3, 4.5].forEach((ratio, index) => chime(base * ratio, 0.37, 0.15, 0.05 * index, index % 2 ? 0.26 : -0.26));
+      return;
+    }
+    const signature = cue === "signature";
+    tone(base * 0.68, base * (signature ? 0.92 : 1.28), signature ? 0.71 : 0.35, { wave: "triangle", vol: 0.18, attack: 0.055, wet: true });
+    const notes = signature ? [3, 2.5, 2, 1.5] : cue === "shift" ? [1.5, 2.25, 3] : [2, 2.4];
+    notes.forEach((ratio, index) => chime(base * ratio, 0.32, 0.16, index * 0.13, index % 2 ? 0.2 : -0.2));
   },
 
   warn: () => {
@@ -669,6 +725,47 @@ export const sfx = {
     noise(0.185, 0.39, texture.edge * 1.25, 0.018, "bandpass", 550, 1.25, true, -0.34);
     fmTone(root * texture.ring, root * 0.48, root * 0.43, 680, 0.265, 0.24, 0.02, true);
     chime(root * 1.4983, 0.54, 0.13, 0.121, 0.31);
+  },
+
+  aerialFinisherWindup: (id: AerialFinisher["id"], windupMs: number, dir: number) => {
+    if (!track(`finisher:windup:${id}`, 0, true)) return;
+    finisherWindup(finisherSynth, id, windupMs / 1000, dir);
+  },
+
+  aerialFinisherContact: (id: AerialFinisher["id"], slow: number, dir: number) => {
+    if (!track(`finisher:${slow > 0 ? "hit" : "release"}:${id}`, 0, true)) return;
+    if (slow > 0) music.accent(0.36, slow);
+    finisherContact(finisherSynth, id, slow, dir);
+  },
+
+  echoRelay: (kind: EchoKind, dir: number) => {
+    if (!track(`echo:relay:${kind}`, 95, true)) return;
+    const pan = dir * 0.42;
+    const note = kind === "cut" ? 622 : kind === "lift" ? 847 : 392;
+    chime(note, 0.17, 0.16, 0, pan);
+    tone(note * 1.5, kind === "burst" ? note * 0.72 : note * 2, 0.19, {
+      vol: 0.13, wave: "triangle", pan, panTo: -pan, delay: 0.047, wet: true, priority: true,
+    });
+  },
+
+  echoRelease: (kind: EchoKind, relayed: boolean, connected: boolean, dir: number) => {
+    if (!track(`echo:release:${kind}`, 120, relayed)) return;
+    const level = relayed ? 1 : 0.58;
+    const pan = dir * 0.46;
+    switch (kind) {
+      case "cut":
+        noise(0.19, 0.29 * level, 4850, 0, "bandpass", 870, 1.6, true, -pan, { panTo: pan, priority: relayed });
+        if (connected) bladeRing(1190, 0.28, 0.14 * level);
+        break;
+      case "lift":
+        tone(342, 1220, 0.23, { vol: 0.19 * level, panTo: pan, wet: true, priority: relayed });
+        if (connected) chime(1047, 0.29, 0.15 * level, 0.045, -pan);
+        break;
+      case "burst":
+        noise(0.24, 0.4 * level, 1870, 0, "lowpass", 195, 1.2, true, 0, { priority: relayed });
+        if (connected) tone(112, 37, 0.35, { vol: 0.54 * level, drive: true, priority: relayed });
+        break;
+    }
   },
 
   meteorWhoosh: () => {

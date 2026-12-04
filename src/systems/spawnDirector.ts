@@ -1,13 +1,16 @@
 import Phaser from "phaser";
 import { ARENA_WIDTH } from "../config/constants";
-import { STAGES, type EnemyType } from "../config/content";
+import { type EnemyType } from "../config/content";
 import { getDailySeed, mulberry32 } from "../config/daily";
+import { ECHO_BOSS, ECHO_WAVES } from "../config/echo";
 import { EXPEDITION_BOSS } from "../config/expedition";
 import { OPERATION_BOSSES } from "../config/operationBosses";
 import { RIFT_ACCENT, RIFT_WAVES } from "../config/rift";
 import { Enemy } from "../entities/Enemy";
+import { CampaignBoss } from "../entities/CampaignBoss";
 import { OperationBoss } from "../entities/OperationBoss";
 import type { GameScene } from "../scenes/GameScene";
+import { EchoWarden } from "./EchoRun";
 import { getDifficultyModifiers } from "./difficulty";
 import { unlockEntry } from "./progress";
 import { sfx } from "./sfx";
@@ -36,7 +39,8 @@ export class SpawnDirector {
         this.spawnEnemy(this.spawnQueue.shift()!);
         this.spawnTimer = 0.75;
       }
-      if (!this.spawnQueue.length && this.aliveEnemies().length === 0) {
+      if (!this.spawnQueue.length && this.aliveEnemies().length === 0 && this.scene.campaignObjectives.enemiesCleared()) {
+        this.scene.campaignObjectives.clear();
         this.scene.onWaveCleared();
       }
     }
@@ -53,13 +57,13 @@ export class SpawnDirector {
   }
 
   startStage() {
-    this.scene.waveIndex = 0;
-    this.scene.arenaMin = 0;
-    this.scene.arenaMax = ARENA_WIDTH;
+    this.scene.waveIndex = this.scene.campaignBossTrial ? this.scene.stage.waves.length - 1 : 0;
+    this.scene.arenaMin = ARENA_WIDTH * this.scene.waveIndex;
+    this.scene.arenaMax = this.scene.arenaMin + ARENA_WIDTH;
     this.scene.buildWorld();
-    this.scene.cameras.main.setScroll(0, 0);
+    this.scene.cameras.main.setScroll(this.scene.arenaMin, 0);
     this.scene.heroes.forEach((h, i) => {
-      h.x = 200 + i * 110;
+      h.x = this.scene.arenaMin + 200 + i * 110;
       h.y = this.scene.groundY;
       h.vx = h.vy = 0;
       h.facing = 1;
@@ -85,6 +89,17 @@ export class SpawnDirector {
     this.spawnTimer = 0.3;
     if (this.scene.waveIndex === 0 && this.scene.mode !== "bossrush") {
       voice.playAnnouncer("fight");
+    }
+
+    if (this.scene.forge) {
+      this.spawnQueue = [...this.scene.forge.wave.enemies];
+      this.scene.forge.begin();
+      return;
+    }
+
+    if (this.scene.echo) {
+      this.spawnQueue = [...ECHO_WAVES[this.scene.waveIndex].enemies];
+      return;
     }
 
     if (this.scene.operation) {
@@ -182,8 +197,13 @@ export class SpawnDirector {
     }
 
     // 4. Standard Solo & Co-op Stages
-    const waves = this.scene.stage.waves;
-    const baseWave = [...waves[this.scene.waveIndex]];
+    const champion = this.scene.campaignBossProfile;
+    if (champion) {
+      this.spawnQueue = [champion.enemy.type];
+      this.scene.events.emit("banner", "TRÙM CHIẾN DỊCH", champion.enemy.name, champion.palette.main);
+      return;
+    }
+    const baseWave = [...this.scene.stage.waves[this.scene.waveIndex]];
     const diff = getDifficultyModifiers();
 
     if (diff.waveCountDelta > 0 && baseWave.length > 0) {
@@ -196,33 +216,36 @@ export class SpawnDirector {
     }
 
     this.spawnQueue = baseWave;
-    const last = this.scene.stageIndex === STAGES.length - 1 && this.scene.waveIndex === waves.length - 1;
-    if (last) {
-      const bossName = this.scene.stageIndex === 4 ? "Archon Zero — Cổ Thần Hư Không" : "Abyssal Colossus";
-      this.scene.events.emit("banner", "CẢNH BÁO", `${bossName} xuất hiện!`, this.scene.stageIndex === 4 ? 0xd946ef : 0xff3355);
-    }
   }
 
   spawnEnemy(type: EnemyType, side?: "left" | "right"): Enemy {
     const s = side ? (side === "left" ? -1 : 1) : (this.spawnSide *= -1);
     const x = s > 0 ? this.scene.arenaMax - 70 : this.scene.arenaMin + 70;
-    const isBoss = type === "boss" || type === "aegis_prime" || type === "archon_zero";
+    const profile = this.scene.campaignBossProfile ?? this.scene.forge?.boss;
+    const champion = profile?.enemy.type === type ? profile : undefined;
+    const echoWave = this.scene.echo ? ECHO_WAVES[this.scene.waveIndex] : undefined;
+    const echoBoss = echoWave && type === ECHO_BOSS.enemy.type;
+    const isBoss = !!champion || type === "boss" || type === "aegis_prime" || type === "archon_zero";
     const operation = this.scene.operation?.definition;
     const expedition = this.scene.expedition?.sector;
-    const stageScale = expedition ? expedition.hpScale : operation
+    const stageScale = echoWave?.scale ?? this.scene.forge?.wave.scale ?? (expedition ? expedition.hpScale : operation
       ? operation.waves[this.scene.waveIndex].hpScale
       : this.scene.mode === "rift"
       ? RIFT_WAVES[this.scene.waveIndex].hpScale
-      : isBoss ? 1 : 1 + this.scene.stageIndex * 0.3;
+      : isBoss ? 1 : 1 + this.scene.stageIndex * 0.3);
     const coopScale = this.scene.mode === "coop" ? 1.35 : 1;
     const encounter = type === "boss" ? expedition?.id === "crown" ? EXPEDITION_BOSS : operation && OPERATION_BOSSES[operation.id] : undefined;
-    const startX = encounter ? this.customBossSpawnX() : x;
-    const e = encounter
+    const startX = encounter || champion || echoBoss ? this.customBossSpawnX() : x;
+    const e = echoBoss
+      ? new EchoWarden(this.scene, startX, stageScale)
+      : champion
+      ? new CampaignBoss(this.scene, champion, startX, stageScale * coopScale)
+      : encounter
       ? new OperationBoss(this.scene, encounter, startX, stageScale, this.scene.operation?.difficulty ?? "normal")
       : new Enemy(this.scene, type, x, stageScale * coopScale);
     e.facing = s > 0 ? -1 : 1;
     this.scene.enemies.push(e);
-    if (!encounter) unlockEntry("codex", type);
+    if (!encounter && !echoBoss && !this.scene.campaignBossTrial) unlockEntry("codex", type);
 
     const canBeElite = !isBoss && (this.scene.stageIndex >= 1
       || (this.scene.mode === "endless" && this.scene.waveIndex >= 3)
@@ -235,23 +258,28 @@ export class SpawnDirector {
     if (isBoss) {
       this.scene.boss = e;
       this.scene.bossStartTime = Date.now();
-      if (encounter) {
+      const palette = echoBoss ? ECHO_BOSS.palette : champion?.palette ?? encounter?.palette;
+      if (palette) {
         e.facing = (this.scene.heroes[0]?.x ?? 0) < e.x ? -1 : 1;
-        this.scene.fx.pillar(e.x, encounter.palette.main, 1.65, 1.05, 550);
-        this.scene.fx.rimGlow(encounter.palette.main, 680, 0.19);
+        this.scene.fx.pillar(e.x, palette.main, 1.65, 1.05, 550);
+        this.scene.fx.rimGlow(palette.main, 680, 0.19);
       } else {
         e.x = this.scene.arenaMax - 260;
       }
       this.scene.fx.shake(type === "archon_zero" ? 0.03 : 0.02, 700);
       this.scene.events.emit("boss", e);
-      if (encounter) sfx.operationBoss(encounter.id, "shift");
+      if (echoBoss) sfx.campaignBoss(ECHO_BOSS.note, "shift");
+      else if (champion) sfx.campaignBoss(champion.note, "shift");
+      else if (encounter) sfx.operationBoss(encounter.id, "shift");
       else sfx.warn();
       voice.playAnnouncer("boss");
-      if (type === "archon_zero" && this.scene.mode !== "rift") {
+      if (echoBoss) {
+        this.scene.events.emit("banner", "CỔNG GA KHÓA", ECHO_BOSS.enemy.name.toUpperCase(), ECHO_BOSS.palette.main);
+      } else if (!champion && type === "archon_zero" && this.scene.mode !== "rift") {
         this.scene.events.emit("banner", "CẢNH BÁO TỐI CAO", "CỔ THẦN ARCHON ZERO ĐÃ THỨC TỈNH!", 0xd946ef);
       }
     }
-    const glow = encounter?.palette.main ?? operation?.color ?? expedition?.color ?? (type === "archon_zero" ? 0xd946ef : 0xff3355);
+    const glow = echoBoss ? ECHO_BOSS.palette.main : champion?.palette.main ?? encounter?.palette.main ?? operation?.color ?? expedition?.color ?? (type === "archon_zero" ? 0xd946ef : 0xff3355);
     this.scene.fx.glow(e.x, e.cy, glow, 3, 400);
     if ((operation || expedition) && !encounter) {
       this.scene.fx.ring(e.x, e.y - 4, glow, 105, 440, e.flying ? 0.55 : 0.25);

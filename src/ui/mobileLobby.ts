@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { hex, type GameMode } from "../config/constants";
 import { getDailyDateString } from "../config/daily";
+import { ECHO_ACCENT, ECHO_DIFFICULTIES, ECHO_VISTA_URL, parseEchoDifficulty, type EchoDifficulty } from "../config/echo";
 import { resolveEnemyArt } from "../config/enemyArt";
 import {
   HEROES,
@@ -14,7 +15,7 @@ import { RIFT_WAVES } from "../config/rift";
 import { heroKey, texRef } from "../systems/assets";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { music } from "../systems/music";
-import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
+import { getDailyRecord, getEchoRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { skinCrestKey } from "./skinCrests";
@@ -25,11 +26,12 @@ export type MobileLobbyActionHost = {
     mode: GameMode | "dispatch" | "frontier";
     heroId: string;
     botDifficulty?: "easy" | "normal" | "hard";
+    echoDifficulty?: EchoDifficulty;
   }): void;
   launchTrainingFromMobile(heroId: string): void;
 };
 
-type MobileModeId = "solo" | "rift" | "frontier" | "dispatch" | "endless" | "bossrush" | "daily" | "pk";
+type MobileModeId = "solo" | "rift" | "frontier" | "dispatch" | "endless" | "bossrush" | "daily" | "pk" | "forge" | "echo";
 
 const MOBILE_MODES: {
   id: MobileModeId;
@@ -39,6 +41,8 @@ const MOBILE_MODES: {
   accent?: string;
 }[] = [
   { id: "solo", label: "Chiến Dịch", cta: "BẮT ĐẦU CHIẾN", hint: "Vượt 5 màn phiêu lưu và hạ Cổ Thần Archon Zero." },
+  { id: "echo", label: "Ga Tàn Ảnh", cta: "VÀO GA TÀN ẢNH", hint: "Đánh trúng để ghi tàn ảnh. Lướt qua trạm để đổi thế đánh.", accent: hex(ECHO_ACCENT) },
+  { id: "forge", label: "Lò Cộng Hưởng", cta: "VÀO LÒ CỘNG HƯỞNG", hint: "Chọn chốt xu hoặc nâng nhiệt giữa các đợt. Titan chờ ở đợt 4.", accent: "#ffad63" },
   { id: "rift", label: "Khe Nứt", cta: "VÀO KHE NỨT", hint: `Thử thách đơn ${RIFT_WAVES.length} đợt · Ký Khế Ước & vùng an toàn thu hẹp.`, accent: "#d7b5ff" },
   { id: "frontier", label: "Biên Giới", cta: "MỞ BIÊN GIỚI", hint: "Chọn tuyến & Lõi Giáp qua 4 chặng, có thể chốt xu sớm.", accent: "#ffc276" },
   { id: "dispatch", label: "Điều Phối", cta: "MỞ ĐIỀU PHỐI", hint: "Nhiệm vụ săn Boss đặc biệt & hoàn thành hợp đồng nhận Xu.", accent: "#ffc276" },
@@ -106,6 +110,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
   let selectedHeroIdx = 0;
   let selectedModeId: MobileModeId = "solo";
   let botDiff: "easy" | "normal" | "hard" = "normal";
+  let echoDifficulty: EchoDifficulty = "normal";
   let audioUnlocked = false;
 
   const ensureAudio = () => {
@@ -301,18 +306,26 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
     const skins = getHeroSkins(hero.id);
     const skinNum = skins.findIndex((s) => s.id === skinId) + 1;
     const isRift = selectedModeId === "rift";
+    const isEcho = selectedModeId === "echo";
     const activeMode = MOBILE_MODES.find((m) => m.id === selectedModeId) ?? MOBILE_MODES[0];
 
-    const accentColor = isRift ? "#d7b5ff" : hex(skin.color);
+    const accentColor = isRift || isEcho ? activeMode.accent ?? hex(skin.color) : hex(skin.color);
     const showcaseKey = isRift
       ? resolveEnemyArt(scene, "archon_zero")
       : skin.artKey;
     const showcaseUrl =
       extractTextureUrl(scene, showcaseKey)
       || extractTextureUrl(scene, `${hero.id}_art`);
+    const stationBackdrop = isEcho
+      ? ` style="background:linear-gradient(180deg, #0b111d29, #080e19a8),url('${ECHO_VISTA_URL}') center/cover"`
+      : "";
 
     let modeMeta = activeMode.hint;
-    if (selectedModeId === "daily") {
+    if (isEcho) {
+      const rules = ECHO_DIFFICULTIES[echoDifficulty];
+      const record = getEchoRecord(p, echoDifficulty);
+      modeMeta = `${record.clears > 0 ? "✓ " : ""}${rules.badge} · Thắng ga +${rules.bonus} xu`;
+    } else if (selectedModeId === "daily") {
       const dateStr = getDailyDateString();
       modeMeta = `${dateStr} · Kỷ lục ngày hôm nay: ${SCORE_FMT.format(getDailyRecord(dateStr))} điểm`;
     } else if (selectedModeId === "endless") {
@@ -320,6 +333,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
       modeMeta = top
         ? `Kỷ lục Vô Tận: Đợt ${top.wave} · ${SCORE_FMT.format(top.score)} điểm (${top.hero})`
         : activeMode.hint;
+    } else if (selectedModeId === "forge" && p.forgeRecord.wave > 0) {
+      modeMeta = `Chốt xa nhất ${p.forgeRecord.wave}/4 · ${SCORE_FMT.format(p.forgeRecord.score)} điểm`;
     } else if (selectedModeId === "rift" && p.riftRecord.score > 0) {
       modeMeta = `Kỷ lục Khe Nứt: ${SCORE_FMT.format(p.riftRecord.score)} điểm · Đợt ${p.riftRecord.wave}/${RIFT_WAVES.length}`;
     }
@@ -327,7 +342,9 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
     const diffLevels: DifficultyLevel[] = ["easy", "normal", "hard"];
     const diffNames = ["Dễ", "Thường", "Khó"];
     const curDiff = getDifficulty();
-    const segItems = selectedModeId === "pk"
+    const segItems = isEcho ? (["normal", "nightmare"] as const).map((lvl) => ({
+      id: lvl, label: ECHO_DIFFICULTIES[lvl].name, active: echoDifficulty === lvl,
+    })) : selectedModeId === "pk"
       ? (["easy", "normal", "hard"] as const).map((lvl, idx) => ({
           id: lvl,
           label: `Bot ${diffNames[idx]}`,
@@ -360,7 +377,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
       </header>
 
       <div class="ml-main">
-        <section class="ml-showcase">
+        <section class="ml-showcase"${stationBackdrop}>
           <div class="ml-showcase-aura"></div>
           <img class="ml-showcase-art" src="${showcaseUrl}" alt="${isRift ? "Archon Zero" : hero.name}" />
           <div class="ml-hero-card">
@@ -378,7 +395,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
         <section class="ml-play-panel">
           <div class="ml-modes-grid">
             ${MOBILE_MODES.map((m) => `
-              <button type="button" class="ml-mode-btn ${m.id === selectedModeId ? "is-active" : ""}" data-ml-mode="${m.id}" ${m.accent ? `style="--mode-accent:${m.accent}"` : ""}>
+              <button type="button" class="ml-mode-btn ${m.id === selectedModeId ? "is-active" : ""}" data-ml-mode="${m.id}" aria-pressed="${m.id === selectedModeId}" ${m.accent ? `style="--mode-accent:${m.accent}${m.id === "echo" ? ";grid-column:span 2" : ""}"` : ""}>
                 ${m.label}
               </button>
             `).join("")}
@@ -443,7 +460,8 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
       btn.addEventListener("click", () => {
         ensureAudio();
         const val = btn.dataset.mlDiff as DifficultyLevel;
-        if (selectedModeId === "pk") botDiff = val;
+        if (selectedModeId === "echo") echoDifficulty = parseEchoDifficulty(btn.dataset.mlDiff);
+        else if (selectedModeId === "pk") botDiff = val;
         else setDifficulty(val);
         sfx.select();
         renderLobby();
@@ -481,6 +499,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
         mode: selectedModeId as GameMode,
         heroId: getHero().id,
         botDifficulty: selectedModeId === "pk" ? botDiff : undefined,
+        echoDifficulty,
       });
     });
   };

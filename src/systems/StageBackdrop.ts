@@ -19,6 +19,7 @@ export class StageBackdrop {
   private readonly strips: Strip[] = [];
   private readonly motes: Mote[] = [];
   private readonly trail: Phaser.GameObjects.Image[] = [];
+  private readonly haze: Phaser.GameObjects.Image[] = [];
   private vista?: Phaser.GameObjects.Image;
 
   get reflectionAlpha() { return ARENA_LOOKS[this.theme].reflection; }
@@ -33,17 +34,30 @@ export class StageBackdrop {
       this.objects.push(wall.setScrollFactor(0).setDepth(DEPTH.bg));
     } else {
       const centerY = GAME_HEIGHT / 2 + (theme === "void" ? 44 : theme === "rift" ? 23 : 0);
-      this.vista = this.image(GAME_WIDTH / 2, centerY, vistaKey, DEPTH.bg).setScale(1.34);
+      this.vista = this.image(GAME_WIDTH / 2, centerY, vistaKey, DEPTH.bg);
+      const scale = theme === "forge" || theme === "echo"
+        ? Math.max((GAME_WIDTH + 58) / this.vista.width, (GAME_HEIGHT + 32) / this.vista.height)
+        : 1.34;
+      this.vista.setScale(scale);
     }
 
-    const gradeKey = this.texture("grade", GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED, paintStageGrade);
-    this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0);
-    const midKey = this.texture("mid", MID_WIDTH, MID_HEIGHT, paintStageMid);
-    this.strip(midKey, MID_WIDTH, -STAGE_BLEED, DEPTH.bg + 2, 0.4);
+    if (theme !== "echo") {
+      const gradeKey = this.texture("grade", GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED, paintStageGrade);
+      this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0);
+      const midKey = this.texture("mid", MID_WIDTH, MID_HEIGHT, paintStageMid);
+      this.strip(midKey, MID_WIDTH, -STAGE_BLEED, DEPTH.bg + 2, 0.4);
+    }
     const deckKey = this.texture("deck", DECK_WIDTH, DECK_HEIGHT, paintStageDeck);
     this.strip(deckKey, DECK_WIDTH, DECK_TOP, DEPTH.floor, 1);
 
     const high = loadSettings().graphicsQuality === "high";
+    if (theme !== "dojo") {
+      for (let i = 0; i < (high ? 3 : 2); i++) {
+        const tint = theme === "forge" && i === 0 ? 0x5ad9df : look.particle;
+        this.haze.push(this.image(0, DECK_TOP - 6, "glow", DEPTH.bg + 3)
+          .setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(520 + i * 143, 98 + i * 17));
+      }
+    }
     const count = theme === "dojo" ? 8 : high ? 24 : 12;
     const sprite = theme === "city" || theme === "orbit" ? "streak" : "dot";
     for (let i = 0; i < count; i++) {
@@ -97,7 +111,7 @@ export class StageBackdrop {
   update(scrollX: number, seconds: number, advancing: boolean) {
     if (this.vista) {
       const drift = Math.tanh((scrollX - GAME_WIDTH * 0.63) / GAME_WIDTH) * 122;
-      this.vista.x = GAME_WIDTH / 2 - drift;
+      this.vista.x = GAME_WIDTH / 2 - (this.theme === "forge" || this.theme === "echo" ? drift * 0.12 : drift);
     }
 
     for (const { tiles, parallax, width } of this.strips) {
@@ -130,6 +144,11 @@ export class StageBackdrop {
       const progress = fract(seconds * 0.86 + i * 0.173);
       streak.setX(GAME_WIDTH + 135 - progress * (GAME_WIDTH + 270)).setAlpha(Math.sin(progress * Math.PI) * 0.2);
     }
+    this.haze.forEach((haze, i) => {
+      haze.x = 118 + i * 460 + Math.sin(seconds * 0.29 + i * 1.8) * 122;
+      haze.y = DECK_TOP - 7 + Math.cos(seconds * 0.57 + i * 1.7) * 12;
+      haze.alpha = (this.theme === "forge" || this.theme === "lava" ? 0.17 : 0.095) + Math.sin(seconds * 0.82 + i) * 0.032;
+    });
   }
 
   destroy() {

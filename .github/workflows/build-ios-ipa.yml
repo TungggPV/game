@@ -53,17 +53,26 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             DEVELOPMENT_TEAM="" \
             build
 
       - name: Package unsigned IPA
         run: |
-          APP_PATH=$(find "$PWD/build/DerivedData/Build/Products/Release-iphoneos" -maxdepth 2 -name "*.app" | head -n 1)
+          APP_PATH="$PWD/build/DerivedData/Build/Products/Release-iphoneos/App.app"
           echo "Found app bundle: $APP_PATH"
-          rm -rf Payload HaoQuangGiap-iOS-unsigned.ipa
+          test -f "$APP_PATH/Info.plist"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP_PATH/Info.plist")
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.tunggg.elementarmor"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP_PATH/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          xcrun lipo -verify_arch arm64 "$APP_PATH/$EXECUTABLE"
+          cmp dist/index.html "$APP_PATH/public/index.html"
+          cmp dist/assets/revamp/echo-terminal.webp "$APP_PATH/public/assets/revamp/echo-terminal.webp"
+          cmp dist/assets/revamp/echo-warden.webp "$APP_PATH/public/assets/revamp/echo-warden.webp"
           mkdir -p Payload
-          cp -R "$APP_PATH" Payload/App.app
+          cp -R "$APP_PATH" Payload/
           zip -r -y HaoQuangGiap-iOS-unsigned.ipa Payload
+          unzip -tq HaoQuangGiap-iOS-unsigned.ipa
           ls -lh HaoQuangGiap-iOS-unsigned.ipa
 
       - name: Upload IPA workflow artifact
@@ -77,10 +86,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          notes=$(printf 'Bản iOS Release %s, commit %s.\n\nIPA ARM64 chưa ký. Cần ký bằng hồ sơ phù hợp trước khi cài lên thiết bị iOS.' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA")
           if gh release view ios-latest >/dev/null 2>&1; then
             gh release upload ios-latest HaoQuangGiap-iOS-unsigned.ipa --clobber
+            gh release edit ios-latest --notes "$notes"
           else
             gh release create ios-latest HaoQuangGiap-iOS-unsigned.ipa \
               --title "Hào Quang Giáp iOS (Unsigned IPA)" \
-              --notes "File cài đặt iOS (.ipa chưa ký) cho Element Armor · Hào Quang Giáp. Cài qua Sideloadly / AltStore / SideStore / TrollStore / ESign."
+              --notes "$notes"
           fi

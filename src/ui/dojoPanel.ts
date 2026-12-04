@@ -5,9 +5,10 @@ import { addImg, hasTex, heroArtKey } from "../systems/assets";
 import { isMobileUi } from "../systems/controls";
 import { Button, text } from "./widgets";
 
-export type DojoDrill = "combo" | "range" | "dodge";
+export type DojoDrill = "combo" | "aerial" | "range" | "dodge";
 export const DOJO_DRILLS = [
   { id: "combo", name: "Cận chiến", accent: 0x87ecef, heroX: 465, dummyX: 595, attacks: false },
+  { id: "aerial", name: "Trên không", accent: 0xffd19b, heroX: 432, dummyX: 572, attacks: false },
   { id: "range", name: "Tầm xa", accent: 0x9fb9ff, heroX: 330, dummyX: 840, attacks: false },
   { id: "dodge", name: "Phản xạ né", accent: 0xffb380, heroX: 465, dummyX: 570, attacks: true },
 ] as const;
@@ -42,7 +43,7 @@ export class DojoPanel {
       return button;
     });
     this.drills = DOJO_DRILLS.map((drill, index) =>
-      new Button(scene, 512 + index * 158, 210, 148, 30, drill.name, () => selectDrill(drill.id), drill.accent, true),
+      new Button(scene, 440 + index * 153, 210, 143, 30, drill.name, () => selectDrill(drill.id), drill.accent, true),
     );
     if (mobile) {
       new Button(scene, 1050, 126, 150, 34, "Đặt lại lượt", reset, 0x7af3f1, true).setDepth(150);

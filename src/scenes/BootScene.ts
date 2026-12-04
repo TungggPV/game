@@ -1,7 +1,9 @@
 import Phaser from "phaser";
+import { parseCampaignBoss } from "../config/campaignBosses";
 import { FONT, GAME_HEIGHT, GAME_WIDTH } from "../config/constants";
 import { ENEMIES, type EnemyType } from "../config/content";
 import { riftEnemyTexture } from "../config/enemyArt";
+import { ECHO_VISTA_URL, parseEchoDifficulty } from "../config/echo";
 import { SIGNATURE_SKINS } from "../config/heroSkins";
 import { HEROES } from "../config/heroes";
 import { OPERATION_BOSSES } from "../config/operationBosses";
@@ -736,6 +738,10 @@ export class BootScene extends Phaser.Scene {
     });
 
     this.load.image("lobby_hangar", "/assets/revamp/lobby_hangar.webp");
+    this.load.image("forge_vista", "/assets/revamp/resonance-foundry.webp");
+    this.load.image("forge_titan", "/assets/revamp/titan-hoa-loi.webp");
+    this.load.image("echo_vista", ECHO_VISTA_URL);
+    this.load.image("echo_warden", "/assets/revamp/echo-warden.webp");
     this.load.image("rift_lobby_art", "/assets/rift/temple.webp");
     this.load.image("dispatch_backdrop", "/assets/operations/dispatch.webp");
     this.load.image("frontier_vista", "/assets/expedition/frontier.webp");
@@ -769,10 +775,23 @@ export class BootScene extends Phaser.Scene {
     buildSkinCrests(this);
     const link = new URLSearchParams(window.location.search);
     const hero = HEROES.find((entry) => entry.id === link.get("hero"));
+    const skin = SIGNATURE_SKINS.find((choice) => choice.id === link.get("skin"));
+    const bossTrial = link.get("mode") === "campaign-boss" ? parseCampaignBoss(link.get("boss")) : undefined;
     if (link.get("mode") === "training") {
-      const skin = SIGNATURE_SKINS.find((choice) => choice.id === link.get("skin"));
       const heroId = skin?.heroId ?? hero?.id;
-      this.scene.start("training", { heroes: heroId ? [heroId] : undefined, trialSkin: skin?.id });
+      this.scene.start("training", {
+        heroes: heroId ? [heroId] : undefined, trialSkin: skin?.id,
+        dojoDrill: link.get("drill") === "aerial" ? "aerial" : undefined,
+      });
+    } else if (link.get("mode") === "echo") {
+      this.scene.start("game", {
+        mode: "echo", heroId: skin?.heroId ?? hero?.id, trialSkin: skin?.id,
+        echoBossTrial: link.get("trial") === "boss", echoDifficulty: parseEchoDifficulty(link.get("difficulty")),
+      });
+    } else if (link.get("mode") === "forge") {
+      this.scene.start("game", { mode: "forge", heroId: hero?.id });
+    } else if (bossTrial) {
+      this.scene.start("game", { mode: "solo", heroId: skin?.heroId ?? hero?.id, trialSkin: skin?.id, campaignBossTrial: bossTrial });
     } else if (link.get("mode") === "dispatch") {
       this.scene.start("dispatch", {
         heroId: hero?.id,

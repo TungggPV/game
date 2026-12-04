@@ -3,6 +3,23 @@ export type HeroMotionState = "free" | "attack" | "cast" | "dash" | "hurt" | "sw
 export const unit = (value: number) => Math.min(1, Math.max(0, value));
 const smooth = (value: number) => value * value * (3 - 2 * value);
 
+export function dashSpeedAt(progress: number) {
+  const release = smooth(unit((progress - 0.38) / 0.62));
+  return 1.10 - release * 0.66;
+}
+
+/** Analytic spring, stable at uneven frame rates and under short hitstop. */
+export function settleScale(value: number, velocity: number, dt: number) {
+  const stiffness = 21;
+  const displacement = value - 1;
+  const change = velocity + stiffness * displacement;
+  const decay = Math.exp(-stiffness * dt);
+  return {
+    value: 1 + (displacement + change * dt) * decay,
+    velocity: (velocity - stiffness * change * dt) * decay,
+  };
+}
+
 export function actionFrame(time: number, length: number, release: number, count: number, contact: number, hold: number) {
   if (count <= 1) return 1;
   if (time < release) {
@@ -51,7 +68,8 @@ export function readHeroMotion(input: MotionInput) {
   const age = Math.max(0, time - releaseAt);
   const anticipation = charging ? smooth(unit(time / Math.max(0.001, releaseAt))) : 0;
   const impact = acting && !charging ? Math.exp(-age * (attack ? (finisher ? 11 : 15) : 9)) : 0;
-  const dash = state === "dash" || state === "sweep" ? 0.6 + Math.min(0.4, Math.abs(vxFraction) * 0.35) : 0;
+  const dash = state === "dash" ? 0.43 + dashSpeedAt(time / Math.max(0.01, length)) * 0.52
+    : state === "sweep" ? 0.48 + Math.min(0.4, Math.abs(vxFraction) * 0.35) : 0;
   const hurt = state === "hurt" ? 1 - smooth(unit(time / Math.max(0.1, length))) : 0;
   const collapse = state === "down" ? smooth(unit(time / 0.32)) : 0;
   const ascension = grounded ? 0 : unit(-vy / 950);

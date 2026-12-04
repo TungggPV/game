@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { GROUND_Y } from "../config/constants";
 import type { Actor, Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
+import { CampaignBoss } from "../entities/CampaignBoss";
 import { OperationBoss } from "../entities/OperationBoss";
 import { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
@@ -46,7 +47,8 @@ export class EventCallbacks {
       }
     }
     const operationBoss = enemy instanceof OperationBoss;
-    const blast = operationBoss ? enemy.profile.palette : { main: 0xff8a2a, light: 0xfff0b0, dark: 0x8a1a1a };
+    const campaignBoss = enemy instanceof CampaignBoss;
+    const blast = operationBoss || campaignBoss ? enemy.profile.palette : { main: 0xff8a2a, light: 0xfff0b0, dark: 0x8a1a1a };
     const size = Math.min(160, enemy.bodyH * 0.7);
     this.scene.time.delayedCall(enemy.isBoss ? 0 : 180, () => this.scene.fx.explosion(enemy.cx, enemy.cy, blast, size));
     this.scene.fx.shards(enemy.cx, enemy.cy, { main: 0x6fa8ff, light: 0xdfeaff, dark: 0x203060 }, enemy.isBoss ? 30 : 10, 600);
@@ -71,10 +73,10 @@ export class EventCallbacks {
         this.scene.fx.ring(enemy.x, GROUND_Y - 4, blast.light, 700, 900, 0.22);
       });
       this.scene.aliveEnemies().forEach((e) => e.takeHit({ damage: 9999, dir: 1, color: 0xffffff }));
-      if (!operationBoss && unlockEntry("achievements", "colossus_slayer")) {
+      if (!this.scene.forge && !this.scene.campaignBossTrial && !operationBoss && (!campaignBoss || enemy.def.type === "boss") && unlockEntry("achievements", "colossus_slayer")) {
         this.scene.events.emit("toast", "Thành tựu: Hạ Gục Colossus!");
       }
-      if (!operationBoss && this.scene.bossStartTime > 0 && Date.now() - this.scene.bossStartTime < 60000) {
+      if (!this.scene.campaignBossTrial && !operationBoss && this.scene.bossStartTime > 0 && Date.now() - this.scene.bossStartTime < 60000) {
         if (unlockEntry("achievements", "fast_boss")) {
           this.scene.events.emit("toast", "Thành tựu: Tốc Chiến Bất Bại (<60s)!");
         }
@@ -100,6 +102,7 @@ export class EventCallbacks {
   onPerfectDodge(hero: Hero) {
     this.scene.perfectDodges += 1;
     this.scene.combatSys.addStyle(130, "dodge");
+    this.scene.combatSys.flow.onDefense(hero);
     this.scene.timeScale = 0.35;
     this.scene.setTimeScaleTimer(hero.coreEffects.dodgeSlowTime);
     hero.gainEnergy(15);

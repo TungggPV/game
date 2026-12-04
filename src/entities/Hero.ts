@@ -5,10 +5,17 @@ import { getHeroSkinDisplay, getSelectedSkin, resolveHeroSkin, type ArmorSkinId,
 import { addImg, anchorX, artFacesLeft, hasTex, heroKey, setTex, textureHeight, type HeroPose } from "../systems/assets";
 import { ACTIONS, type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
+import { aerialChain, aerialContact, aerialSkill, aerialSkillSwing, aerialSwing, aerialUltimate, type AerialKey,
+  type AerialLink, type AerialSkill, type AerialSkillSlot, type AerialStrike } from "../systems/aerialCombo";
+import { aerialFinisherFor, campaignFinisherTarget, prepareAerialFinisher, type AerialFinisher, type AerialFinisherCast } from "../systems/aerialFinishers";
+import { FINISHER_CINEMATICS, sampleFinisherPose } from "../systems/finisherCinematics";
 import { fxSeq, PALETTE, type Palette } from "../systems/Fx";
-import { actionFrame, jumpFrame, readHeroMotion, unit, type HeroMotionState as State } from "../systems/heroMotion";
+import { actionFrame, dashSpeedAt, jumpFrame, readHeroMotion, settleScale, unit, type HeroMotionState as State } from "../systems/heroMotion";
 import { HeroRig, heroRigAnchor } from "../systems/heroRig";
+import { heroLocomotion, readLocomotion } from "../systems/heroLocomotion";
+import { LocomotionCues } from "../systems/LocomotionCues";
 import { AfterimageRingBuffer, expDecay, ProceduralSmearArc } from "../systems/motionSynth";
+import { TravelRibbon } from "../systems/TravelRibbon";
 import type { ArmorCore } from "../systems/armorCores";
 import { HeroCoreEffects } from "../systems/HeroCoreEffects";
 import { sfx } from "../systems/sfx";
@@ -16,6 +23,7 @@ import { voice } from "../systems/voice";
 import { castSkill } from "../systems/skills";
 import type { GameScene } from "../scenes/GameScene";
 import { Actor, type Hit } from "./Actor";
+import { Enemy } from "./Enemy";
 
 const HERO_HEIGHT_BY_ID: Record<string, number> = {
   obsidian_warden: 202,
@@ -37,11 +45,13 @@ const HERO_BODY_BY_ID: Record<string, { w: number; h: number }> = {
   volt_sentinel: { w: 78, h: 156 },
 };
 
+type AerialTechnique = { move: AerialSkill; skill: SkillDef; slot: AerialSkillSlot };
 const BUFFER = 0.22;
 const DASH_TIME = 0.18;
 const DASH_SPEED = 1150;
 const JUMP_SPEED = 1000;
 const TRAIL_SPACING = 28;
+const POSE_BLEND = 0.07;
 const POSE_FRAME_COUNTS: Readonly<Record<string, readonly number[]>> = {
   idle: [16, 8], walk: [24, 16, 12, 4], jump: [8, 6, 4], dash: [6, 4],
   attack_c1: [6, 4], attack_c2: [6, 4], attack_c3: [6, 4],
@@ -68,16 +78,37 @@ export class Hero extends Actor {
   private motionReleaseAt = 0;
   private castAnim: "blast" | "ult" = "blast";
   private castUltimate = false;
-  private pendingCast?: { slot: Exclude<SkillSlot, "basic">; skill: SkillDef; at: number };
+  private castSlot: Exclude<SkillSlot, "basic"> = "skill1";
+  private pendingCast?: { slot: Exclude<SkillSlot, "basic">; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast };
+  private finisherPose?: { id: AerialFinisher["id"]; dir: number; started: number; afterHit?: number };
   private comboStep = 0;
   private comboWindow = 0;
   private queuedBasic = false;
+  private dashCut = false;
+  private sweepBasicAt?: number;
   private meleeAt = -1;
   private jumpsLeft: number;
+  private airStep = 0;
+  private airConfirmed = 0;
+  private airFloat = 0;
+  private airStrike?: AerialStrike;
+  private airTechnique?: AerialTechnique;
+  private airTarget?: Actor;
+  private basicTarget?: Actor;
+  private aerialLink?: AerialLink;
+  private readonly airSkills = new Set<AerialSkillSlot>();
+  private readonly airRoute: AerialKey[] = [];
+  private airRouteTarget?: Actor;
+  private airCredit = 0;
   private readonly baseHp: number;
   private buffer = new Map<Action, number>();
   private scaleFactor: number;
   private trailDistance = 0;
+  private freeStep?: number;
+  private ribbonStrength = 0;
+  private readonly travelRibbon = new TravelRibbon();
+  private readonly locomotion: ReturnType<typeof heroLocomotion>;
+  private readonly locomotionCues = new LocomotionCues();
   private dodgeRegistered = false;
   private counterWindow = 0;
   skinId: ArmorSkinId;
@@ -92,10 +123,12 @@ export class Hero extends Actor {
     sx: 1, sy: 1, vx: 0, vy: 0, lean: 0, turn: 1, offset: 0, runWeight: 0,
     stride: 0, lastStepHalf: 0, stretchY: 1, wasGround: true, lastKey: "",
     clock: 0, airAge: 0, launchAge: 10, landingAge: 10, landingPower: 0, prePhysicsVy: 0,
+    poseFamily: "", poseFade: 0,
   };
   readonly afterimages: AfterimageRingBuffer;
   readonly smearArc: ProceduralSmearArc;
   private blendSprite: Phaser.GameObjects.Image;
+  private locomotionBlend: Phaser.GameObjects.Image;
   private comboAura?: Phaser.GameObjects.Image;
   private hexShield?: Phaser.GameObjects.Image;
   private energyScarf: Phaser.GameObjects.Graphics;
@@ -121,6 +154,7 @@ export class Hero extends Actor {
     const initKey = rigKey ?? (hasTex(scene, idleKey) ? idleKey : heroKey(def.id, "idle"));
     super(scene, x, initKey, hpOverride ?? def.hp, HERO_BODY_BY_ID[def.id] ?? { w: 84, h: 168 }, DEPTH.hero + index);
     this.skinId = display.skinId;
+    this.locomotion = heroLocomotion(def.id);
     this.baseHp = hpOverride ?? def.hp;
     this.skinPal = display.palette;
     this.rigSkinKey = rigKey;
@@ -136,6 +170,7 @@ export class Hero extends Actor {
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.hero - 1);
     this.smearArc = new ProceduralSmearArc(scene);
     this.blendSprite = addImg(scene, x, this.y, initKey).setDepth(DEPTH.hero + index).setVisible(false);
+    this.locomotionBlend = addImg(scene, x, this.y, initKey).setDepth(DEPTH.hero + index - 0.1).setVisible(false);
     this.comboAura = scene.add.image(0, 0, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.hero - 1).setVisible(false);
     this.energyScarf = scene.add.graphics().setDepth(DEPTH.hero + index - 1);
     this.energyScarf.setBlendMode(Phaser.BlendModes.ADD);
@@ -155,6 +190,8 @@ export class Hero extends Actor {
 
   setSkin(id: ArmorSkinId) {
     this.skinId = resolveHeroSkin(this.def.id, id);
+    if (this.airStrike) this.setState("free", 0);
+    this.clearAerial();
     const display = getHeroSkinDisplay(this.def, this.skinId);
     this.skinRig?.destroy();
     this.skinRig = undefined;
@@ -163,6 +200,10 @@ export class Hero extends Actor {
     this.poseCounts.clear();
     this.anim.stride = 0;
     this.anim.lastStepHalf = 0;
+    this.anim.poseFade = 0;
+    this.anim.poseFamily = "";
+    this.travelRibbon.clear();
+    this.locomotionCues.clear();
     this.skinPal = display.palette;
     const idleK = this.poseKey("idle");
     setTex(this.sprite, idleK);
@@ -213,6 +254,11 @@ export class Hero extends Actor {
     return this.state === "dash";
   }
 
+  get canClash() {
+    return !this.dead && !this.locked && this.state === "attack"
+      && this.stateTime >= this.motionReleaseAt - 0.048 && this.stateTime <= this.motionReleaseAt + 0.098;
+  }
+
   get counterReady() {
     return this.counterWindow > 0;
   }
@@ -238,19 +284,38 @@ export class Hero extends Actor {
   }
 
   canUse(slot: Exclude<SkillSlot, "basic">) {
-    const s = this.skill(slot);
-    return this.cooldowns[slot] <= 0 && this.energy >= s.cost;
+    const cost = slot === "ultimate" ? this.ultimateCost : this.skill(slot).cost;
+    return this.cooldowns[slot] <= 0 && this.energy >= cost;
+  }
+
+  get ultimateCost() { return Math.max(0, this.skill("ultimate").cost - (this.aerialLink?.credit ?? 0)); }
+
+  private get airChain() { return this.scene.mode !== "pk" ? aerialChain(this.skinId) : undefined; }
+
+  get aerialReadout() {
+    return {
+      step: this.airStep, hits: this.airConfirmed, ready: !!this.aerialLink,
+      title: this.airStrike?.name, route: this.aerialLink?.route ?? this.airRoute,
+      finisher: aerialFinisherFor(this.skinId, this.aerialLink?.route),
+      campaignCounter: !!campaignFinisherTarget(this.scene, this.aerialLink),
+    };
   }
 
   /** Runs every frame, including hitstop frames, so presses during freeze-frames aren't lost. */
   readInput() {
     this.controls.poll();
     if (this.locked || this.dead) return;
-    for (const a of ACTIONS) if (this.controls.just(a)) this.buffer.set(a, BUFFER);
+    for (const a of ACTIONS) {
+      if (!this.controls.just(a)) continue;
+      const aerial = this.airChain && !this.onGround;
+      const chainInput = a === "basic" || a === "skill1" || a === "skill2";
+      this.buffer.set(a, aerial && a === "ultimate" && this.airStep >= 2 ? 0.46 : aerial && chainInput ? 0.33 : BUFFER);
+    }
   }
 
   update(dt: number) {
     this.capturePrevTransform();
+    this.freeStep = undefined;
     this.afterimages.update(dt);
     this.smearArc.update(dt);
     this.coreEffects.update(dt);
@@ -258,6 +323,11 @@ export class Hero extends Actor {
     if (this.superArmor > 0) this.superArmor = Math.max(0, this.superArmor - dt);
     if (this.guardTimer > 0) this.guardTimer = Math.max(0, this.guardTimer - dt);
     this.counterWindow = Math.max(0, this.counterWindow - dt);
+    this.airFloat = Math.max(0, this.airFloat - dt);
+    if (this.aerialLink) {
+      this.aerialLink.time -= dt;
+      if (this.aerialLink.time <= 0) this.aerialLink = undefined;
+    }
 
     this.tickTimers(dt);
     this.stateTime += dt;
@@ -279,6 +349,7 @@ export class Hero extends Actor {
 
     if (this.isStunned() || this.locked) {
       this.pendingCast = undefined;
+      this.clearAerial();
       this.coreEffects.cancelSlam();
       if (this.state !== "hurt") this.setState("free", 0);
       this.vx = expDecay(this.vx, 0, 13, dt);
@@ -291,11 +362,19 @@ export class Hero extends Actor {
     const friction = this.state === "free" ? 0 : 7;
     const dashing = this.state === "dash";
     this.anim.prePhysicsVy = this.vy;
-    this.physics(dt, dashing || this.state === "sweep" ? 0 : friction, dashing ? 0 : 1);
+    this.physics(dt, dashing || this.state === "sweep" ? 0 : friction, dashing ? 0 : this.airFloat > 0 ? 0.32 : 1, this.state === "free" ? this.freeStep : undefined);
     if (dashing) this.coreEffects.dashStep(this.prevX);
-    if (airborne && this.onGround && !this.locked) this.coreEffects.land(this.anim.prePhysicsVy);
-    this.updateTrail();
+    if (airborne && this.onGround && !this.locked) {
+      this.coreEffects.land(this.anim.prePhysicsVy);
+      if (this.airStrike && this.state === "attack" && this.meleeAt >= 0) {
+        this.meleeAt = -1;
+        this.setState("free", 0);
+      }
+      this.clearAerial(true);
+    }
+    if (this.finisherPose?.afterHit !== undefined) this.finisherPose.afterHit += dt;
     this.render(dt);
+    this.updateTrail();
   }
 
   private updateTrail() {
@@ -329,6 +408,10 @@ export class Hero extends Actor {
     this.stateTime = 0;
     this.stateDuration = duration;
     this.motionReleaseAt = 0;
+    if (state !== "attack") {
+      this.airStrike = undefined;
+      this.airTechnique = undefined;
+    }
   }
 
   private think() {
@@ -342,22 +425,48 @@ export class Hero extends Actor {
         return;
       case "dash":
         this.vy = 0;
+        if (this.scene.combatSys.flow.enabled && this.stateTime >= 0.065
+          && (this.onGround || !this.airChain || this.airStep < 3) && this.take("basic")) {
+          this.invuln = Math.min(this.invuln, 0.055);
+          this.comboStep = 0;
+          this.startBasic(true);
+          return;
+        }
         if (done) {
-          this.vx = this.facing * this.speed * 0.78;
           this.setState("free", 0);
           this.freeMove();
         } else {
-          this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed * (1 - 0.29 * (this.stateTime / this.stateDuration) ** 2);
+          this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed * dashSpeedAt(this.stateTime / this.stateDuration);
         }
         return;
       case "sweep":
+        if (this.sweepBasicAt !== undefined && this.stateTime >= this.sweepBasicAt
+          && this.scene.combatSys.flow.enabled && this.take("basic")) {
+          this.invuln = Math.min(this.invuln, 0.08);
+          this.comboStep = 0;
+          this.startBasic();
+        }
         return; // driven by the ultimate timeline in skills.ts
       case "attack":
         if (this.meleeAt >= 0 && this.stateTime >= this.meleeAt) {
           this.meleeAt = -1;
           this.doMelee();
         }
-        if (this.meleeAt < 0 && this.stateTime >= 0.09) {
+        if (this.meleeAt < 0 && this.stateTime >= this.motionReleaseAt + (this.airStrike ? 0.047 : 0.033) && this.airChain) {
+          if (this.aerialLink && this.canUse("ultimate") && this.take("ultimate")) {
+            this.tryCast("ultimate", this.aerialLink);
+            return;
+          }
+          if (this.tryAerialSkill()) return;
+          if (!this.airStrike && this.onGround && this.basicTarget && !this.basicTarget.dead && this.tryJump(this.basicTarget)) {
+            this.setState("free", 0);
+            this.comboStep = 0;
+            this.queuedBasic = false;
+            if (this.take("basic")) this.startBasic();
+            return;
+          }
+        }
+        if (this.meleeAt < 0 && this.stateTime >= 0.09 && (!this.airChain || this.onGround)) {
           if (this.canUse("skill1") && this.take("skill1")) {
             this.tryCast("skill1");
             return;
@@ -370,7 +479,8 @@ export class Hero extends Actor {
         if (this.take("basic")) this.queuedBasic = true;
         if (this.tryDash()) return;
         if (done) {
-          if (this.queuedBasic && this.comboStep < this.def.basic.combo.length) this.startBasic();
+          const next = this.airStrike ? this.airStep < 3 && !this.onGround : this.comboStep < this.def.basic.combo.length;
+          if (this.queuedBasic && next) this.startBasic();
           else {
             this.setState("free", 0);
             this.freeMove();
@@ -379,14 +489,24 @@ export class Hero extends Actor {
         return;
       case "cast":
         if (this.pendingCast && this.stateTime >= this.pendingCast.at) {
-          const { slot, skill } = this.pendingCast;
+          const { slot, skill, link, finisher } = this.pendingCast;
           this.pendingCast = undefined;
           this.impulse(slot === "ultimate" ? 1.13 : 1.07, slot === "ultimate" ? 0.91 : 0.96);
-          castSkill(this.scene, this, slot, skill);
+          if (finisher?.counter) this.scene.combatSys.flow.commitBossFinisher(this, finisher.counter.target);
+          const boost = slot === "ultimate" && this.scene.resonance.spend(this, "ultimate");
+          if (link) aerialUltimate(this.scene, this, link, skill.damage, finisher?.counter);
+          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher);
           this.coreEffects.releaseSkill(slot);
         }
+        if (this.state === "cast" && !this.pendingCast && this.stateTime >= 0.17 && this.castSlot !== "ultimate" && this.scene.combatSys.flow.enabled) {
+          const next = this.castSlot === "skill1" ? "skill2" : "skill1";
+          if (this.canUse(next) && this.take(next)) {
+            this.tryCast(next);
+            return;
+          }
+        }
         if (!this.pendingCast && this.stateTime >= 0.14 && this.take("ultimate")) {
-          this.tryCast("ultimate");
+          this.tryCast("ultimate", this.aerialLink);
           return;
         }
         if (this.stateTime >= 0.15 && this.tryDash()) return;
@@ -401,78 +521,35 @@ export class Hero extends Actor {
   }
 
   private freeMove() {
-    const dir = (this.controls.down("right") ? 1 : 0) - (this.controls.down("left") ? 1 : 0);
-    const target = dir * this.speed;
-    const accel = this.onGround ? (dir === 0 ? 20 : 25) : 15;
-    if (dir !== 0 && dir !== this.facing && this.onGround && Math.abs(this.vx) > 165) {
-      // Natural physical foot-skid dust kick on sharp direction reversal
-      this.scene.fx.dust(this.x - dir * 10, -dir, 0.95);
-      this.impulse(0.95, 1.04);
-    }
-    this.vx = expDecay(this.vx, target, accel, this.scene.dt);
-    if (dir !== 0) this.facing = dir;
-
-    if (this.jumpsLeft > 0 && this.take("jump")) {
-      const air = !this.onGround;
-      this.jumpsLeft -= 1;
-      this.vy = -JUMP_SPEED * (air ? 0.86 : 1);
-      this.y = Math.min(this.y, GROUND_Y - 1);
-      this.anim.airAge = 0;
-      this.anim.launchAge = 0;
-      this.impulse(0.91, 1.13);
-      sfx.jump();
-      this.afterimages.push(
-        this.x,
-        this.y,
-        this.sprite.texture.key,
-        this.sprite.frame?.name,
-        this.pal.main,
-        this.sprite.scaleX,
-        this.sprite.scaleY,
-        this.sprite.rotation,
-        0.34,
-        this.sprite.flipX,
-        this.sprite.originX,
-        this.sprite.originY,
-        0.18,
-      );
-      if (air) {
-        this.scene.fx.ring(this.x, this.y - 10, this.pal.light, 96, 260, 0.42, hasTex(this.scene, "fx_arcane_rune") ? "fx_arcane_rune" : "ring");
-        if (this.scene.textures.exists("blade_crescent")) {
-          const gust = this.scene.add
-            .image(this.x, this.y - 18, "blade_crescent")
-            .setTint(this.pal.main)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setRotation(Math.PI * 0.5)
-            .setScale(0.32, 0.22)
-            .setAlpha(0.8)
-            .setDepth(DEPTH.fx + 1);
-          this.scene.tweens.add({
-            targets: gust,
-            y: gust.y + 26,
-            scaleX: 0.54,
-            alpha: 0,
-            duration: 210,
-            ease: "Cubic.easeOut",
-            onComplete: () => gust.destroy(),
-          });
-        }
-        this.scene.fx.particles(this.x, this.y - 10, "streak", {
-          speed: { min: 130, max: 280 }, angle: { min: 60, max: 120 }, lifespan: 230,
-          scale: { start: 0.52, end: 0 }, color: [0xffffff, this.pal.light, this.pal.main], blendMode: Phaser.BlendModes.ADD, rotate: 90,
-        }, 7);
-      } else {
-        this.scene.fx.dust(this.x, 1, 0.85);
-        this.scene.fx.dust(this.x, -1, 0.85);
+    const axis = this.controls.axisX();
+    const dir = Math.sign(axis);
+    const from = this.vx;
+    const target = axis * this.speed;
+    const reverse = axis * from < 0;
+    const accel = this.onGround ? (reverse ? 35 : dir === 0 ? 23 : 25) : (dir === 0 ? 6 : 15);
+    if (dir !== 0 && dir !== this.facing && this.onGround) {
+      const power = unit(Math.abs(from) / this.speed);
+      if (this.locomotion) this.locomotionCues.mark("pivot", this.x, GROUND_Y - 2, dir, 0.25 + power * 0.75);
+      if (Math.abs(from) > 165) {
+        this.scene.fx.dust(this.x - dir * 10, -dir, 0.95);
+        this.impulse(0.95, 1.04);
       }
     }
+    const dt = this.scene.dt;
+    this.vx = expDecay(from, target, accel, dt);
+    this.freeStep = target * dt + (from - this.vx) / accel;
+    if (dir !== 0) this.facing = dir;
+
+    this.tryJump();
     if (this.tryDash()) return;
 
     this.comboWindow -= this.scene.dt;
     if (this.comboWindow <= 0) this.comboStep = 0;
 
-    if (this.take("ultimate")) this.tryCast("ultimate");
-    else if (this.take("skill2")) this.tryCast("skill2");
+    if (this.take("ultimate")) this.tryCast("ultimate", this.aerialLink);
+    else if (this.airChain && !this.onGround) {
+      if (!this.tryAerialSkill() && this.take("basic")) this.startBasic();
+    } else if (this.take("skill2")) this.tryCast("skill2");
     else if (this.take("skill1")) this.tryCast("skill1");
     else if (this.take("basic")) {
       if (this.comboStep >= this.def.basic.combo.length) this.comboStep = 0;
@@ -480,59 +557,76 @@ export class Hero extends Actor {
     }
   }
 
+  private tryJump(follow?: Actor) {
+    if (this.jumpsLeft <= 0 || !this.take("jump")) return false;
+    const air = !this.onGround;
+    if (this.locomotion) this.locomotionCues.mark("launch", this.x, this.y - 3, this.facing, air ? 0.82 : 1);
+    this.jumpsLeft -= 1;
+    this.vy = follow ? -610 : -JUMP_SPEED * (air ? 0.86 : 1);
+    this.y = Math.min(this.y, GROUND_Y - 1);
+    if (follow) {
+      this.airTarget = follow;
+      if (follow instanceof Enemy) follow.juggle(560);
+      this.airFloat = 0.16;
+      this.scene.fx.ring(follow.cx, follow.cy, this.activePal.light, 101, 240, 0.61);
+    }
+    this.anim.airAge = 0;
+    this.anim.launchAge = 0;
+    this.impulse(0.91, 1.13);
+    sfx.jump();
+    this.afterimages.push(
+      this.x, this.y, this.sprite.texture.key, this.sprite.frame?.name,
+      this.pal.main, this.sprite.scaleX, this.sprite.scaleY, this.sprite.rotation,
+      air ? 0.29 : 0.19, this.sprite.flipX, this.sprite.originX, this.sprite.originY, 0.18,
+    );
+    if (air) {
+      this.scene.fx.ring(this.x, this.y - 4, this.pal.light, 83, 270, 0.29, "ring", 0.56);
+      this.scene.fx.particles(this.x, this.y - 10, "streak", {
+        speed: { min: 130, max: 280 }, angle: { min: 60, max: 120 }, lifespan: 230,
+        scale: { start: 0.52, end: 0 }, color: [0xffffff, this.pal.light, this.pal.main], blendMode: Phaser.BlendModes.ADD, rotate: 90,
+      }, 7);
+    } else {
+      this.scene.fx.dust(this.x, 1, 0.85);
+      this.scene.fx.dust(this.x, -1, 0.85);
+    }
+    return true;
+  }
+
   private tryDash() {
     if (this.cooldowns.dash > 0 || !this.take("dash")) return false;
-    const dir = (this.controls.down("right") ? 1 : 0) - (this.controls.down("left") ? 1 : 0);
+    const dir = Math.sign(this.controls.axisX());
     if (dir !== 0) this.facing = dir;
     this.cooldowns.dash = 0.55 * this.mods.dashCooldown * this.coreEffects.dashRecovery;
-    const dodgeWindow = getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined).dodgeWindowMult;
+    const dodgeWindow = getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" ? "normal" : undefined).dodgeWindowMult;
     this.invuln = Math.max(this.invuln, (DASH_TIME + 0.06) * dodgeWindow + this.coreEffects.dashImmunity);
-    this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed;
+    this.vx = this.facing * DASH_SPEED * this.coreEffects.dashSpeed * dashSpeedAt(0);
     this.vy = 0;
     this.dodgeRegistered = false;
     this.coreEffects.beginDash();
     this.trailDistance = TRAIL_SPACING * 0.6;
     this.queuedBasic = false;
     this.setState("dash", DASH_TIME);
-    this.impulse(1.25, 0.82);
-    this.scene.fx.dust(this.x, this.facing, 1.2);
-    if (this.scene.textures.exists("shock_wave")) {
-      this.scene.fx.ring(this.x, this.cy, this.pal.light, 86, 220, 0.55, "shock_wave");
-    }
-    if (this.scene.textures.exists("blade_wave")) {
-      const wake = this.scene.add
-        .image(this.x + this.facing * 26, this.cy, "blade_wave")
-        .setTint(this.pal.main)
-        .setFlipX(this.facing < 0)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(0.36, 0.3)
-        .setAlpha(0.72)
-        .setDepth(DEPTH.fx + 2);
-      this.scene.tweens.add({
-        targets: wake,
-        x: this.x + this.facing * 128,
-        scaleX: 0.62,
-        alpha: 0,
-        duration: 175,
-        ease: "Cubic.easeOut",
-        onComplete: () => wake.destroy(),
-      });
-    }
-    this.scene.fx.playAnim(this.x + this.facing * 14, this.cy, ["fx_blast_anim_1", "fx_blast_anim_2", "fx_blast_anim_3", "fx_blast_anim_4", "fx_blast_anim_5"], {
-      flipX: this.facing < 0,
-      tint: this.pal.light,
-      scale: 0.42,
-      endScale: 0.56,
-      alpha: 0.62,
-      duration: 165,
-      depth: DEPTH.fx + 1,
-    });
+    if (this.locomotion) this.locomotionCues.mark("dash", this.x - this.facing * 12, this.y - (this.onGround ? 19 : 62), this.facing, 1);
+    this.scene.resonance.spend(this, "dash");
+    this.impulse(1.16, 0.89);
+    if (this.onGround) this.scene.fx.dust(this.x - this.facing * 15, -this.facing, 0.86);
+    this.scene.fx.ring(this.x, this.y - (this.onGround ? 3 : 40), this.pal.light, 91, 240, 0.26, "ring", 0.57);
     sfx.dash();
     return true;
   }
 
-  private startBasic() {
+  private startBasic(dashCut = false) {
     this.queuedBasic = false;
+    this.dashCut = dashCut;
+    this.basicTarget = undefined;
+    const chain = this.airChain;
+    if (!this.onGround && chain) {
+      const strike = chain[this.airStep];
+      if (strike) this.startAerial(strike, dashCut);
+      return;
+    }
+    this.airStrike = undefined;
+    this.airTechnique = undefined;
     this.comboStep += 1;
     const b = this.def.basic;
     const maxCombo = b.combo.length;
@@ -558,7 +652,7 @@ export class Hero extends Actor {
           : finisher
           ? 340
           : 185;
-      this.vx = this.facing * stepVx;
+      this.vx = this.facing * (dashCut ? 515 : stepVx);
     } else {
       this.vy = Math.min(this.vy, -125);
     }
@@ -570,11 +664,15 @@ export class Hero extends Actor {
   }
 
   private doMelee() {
+    if (this.airStrike) {
+      this.doAerialStrike(this.airStrike);
+      return;
+    }
     const b = this.def.basic;
     const step = this.comboStep;
     const maxCombo = b.combo.length;
     const finisher = step === maxCombo;
-    const range = b.range * (finisher ? 1.25 : 1.04);
+    const range = b.range * (finisher ? 1.25 : this.dashCut ? 1.20 : 1.04);
     const dmg = b.combo[Math.min(step - 1, maxCombo - 1)] ?? b.combo[0];
     const rect = new Phaser.Geom.Rectangle(this.facing > 0 ? this.x - 14 : this.x - range + 14, this.y - 154, range, 144);
     const tilt = step % 2 === 1 ? -0.24 : 0.24;
@@ -804,13 +902,21 @@ export class Hero extends Actor {
     }
 
     if (finisher) hitOpts.damage *= this.coreEffects.finisherDamage;
+    hitOpts.flow = this.scene.combatSys.flow.action("J");
+    if (this.dashCut) {
+      hitOpts.heavy = true;
+      hitOpts.damage *= 1.24;
+      this.scene.fx.impactBurst(fxX, fxY, this.pal, 1.08);
+    }
     const counter = this.counterWindow > 0;
     if (counter) {
       hitOpts.damage *= this.coreEffects.counterDamage;
       hitOpts.postureMult = (hitOpts.postureMult ?? 1) * 1.65;
       hitOpts.heavy = true;
     }
-    const hits = this.scene.meleeHit(this, rect, hitOpts);
+    const hits = this.scene.meleeHit(this, rect, hitOpts, this.airChain ? (target) => {
+      if (!this.basicTarget || Math.abs(target.x - this.x) < Math.abs(this.basicTarget.x - this.x)) this.basicTarget = target;
+    } : undefined);
     if (counter && hits > 0) {
       this.counterWindow = 0;
       this.scene.fx.impactBurst(fxX, fxY, this.pal, 1.05);
@@ -820,15 +926,148 @@ export class Hero extends Actor {
     this.coreEffects.basic(hits, finisher, !this.onGround);
   }
 
-  private tryCast(slot: Exclude<SkillSlot, "basic">) {
+  private clearAerial(keepLink = false) {
+    this.airStep = 0;
+    this.airConfirmed = 0;
+    this.airFloat = 0;
+    this.airTarget = undefined;
+    this.basicTarget = undefined;
+    this.airSkills.clear();
+    this.airRoute.length = 0;
+    this.airRouteTarget = undefined;
+    this.airCredit = 0;
+    if (!keepLink) this.aerialLink = undefined;
+  }
+
+  private tryAerialSkill() {
+    if (this.onGround || !this.airChain || this.airStep >= 3) return false;
+    for (const action of this.buffer.keys()) {
+      if (action !== "skill1" && action !== "skill2") continue;
+      if (this.airSkills.has(action) || !this.canUse(action)) continue;
+      const move = aerialSkill(this.skinId, action);
+      if (!move) continue;
+      const skill = this.skill(action);
+      this.take(action);
+      this.spendSkill(action, skill, skill.cost);
+      this.airSkills.add(action);
+      this.startAerial(move, false, { move, skill, slot: action });
+      sfx.skillWindup(this.def.element, action);
+      this.scene.events.emit("skillCast", this, action, { ...skill, name: move.name });
+      return true;
+    }
+    return false;
+  }
+
+  private startAerial(strike: AerialStrike, dash: boolean, technique?: AerialTechnique) {
+    this.airStep += 1;
+    this.comboStep = this.airStep;
+    this.airStrike = strike;
+    this.airTechnique = technique;
+    this.basicTarget = undefined;
+    this.queuedBasic = false;
+    this.dashCut = dash;
+    const speed = this.coreEffects.attackSpeed;
+    this.setState("attack", strike.duration / speed);
+    this.meleeAt = this.motionReleaseAt = strike.windup / speed;
+    const target = this.airTarget;
+    if (technique && target && !target.dead && Math.abs(target.x - this.x) > 6) this.facing = target.x < this.x ? -1 : 1;
+    const distance = target && !target.dead ? (target.x - this.x) * this.facing : 90;
+    const push = distance < 82 && technique?.move.shape !== "rush" ? Math.min(90, strike.push) : strike.push + (dash ? 110 : 0);
+    this.vx = this.facing * push;
+    this.impulse(1.06, 0.94);
+    if (!technique) sfx.comboSwing(this.airStep, this.def.element);
+  }
+
+  private doAerialStrike(strike: AerialStrike) {
+    const step = this.airStep;
+    const finisher = step === 3;
+    const technique = this.airTechnique;
+    const shape = technique?.move.shape;
+    const range = strike.reach + (this.dashCut ? 24 : 0);
+    const fromX = this.x;
+    const focus = this.airTarget;
+    const aimed = focus && !focus.dead && (focus.x - fromX) * this.facing >= -16
+      && Math.abs(focus.x - fromX) < range && Math.abs(focus.cy - this.cy) < 140 ? focus : undefined;
+    if (shape === "cross" && aimed) {
+      const [min, max] = this.scene.arenaBounds();
+      this.x = Phaser.Math.Clamp(aimed.x + this.facing * 67, min + this.bodyW * 0.5, max - this.bodyW * 0.5);
+      this.facing = Math.sign(aimed.x - this.x) || -this.facing;
+      this.vx = this.facing * 105;
+      this.afterimages.emitIntermediate(fromX, this.y, this.x, this.y, this.sprite.texture.key, this.sprite.frame.name,
+        this.activePal.main, this.sprite.scaleX, this.sprite.scaleY, this.sprite.rotation, 3, this.sprite.flipX, this.sprite.originX, 1, 0.38);
+    }
+    const rect = new Phaser.Geom.Rectangle(
+      this.facing > 0 ? this.x - 21 : this.x - range + 21, this.y - this.bodyH + 8, range, this.bodyH + 23,
+    );
+    if (technique) {
+      sfx.skillCast(this.def.element, technique.slot);
+      aerialSkillSwing(this.scene, this, technique.move, aimed?.cx ?? this.cx + this.facing * strike.reach * 0.57,
+        aimed?.cy ?? this.cy, fromX);
+    } else {
+      aerialSwing(this.scene, this, strike, step, this.dashCut);
+    }
+    this.impulse(finisher ? 1.17 : 1.10, finisher ? 0.88 : 0.95);
+    const blade = this.def.basic;
+    const baseDamage = technique ? technique.skill.damage * technique.move.scale : blade.combo[step - 1];
+    const damage = baseDamage * (finisher ? this.coreEffects.finisherDamage * 1.13 : 1)
+      * (this.dashCut ? 1.18 : 1) * (this.counterWindow > 0 ? this.coreEffects.counterDamage : 1);
+    const key = technique?.slot === "skill1" ? "K" : technique ? "L" : "J";
+    const aerialFollowup = key !== "J" && this.airConfirmed === step - 1 && this.airRoute[0] === "J";
+    const hits = this.scene.meleeHit(this, rect, {
+      damage, dir: this.facing, color: this.activePal.main, heavy: !!technique || finisher || this.dashCut || this.counterWindow > 0,
+      knock: finisher ? 110 : 68, pull: shape === "well" ? 178 : this.skinId === "bloodmoon" && step > 1 ? 76 : undefined,
+      status: technique?.skill.status ?? (finisher ? blade.finisherStatus : undefined),
+      postureMult: this.skinId === "tideforge" ? 1.35 : 1,
+      ionMark: shape === "rail" ? 4 : undefined,
+      flow: this.scene.combatSys.flow.action(key, aerialFollowup),
+    }, (target) => {
+      if (!this.basicTarget || target === this.airTarget ||
+        (this.basicTarget !== this.airTarget && Math.abs(target.x - this.x) < Math.abs(this.basicTarget.x - this.x))) this.basicTarget = target;
+    });
+    const target = this.basicTarget;
+    if (hits > 0 && target) {
+      if (this.airConfirmed === step - 1) {
+        if (step === 1) this.airRouteTarget = target;
+        else if (this.airRouteTarget !== target) this.airRouteTarget = undefined;
+        this.airConfirmed = step;
+        this.airRoute.push(key);
+        this.airCredit += technique?.skill.cost ?? 0;
+      }
+      this.airTarget = target;
+      this.counterWindow = 0;
+      if (!technique) this.gainEnergy(hits * (finisher ? 7 : 4));
+      this.airFloat = finisher ? 0.17 : 0.15;
+      this.vy = shape === "rise" || shape === "burst" ? -335
+        : finisher ? Math.min(this.vy, -190) : Phaser.Math.Clamp(this.vy, -360, -205);
+      if (target instanceof Enemy) target.juggle(strike.lift);
+      aerialContact(this.scene, this, target, step, this.dashCut);
+      if (finisher && this.airConfirmed === 3) {
+        this.aerialLink = {
+          target, x: target.cx, y: target.cy, time: 0.57, credit: this.airCredit,
+          route: [...this.airRoute], sameTarget: this.airRouteTarget === target,
+        };
+        this.scene.combatSys.addStyle(135, "aerial-combo");
+      }
+    }
+    if (technique) this.coreEffects.releaseSkill(technique.slot);
+    else this.coreEffects.basic(hits, finisher, true);
+  }
+
+  private tryCast(slot: Exclude<SkillSlot, "basic">, link?: AerialLink) {
     const skill = this.skill(slot);
+    const cost = Math.max(0, skill.cost - (link?.credit ?? 0));
     if (this.cooldowns[slot] > 0) return;
-    if (this.energy < skill.cost) {
+    if (this.energy < cost) {
       this.scene.fx.label(this.x, this.y - 170, "Thiếu năng lượng", "#9fb3c8");
       return;
     }
-    this.energy -= skill.cost;
-    this.cooldowns[slot] = skill.cooldown * (slot === "ultimate" ? 1 : this.mods.cooldown * this.coreEffects.skillRecovery);
+    this.spendSkill(slot, skill, cost);
+    if (link) {
+      this.aerialLink = undefined;
+      this.airFloat = 0.26;
+      this.vx *= 0.21;
+      this.vy = Math.min(this.vy, -72);
+    }
     if (slot === "ultimate") this.overdriveTimer = 6.0;
     const isBlastKind =
       skill.kind === "projectile" ||
@@ -838,7 +1077,8 @@ export class Hero extends Actor {
       skill.kind === "boomerang";
     this.castAnim = slot === "ultimate" || !isBlastKind ? "ult" : "blast";
     this.castUltimate = slot === "ultimate";
-    const windup = slot === "ultimate" ? 0.32 : 0.085;
+    this.castSlot = slot;
+    const windup = slot === "ultimate" ? link ? 0.205 : 0.32 : 0.085;
     if (
       skill.kind === "charge" ||
       skill.kind === "eruption_wave" ||
@@ -848,7 +1088,8 @@ export class Hero extends Actor {
     ) {
       this.superArmor = Math.max(this.superArmor, 0.24);
     }
-    this.pendingCast = { slot, skill, at: windup };
+    const finisher = slot === "ultimate" ? aerialFinisherFor(this.skinId, link?.route) : undefined;
+    this.pendingCast = { slot, skill, at: windup, link, finisher: link && finisher ? prepareAerialFinisher(this.scene, this, link, finisher) : undefined };
     this.setState("cast", windup + (slot === "ultimate" ? 0.35 : 0.24));
     this.motionReleaseAt = windup;
     this.impulse(0.96, 1.045);
@@ -859,7 +1100,7 @@ export class Hero extends Actor {
     });
     if (slot === "ultimate") {
       this.invuln = Math.max(this.invuln, 0.9);
-      this.scene.ultimateIntro(this, skill);
+      this.scene.ultimateIntro(this, skill, !!link, finisher);
     } else {
       sfx.skillWindup(this.def.element, slot);
       voice.playSkill(this.def.id);
@@ -869,15 +1110,46 @@ export class Hero extends Actor {
     else this.vy = Math.min(this.vy, 0);
   }
 
+  private spendSkill(slot: Exclude<SkillSlot, "basic">, skill: SkillDef, cost: number) {
+    this.energy -= cost;
+    this.cooldowns[slot] = skill.cooldown * (slot === "ultimate" ? 1 : this.mods.cooldown * this.coreEffects.skillRecovery);
+  }
+
   /** Used by timed motion skills (Phantom Cuts, Charge, Eclipse, Rising, Blink). */
-  enterSweep(duration: number, invuln = duration + 0.2) {
+  enterSweep(duration: number, invuln = duration + 0.2, basicAt?: number) {
     this.setState("sweep", duration);
+    this.sweepBasicAt = basicAt;
     this.invuln = Math.max(this.invuln, invuln);
   }
 
   endSweep() {
     this.setState("free", 0);
     this.vx = 0;
+  }
+
+  prepareFinisherPose(id: AerialFinisher["id"], dir: number) {
+    this.finisherPose = { id, dir, started: this.scene.time.now };
+  }
+
+  releaseFinisherPose(id: AerialFinisher["id"]) {
+    if (this.finisherPose?.id !== id) return;
+    this.finisherPose.afterHit = 0;
+    this.render(0);
+  }
+
+  private sampleFinisher() {
+    const state = this.finisherPose;
+    if (!state) return;
+    const cue = FINISHER_CINEMATICS[state.id];
+    const windup = this.scene.time.now - state.started;
+    if (this.dead || this.locked || this.isStunned() || this.state === "hurt" || this.state === "dash" ||
+      this.state === "attack" || (this.state === "cast" && !this.castUltimate) ||
+      (state.afterHit === undefined ? windup > cue.windup + 110 : state.afterHit >= cue.recovery)) {
+      this.finisherPose = undefined;
+      return;
+    }
+    return sampleFinisherPose(cue, state.afterHit === undefined ? windup / cue.windup : state.afterHit / cue.recovery,
+      state.afterHit !== undefined, state.dir);
   }
 
   protected override capDamage(damage: number) {
@@ -901,6 +1173,7 @@ export class Hero extends Actor {
     this.facing = -hit.dir || this.facing;
     if (this.state !== "cast" || dealt > 20) {
       this.pendingCast = undefined;
+      this.clearAerial();
       this.hitstun = 0.28;
       this.setState("hurt", 0.28);
     }
@@ -913,6 +1186,7 @@ export class Hero extends Actor {
     this.hp = 0;
     this.setState("down", 0.34);
     this.counterWindow = 0;
+    this.clearAerial();
     this.reviveTimer = 8;
     this.vy = -500;
     this.status = {};
@@ -923,6 +1197,7 @@ export class Hero extends Actor {
     this.dead = false;
     this.hp = Math.max(1, Math.round(this.maxHp * hpRatio));
     this.invuln = 2;
+    this.clearAerial();
     this.setState("free", 0);
     this.scene.fx.ring(this.x, this.y - 70, this.def.color, 140);
     this.scene.fx.label(this.x, this.y - 180, "HỒI SINH!", "#9ff8ff");
@@ -1008,12 +1283,15 @@ export class Hero extends Actor {
   private render(dt: number) {
     const a = this.anim;
     const grounded = this.onGround;
-    const speed = Math.abs(this.vx);
-    const running = Boolean(this.rigSkinKey || this.hasWalk) && grounded && this.state === "free" && speed > (this.walking ? 14 : 29);
+    const traveled = dt > 0 ? Math.abs(this.x - this.prevX) : 0;
+    const speed = traveled / Math.max(dt, 0.001);
+    const running = dt === 0 ? this.walking
+      : Boolean(this.rigSkinKey || this.hasWalk) && grounded && this.state === "free" && speed > (this.walking ? 14 : 29);
     this.walking = running;
     a.clock += dt;
     a.launchAge += dt;
     a.landingAge += dt;
+    this.locomotionCues.update(dt);
     if (grounded) a.airAge = 0;
     else a.airAge += dt;
 
@@ -1021,54 +1299,68 @@ export class Hero extends Actor {
       a.landingPower = unit((a.prePhysicsVy - 100) / 850);
       a.landingAge = 0;
       this.impulse(1 + 0.13 * a.landingPower, 1 - 0.13 * a.landingPower);
+      if (this.locomotion && a.landingPower > 0.22) {
+        this.locomotionCues.mark("land", this.x, GROUND_Y - 2, this.facing, a.landingPower);
+      }
       if (a.landingPower >= 0.18) {
         const power = 0.37 + 0.5 * a.landingPower;
         this.scene.fx.dust(this.x, 1, power);
         this.scene.fx.dust(this.x, -1, power);
       }
-      if (a.landingPower > 0.78) this.scene.fx.ring(this.x, GROUND_Y - 4, this.pal.main, 85, 220, 0.22);
     }
     a.wasGround = grounded;
 
-    const spring = 520;
-    const damping = 26;
-    a.vx += ((1 - a.sx) * spring - a.vx * damping) * dt;
-    a.vy += ((1 - a.sy) * spring - a.vy * damping) * dt;
-    a.sx += a.vx * dt;
-    a.sy += a.vy * dt;
+    const sxSpring = settleScale(a.sx, a.vx, dt);
+    const sySpring = settleScale(a.sy, a.vy, dt);
+    a.sx = sxSpring.value;
+    a.vx = sxSpring.velocity;
+    a.sy = sySpring.value;
+    a.vy = sySpring.velocity;
 
     // Advance the stride by distance traveled, so both a hard stop and the arena edge hold the boots still.
-    const strideLength = this.bodyH * (this.def.basic.archetype === "warhammer" ? 1.22 : 1.34);
-    if (running) {
-      const traveled = Math.abs(this.x - this.prevX);
+    const strideLength = this.bodyH * (this.locomotion?.stride ?? (this.def.basic.archetype === "warhammer" ? 1.22 : 1.34));
+    if (running && traveled > 0) {
       a.stride = (a.stride + traveled / strideLength) % 1;
       const stepHalf = Math.floor(a.stride * 2);
       if (stepHalf !== a.lastStepHalf) {
         a.lastStepHalf = stepHalf;
         const bootX = this.x + this.facing * (stepHalf === 0 ? 21 : 12);
         const power = unit(speed / this.speed);
+        if (this.locomotion && power > 0.3) this.locomotionCues.mark("step", bootX, GROUND_Y - 1, this.facing, power * 0.57);
         if (power > 0.36) this.scene.fx.dust(bootX, this.facing, 0.42 + 0.24 * power);
-        if (this.index === 0 || this.scene.mode !== "pk") sfx.step(this.def.id === "obsidian_warden");
+        if (this.index === 0 || this.scene.mode !== "pk") sfx.step(this.def.id === "obsidian_warden" || this.locomotion?.style === "furnace");
       }
-    } else if (speed < 12) {
-      a.stride = 0;
-      a.lastStepHalf = 0;
     }
     a.runWeight = expDecay(a.runWeight, running ? unit(speed / this.speed) : 0, 22, dt);
 
     const touchdown = this.state === "free" && a.landingAge < 0.056 && a.landingPower > 0.46;
     const frames = this.rigSkinKey ? 1 : this.animationFrames("walk");
-    const key = this.poseKey(this.resolvePose(frames, touchdown));
+    const pose = this.resolvePose(frames, touchdown);
+    const key = this.poseKey(pose);
+    const poseFamily = this.state === "free" || this.state === "dash" ? pose.replace(/_\d+$/, "") : "";
+    const turnTarget = this.state === "free" && speed > 86 ? Math.sign(this.vx) || this.facing : this.facing;
+    a.turn = expDecay(a.turn, turnTarget, 32, dt);
+    const finisher = this.sampleFinisher();
+    const sign = finisher?.facing ?? (this.state === "free" ? Math.sign(a.turn) || this.facing : this.facing);
+    const flip = (sign < 0) !== artFacesLeft(key);
+
+    a.poseFade = Math.max(0, a.poseFade - dt);
+    if (this.rigSkinKey || this.dead || !poseFamily) {
+      a.poseFade = 0;
+    } else if (a.lastKey && a.poseFamily && (a.poseFamily !== poseFamily || this.sprite.flipX !== flip)) {
+      this.locomotionBlend.setTexture(this.sprite.texture.key, this.sprite.frame.name)
+        .setOrigin(this.sprite.originX, this.sprite.originY).setFlipX(this.sprite.flipX);
+      a.poseFade = POSE_BLEND;
+    }
+    a.poseFamily = poseFamily;
+
     if (key !== a.lastKey) {
       if (hasTex(this.scene, key)) setTex(this.sprite, key);
       a.lastKey = key;
     }
 
-    a.turn = expDecay(a.turn, this.facing, 34, dt);
-    const sign = this.state === "free" ? Math.sign(a.turn) : this.facing;
-    const turnScale = 0.86 + 0.14 * Math.abs(a.turn);
+    const turnScale = 0.93 + 0.07 * Math.abs(a.turn);
     const ax = this.rigSkinKey ? heroRigAnchor(key) : anchorX(key);
-    const flip = (sign < 0) !== artFacesLeft(key);
     this.sprite.setFlipX(flip).setOrigin(flip ? 1 - ax : ax, 1);
 
     const t = a.clock;
@@ -1089,36 +1381,52 @@ export class Hero extends Actor {
       rigged: Boolean(this.rigSkinKey),
       ultimate: this.castUltimate,
     });
+    const pivot = this.locomotionCues.pivot;
+    const travel = this.locomotion && (this.state === "free" || this.state === "dash")
+      ? readLocomotion(this.locomotion, motion, a.stride, this.state === "dash" ? this.stateTime / DASH_TIME : 1,
+        pivot ? pivot.age / this.locomotion.pivotTime : 1, pivot?.power ?? 0)
+      : undefined;
     const striking = motion.attack || motion.cast;
-    a.lean = expDecay(a.lean, motion.lean, striking ? 33 : 18, dt);
+    const travelLean = travel ? (travel.lean - travel.pivot * 0.23) * this.facing : 0;
+    const aerialLean = this.airStrike ? this.airStrike.tilt * this.facing * (motion.impact * 0.22 - motion.anticipation * 0.10) : 0;
+    a.lean = expDecay(a.lean, motion.lean + travelLean + aerialLean, striking ? 33 : 18, dt);
     a.offset = expDecay(a.offset, motion.offset, striking ? 38 : 20, dt);
     a.stretchY = expDecay(a.stretchY, 1 + Math.min(0.058, Math.abs(this.vy) * 0.000063), 23, dt);
     const breathe = (running ? Math.cos(a.stride * Math.PI * 4) : Math.sin(t * 3)) * 0.012;
-    const yOff = motion.apex > 0 ? -motion.apex * 1.4 : 0;
-    const sx = this.scaleFactor * a.sx * motion.width * (1 - breathe * 0.5) * turnScale / Math.sqrt(a.stretchY);
-    const sy = this.scaleFactor * a.sy * motion.height * (1 + breathe) * a.stretchY;
+    const yOff = -motion.apex * 1.4 - (travel?.lift ?? 0) * this.bodyH * 0.25 - (finisher?.lift ?? 0);
+    const dip = travel?.bodyDip ?? 0;
+    const pivotWidth = 1 - (travel?.pivot ?? 0) * 0.16;
+    const sx = this.scaleFactor * a.sx * motion.width * (1 - breathe * 0.5 + dip * 0.17 + (finisher?.width ?? 0)) * turnScale * pivotWidth / Math.sqrt(a.stretchY);
+    const sy = this.scaleFactor * a.sy * motion.height * (1 + breathe - dip * 0.63 + (finisher?.height ?? 0)) * a.stretchY;
     const groundedTilt = grounded && !this.dead ? this.skinRig ? 0.34 : 0.65 : 1;
     this.sprite
-      .setPosition(this.x + a.offset, this.y + yOff)
+      .setPosition(this.x + a.offset + (finisher?.shift ?? 0) * sign, this.y + yOff)
       .setScale(sx, sy)
-      .setRotation(a.lean * groundedTilt);
+      .setRotation(a.lean * groundedTilt + (finisher?.tilt ?? 0) * sign);
     this.renderCommon();
 
     const baseAlpha =
-      this.invuln > 0 && !this.dead && this.state !== "dash" && this.state !== "sweep" && this.state !== "cast"
+      this.invuln > 0 && !this.dead && !finisher && this.state !== "dash" && this.state !== "sweep" && this.state !== "cast"
         ? 0.55 + Math.sin(this.scene.time.now / 35) * 0.35
         : this.dead
         ? 0.55
         : 1;
 
     this.sprite.setAlpha(baseAlpha);
+    this.locomotionBlend.setVisible(a.poseFade > 0 && this.flashTime <= 0);
+    if (this.locomotionBlend.visible) {
+      const transition = unit(a.poseFade / POSE_BLEND);
+      this.locomotionBlend.setPosition(this.sprite.x, this.sprite.y)
+        .setScale(sx, sy).setRotation(this.sprite.rotation).setAlpha(0.32 * transition * transition * baseAlpha);
+    }
     if (this.flashTime <= 0 && !this.isStunned() && !this.isSlowed()) {
       this.sprite.clearTint();
     }
 
     if (this.skinRig) {
       const camera = this.scene.cameras.main.worldView;
-      this.skinRig.update(motion, a.stride, strideLength, t, this.x >= camera.x - 180 && this.x <= camera.right + 180);
+      this.skinRig.update(motion, a.stride, strideLength, t, this.x >= camera.x - 180 && this.x <= camera.right + 180,
+        finisher ? undefined : travel, finisher);
     }
 
     if (this.skinId === "legendary" && !this.dead && this.flashTime <= 0) {
@@ -1138,8 +1446,11 @@ export class Hero extends Actor {
       this.blendSprite.setVisible(false);
     }
 
-    // 60FPS Procedural Energy Cape + Front/Back Armor Sub-Rig (Sprint Streaks, Thrusters, Visor Glint, Orbiting Motes)
-    this.drawProceduralRig(t, yOff, running, grounded);
+    this.ribbonStrength = this.dead || this.locked ? 0 : this.state === "dash" ? unit(speed / DASH_SPEED)
+      : this.state === "free" && !grounded ? 0.46 * Math.exp(-a.launchAge * 8) : 0;
+    const ribbonY = this.y - (this.locomotion?.style === "shadow" ? 68 : this.locomotion?.style === "furnace" ? 43 : 52);
+    this.travelRibbon.update(this.x, ribbonY, this.ribbonStrength, dt);
+    this.drawProceduralRig(t, yOff, grounded, ribbonY);
 
     const activeLight = motion.impact * 0.75 + motion.anticipation * 0.35;
     if (striking && !this.dead && activeLight > 0.12) {
@@ -1170,7 +1481,7 @@ export class Hero extends Actor {
   }
 
   /** Draws continuous 60FPS procedural sub-rig layers behind and in front of the sprite. */
-  private drawProceduralRig(t: number, yOff: number, running: boolean, grounded: boolean) {
+  private drawProceduralRig(t: number, yOff: number, grounded: boolean, ribbonY: number) {
     const back = this.energyScarf;
     const front = this.armorOverlayGfx;
     back.clear();
@@ -1194,21 +1505,15 @@ export class Hero extends Actor {
     back.fillStyle(accent, rimPulse);
     back.fillEllipse(this.x, GROUND_Y + 2, this.bodyW * 0.72 * hRatio, 4 * hRatio);
 
-    // 2. Aerodynamic Slipstream Wisps ONLY during high-speed Dash / Sweep / Overdrive (keeps normal walk grounded & natural!)
-    if (this.state === "dash" || this.state === "sweep" || this.overdriveTimer > 0) {
-      const spdRatio = this.state === "dash" || this.state === "sweep" ? 1.25 : 0.72;
-      for (const [kIdx, syOff] of [-36, -84, -128].entries()) {
-        const phase = (t * 8.6 + kIdx * 0.33) % 1;
-        const env = Math.sin(phase * Math.PI);
-        const streakLen = (20 + spdRatio * 28) * (0.55 + 0.45 * env);
-        const startX = this.x - dir * (18 + phase * 24);
-        const startY = this.y + syOff + yOff + Math.sin(t * 14 + kIdx) * 2;
-        back.lineStyle(1.6, kIdx % 2 === 0 ? light : main, 0.24 * env * Math.min(1, spdRatio));
-        back.beginPath();
-        back.moveTo(startX, startY);
-        back.lineTo(startX - dir * streakLen, startY + 1);
-        back.strokePath();
-      }
+    const style = this.locomotion?.style;
+    this.travelRibbon.draw(back, this.x, ribbonY, this.ribbonStrength, main, light, style);
+    if (style) this.locomotionCues.draw(back, style, this.pal);
+    else if (grounded && this.anim.landingAge < 0.23 && this.anim.landingPower > 0.22) {
+      const progress = this.anim.landingAge / 0.23;
+      const radius = this.bodyW * (0.48 + progress * 1.03) * (0.7 + this.anim.landingPower * 0.3);
+      const fade = this.anim.landingPower * (1 - progress) ** 2;
+      back.lineStyle(5, main, fade * 0.26).strokeEllipse(this.x, GROUND_Y - 2, radius, 7 + progress * 14);
+      back.lineStyle(1.45, light, fade * 0.72).strokeEllipse(this.x, GROUND_Y - 2, radius, 7 + progress * 14);
     }
 
     // 0. Guard / Super-Armor hexagonal shield shimmer
@@ -1258,6 +1563,7 @@ export class Hero extends Actor {
   override destroy() {
     this.skinRig?.destroy();
     this.blendSprite.destroy();
+    this.locomotionBlend.destroy();
     this.hexShield?.destroy();
     this.energyScarf.destroy();
     this.armorOverlayGfx.destroy();

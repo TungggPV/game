@@ -69,7 +69,7 @@ export class Enemy extends Actor {
 
   constructor(scene: GameScene, type: EnemyType, x: number, hpScale: number, profile?: EnemyDef) {
     const def = profile ?? ENEMIES[type];
-    const diff = getDifficultyModifiers(scene.mode === "operation" ? "normal" : undefined);
+    const diff = getDifficultyModifiers(scene.mode === "operation" || scene.mode === "echo" ? "normal" : undefined);
     const finalHpScale = hpScale * diff.hpMult;
     const scaledBody = { w: Math.round(def.body.w * 1.18), h: Math.round(def.body.h * 1.18) };
     const customArt = !!profile && hasTex(scene, profile.sprite);
@@ -94,6 +94,9 @@ export class Enemy extends Actor {
       this.maxPosture = this.posture = 1000;
     } else if (type === "archon_zero") {
       this.maxPosture = this.posture = 1500;
+    } else {
+      const guard = type === "aegis" ? 142 : type === "mutant" ? 118 : type === "drone" ? 94 : 77;
+      this.maxPosture = this.posture = guard;
     }
     this.afterimages = new AfterimageRingBuffer(scene, DEPTH.enemy - 1);
     this.enemyFxGfx = scene.add.graphics().setDepth(this.sprite.depth + 1).setBlendMode(Phaser.BlendModes.ADD);
@@ -119,6 +122,10 @@ export class Enemy extends Actor {
 
   get isBoss() {
     return this.def.type === "boss" || this.def.type === "archon_zero";
+  }
+
+  get attackIntent() {
+    return this.state === "windup" || this.state === "active" ? this.move : null;
   }
 
   makeElite(affixes?: EliteAffix[]) {
@@ -333,17 +340,24 @@ export class Enemy extends Actor {
 
     this.face(target, dt);
     const choice = this.cooldown <= 0 ? this.pickMove(dist, target) : null;
-    if (choice) {
+    if (choice && this.scene.combatSys.canCommit(this, choice)) {
       this.startWindup(choice, target);
       return;
     }
 
-    const preferred = this.def.type === "hunter" ? 330 : this.def.type === "aegis" ? 240 : this.isBoss ? 230 : 90;
+    const type = this.def.type;
+    const ranged = type === "hunter" || type === "sniper" || type === "drone";
+    const preferred = type === "sniper" ? 540 : type === "drone" ? 400 : type === "hunter" ? 350 : type === "aegis" ? 205 : this.isBoss ? 230 : 96;
     const speed = this.def.speed * speedMul;
+    if (choice && !ranged && dist < 158) {
+      this.state = "move";
+      this.vx = -Math.sign(dx || this.facing) * speed * 0.56;
+      return;
+    }
     if (dist > preferred + 20) {
       this.state = "move";
       this.vx = Math.sign(dx) * speed;
-    } else if (dist < preferred - 60 && (this.def.type === "hunter" || this.def.type === "aegis")) {
+    } else if (dist < preferred - 60 && (ranged || type === "aegis")) {
       this.state = "move";
       this.vx = -Math.sign(dx) * speed * 0.7;
     } else {
@@ -408,7 +422,7 @@ export class Enemy extends Actor {
     this.vx = 0;
     this.facing = target.x >= this.x ? 1 : -1;
     const fast = this.enraged ? 0.75 : 1;
-    const diff = getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined);
+    const diff = getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" ? "normal" : undefined);
     const windups: Record<Move, number> = {
       leap: 0.42, punch: 0.55, charge: 0.6, shoot: 0.55, bash: 0.45, slam: 0.95, beam: 1.05, whip: 0.6, summon: 0.6,
       explode: 1.2, snipe: 1.3, buff: 0.8, clone_cross: 0.85, dimension_slash: 1.25,
@@ -428,7 +442,7 @@ export class Enemy extends Actor {
   private release(target: Hero) {
     this.impulse(1.16, 0.88);
     this.clearTelegraph();
-    const d = Math.round(this.def.damage * getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined).damageMult);
+    const d = Math.round(this.def.damage * getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" ? "normal" : undefined).damageMult);
     switch (this.move) {
       case "leap":
         this.vx = this.facing * 720;
@@ -588,14 +602,14 @@ export class Enemy extends Actor {
       if (h.dead || this.moveHit.has(h)) continue;
       if (Phaser.Geom.Intersects.RectangleToRectangle(rect, h.bounds())) {
         this.moveHit.add(h);
-        this.scene.dealDamage(this, h, { damage: Math.round(this.def.damage * getDifficultyModifiers(this.scene.mode === "operation" ? "normal" : undefined).damageMult), dir: this.facing, knock: 420, launch: 300, color: 0xff3355 });
+        this.scene.dealDamage(this, h, { damage: Math.round(this.def.damage * getDifficultyModifiers(this.scene.mode === "operation" || this.scene.mode === "echo" ? "normal" : undefined).damageMult), dir: this.facing, knock: 420, launch: 300, color: 0xff3355 });
       }
     }
     if (this.move === "leap" && this.onGround && this.timer < 0.4) this.timer = 0;
   }
 
   /** Aegis and Aegis Prime shield blocks light frontal hits or absorbs shield HP. */
-  shieldFactor(hit: Hit) {
+  shieldFactor(hit: Hit): number {
     if (this.def.type === "aegis_prime" && this.shieldHp > 0) {
       this.shieldHp = Math.max(0, this.shieldHp - hit.damage);
       if (this.shieldHp <= 0) {
@@ -614,6 +628,15 @@ export class Enemy extends Actor {
   takeHit(hit: Hit) {
     if (this.state === "dying") return 0;
     return super.takeHit(hit);
+  }
+
+  juggle(lift: number) {
+    if (this.dead || this.flying || this.isBoss || this.def.type === "aegis_prime") return;
+    if (this.def.type === "aegis" && !this.isBroken()) return;
+    this.vy = Math.min(this.vy, -lift);
+    this.hitstun = Math.max(this.hitstun, 0.24);
+    this.clearTelegraph();
+    this.setState("hurt", 0);
   }
 
   protected onHurt(hit: Hit, dealt: number) {
@@ -832,7 +855,8 @@ export class Enemy extends Actor {
       broken: this.isBroken(),
       seed: this.hoverSeed,
     });
-    const flip = this.state === "windup" ? this.facing < 0 : a.turn < 0;
+    const direction = this.state === "windup" ? this.facing : a.turn;
+    const flip = direction * (this.customArt ? this.def.artFacing : 1) < 0;
     const anchor = this.customArt ? 0.5 : ENEMY_ART_ORIGIN_X[this.def.type];
     const turnCompression = 0.86 + Math.min(1, Math.abs(a.turn)) * 0.14;
     this.sprite

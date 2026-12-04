@@ -129,7 +129,7 @@ export class AfterimageRingBuffer {
       const snap = this.pool[i];
       const ghost = this.ghosts[i];
       if (!snap.active) {
-        ghost.setVisible(false);
+        if (ghost.visible) ghost.setVisible(false);
         continue;
       }
       snap.life -= dt;

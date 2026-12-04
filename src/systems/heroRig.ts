@@ -1,5 +1,7 @@
 import type Phaser from "phaser";
 import { unit, type HeroMotion } from "./heroMotion";
+import type { LocomotionPose } from "./heroLocomotion";
+import type { FinisherPose } from "./finisherCinematics";
 
 type RigProfile = {
   kind: "blade" | "gauntlet" | "scythe";
@@ -112,7 +114,7 @@ export class HeroRig {
     sprite.setVisible(false);
   }
 
-  update(motion: HeroMotion, phase: number, strideLength: number, t: number, shown: boolean) {
+  update(motion: HeroMotion, phase: number, strideLength: number, t: number, shown: boolean, travel?: LocomotionPose, finisher?: FinisherPose) {
     const sprite = this.sprite;
     this.mesh.setVisible(shown && sprite.alpha > 0).setActive(shown && sprite.alpha > 0);
     if (!this.mesh.visible) return;
@@ -122,31 +124,41 @@ export class HeroRig {
     const artRatio = height / width;
     const rear = bootMotion(frac(phase + 0.5));
     const lead = bootMotion(frac(phase));
-    const stride = Math.min(0.27, strideLength * STANCE / Math.max(1, sprite.displayWidth) * 0.50) * run;
+    const stripe = travel?.stance ?? STANCE;
+    const stride = Math.min(0.27, strideLength * stripe / Math.max(1, sprite.displayWidth) * 0.50);
     const gait = Math.sin(phase * Math.PI * 2);
     const lean = motion.lean * (sprite.flipX ? -1 : 1);
     const swing = (attack ? (impact * 0.78 - anticipation * 0.46) * strikeDirection : -anticipation * 0.28 + impact * 0.36)
-      * swingPower + dash * 0.24;
+      * swingPower + (travel?.weapon ?? dash * 0.24) + (finisher?.weapon ?? 0);
     const c = Math.cos(swing), s = Math.sin(swing);
-    const flutter = Math.sin(t * 6) * 0.012 + run * 0.055 + dash * 0.11;
+    const flutter = Math.sin(t * 6) * 0.012 + (travel?.cloth ?? run * 0.055 + dash * 0.11);
+    const sway = travel ? travel.strideLean + travel.lean * 0.22 : gait * run * 0.026 + dash * 0.12;
+    const guardDrive = finisher?.guard ?? travel?.guard ?? gait * run * 0.065;
+    const poseDip = (travel?.bodyDip ?? 0) * 0.32;
 
     for (const point of this.points) {
       const { u, v, leg, lead: front, cloth, weapon, torso, guard } = point;
       let x = u, y = v;
-      const stepX = rear.x * (1 - front) + lead.x * front;
-      const stepY = rear.y * (1 - front) + lead.y * front;
       const boot = leg * (1 - cloth * clothSize * (1 - leg) * 0.68) * (1 - weapon * 0.63);
-      x += boot * (stepX * stride + (front - 0.5) * (dash * 0.35 + ascension * 0.22 + landing * 0.04 + collapse * 0.11));
-      y -= boot * (stepY * run * 0.14 + (ascension * 0.23 + apex * 0.10) * (0.38 + 0.62 * front) + launch * 0.06);
+      if (travel) {
+        x += boot * stride * (travel.rearX * (1 - front) + travel.leadX * front);
+        y -= boot * (travel.rearY * (1 - front) + travel.leadY * front);
+      } else {
+        const stepX = rear.x * (1 - front) + lead.x * front;
+        const stepY = rear.y * (1 - front) + lead.y * front;
+        x += boot * (stepX * stride * run + (front - 0.5) * (dash * 0.35 + ascension * 0.22 + landing * 0.04 + collapse * 0.11));
+        y -= boot * (stepY * run * 0.14 + (ascension * 0.23 + apex * 0.10) * (0.38 + 0.62 * front) + launch * 0.06);
+      }
+      if (finisher) x += boot * (front - 0.5) * finisher.stance;
       y += boot * fall * (1 - front) * 0.023;
-      x += (lean * 0.40 + gait * run * 0.026 + dash * 0.12 + impact * (cast ? -0.044 : 0.05) - hurt * 0.06) * torso;
-      y += (landing * 0.044 + hurt * 0.03 + Math.cos(t * 3.1) * 0.005) * torso;
-      x += (gait * run * -0.052 + anticipation * 0.045 - dash * 0.045) * guard;
-      y += (gait * run * 0.065 + impact * 0.025 - apex * 0.045) * guard;
+      x += (lean * 0.40 + sway + impact * (cast ? -0.044 : 0.05) - hurt * 0.06) * torso;
+      y += (landing * 0.044 + poseDip + hurt * 0.03 + Math.cos(t * 3.1) * 0.005) * torso;
+      x += (-guardDrive * 0.80 + anticipation * 0.045 - dash * 0.045) * guard;
+      y += (guardDrive + impact * 0.025 - apex * 0.045) * guard;
 
       const localX = u - shoulder[0];
       const localY = (v - shoulder[1]) * artRatio;
-      x += (localX * c - localY * s - localX + (attack ? impact * 0.1 : impact * -0.03) - anticipation * 0.04) * weapon;
+      x += (localX * c - localY * s - localX + (attack ? impact * 0.1 : impact * -0.03) - anticipation * 0.04 + (finisher?.reach ?? 0)) * weapon;
       y += ((localY * c + localX * s - localY) / artRatio - (cast ? anticipation * 0.08 : 0) + gait * run * 0.031) * weapon;
       x -= (flutter + impact * 0.055) * cloth * clothSize;
       y += (Math.sin(t * 7.8 + v * 6) * 0.015 + fall * -0.05 + anticipation * 0.02 + dash * 0.025) * cloth * clothSize;

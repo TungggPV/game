@@ -5,6 +5,7 @@ export const ACTIONS: Action[] = ["left", "right", "jump", "dash", "basic", "ski
 
 export interface Controls {
   poll(): void;
+  axisX(): number;
   down(action: Action): boolean;
   just(action: Action): boolean;
 }
@@ -37,12 +38,15 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
 // ---- Touch (Virtual thumbstick + curved action pad in index.html, P1 only) ----
 const touchHeld = new Set<string>();
 const touchPressed = new Set<string>();
+let touchAxis = 0;
+let stickJumpHeld = false;
 const buttonPointers = new Map<number, { action: string; button: HTMLButtonElement }>();
 let resetTouchInputFn: (() => void) | null = null;
 
 export type TouchHudSync = {
   accentHex: string;
   energy: number;
+  ultimateReady: boolean;
   skill1Cd: number;
   skill1Max: number;
   skill2Cd: number;
@@ -114,11 +118,6 @@ export const bindTouchControls = () => {
 
   const setStickDir = (next: "left" | "right" | null) => {
     if (stickDir === next) return;
-    if (stickDir) touchHeld.delete(stickDir);
-    if (next) {
-      touchHeld.add(next);
-      touchPressed.add(next);
-    }
     stickDir = next;
     stick?.classList.toggle("dir-left", next === "left");
     stick?.classList.toggle("dir-right", next === "right");
@@ -127,46 +126,47 @@ export const bindTouchControls = () => {
   const resetStick = () => {
     stickPointerId = null;
     stickJumpLatched = false;
+    stickJumpHeld = false;
+    touchAxis = 0;
     setStickDir(null);
     if (knob) knob.style.transform = "translate3d(0px, 0px, 0px)";
     stick?.classList.remove("is-active", "dir-left", "dir-right", "dir-up");
   };
 
   if (stick && knob) {
-    const RADIUS = 42;
-    const DEADZONE_X = 12;
-    const JUMP_Y = -30;
-    const JUMP_RELEASE_Y = -14;
-
     const updateStick = (clientX: number, clientY: number) => {
       const rect = stick.getBoundingClientRect();
+      const radius = Math.min(42, rect.width * 0.39);
+      if (radius <= 0) return;
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       let dx = clientX - cx;
       let dy = clientY - cy;
       const dist = Math.hypot(dx, dy);
-      if (dist > RADIUS && dist > 0) {
-        const scale = RADIUS / dist;
+      if (dist > radius) {
+        const scale = radius / dist;
         dx *= scale;
         dy *= scale;
       }
       knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
-      if (dx < -DEADZONE_X) setStickDir("left");
-      else if (dx > DEADZONE_X) setStickDir("right");
-      else setStickDir(null);
+      const horizontal = dx / radius;
+      const deadZone = stickDir ? 0.19 : 0.25;
+      const travel = Math.max(0, (Math.abs(horizontal) - deadZone) / (1 - deadZone));
+      touchAxis = Math.sign(horizontal) * travel * (0.58 + travel * 0.42);
+      setStickDir(touchAxis < 0 ? "left" : touchAxis > 0 ? "right" : null);
 
-      if (dy < JUMP_Y) {
+      if (dy < -radius * 0.72) {
         stick.classList.add("dir-up");
         if (!stickJumpLatched) {
           stickJumpLatched = true;
           touchPressed.add("jump");
-          touchHeld.add("jump");
+          stickJumpHeld = true;
         }
-      } else if (dy > JUMP_RELEASE_Y) {
+      } else if (dy > -radius * 0.32) {
         stick.classList.remove("dir-up");
         if (stickJumpLatched) {
           stickJumpLatched = false;
-          touchHeld.delete("jump");
+          stickJumpHeld = false;
         }
       }
     };
@@ -193,7 +193,6 @@ export const bindTouchControls = () => {
 
     const endStick = (e: PointerEvent) => {
       if (e.pointerId !== stickPointerId) return;
-      touchHeld.delete("jump");
       resetStick();
     };
 
@@ -261,7 +260,7 @@ export const syncTouchHud = (state: TouchHudSync) => {
       lastEnergyPct = rounded;
       touchUltBtn.style.setProperty("--energy-pct", pct.toFixed(2));
     }
-    const ready = state.energy >= 100;
+    const ready = state.ultimateReady;
     if (ready !== lastUltReady) {
       lastUltReady = ready;
       touchUltBtn.classList.toggle("is-ready", ready);
@@ -315,7 +314,15 @@ export class PlayerControls implements Controls {
   }
 
   down(a: Action) {
-    return this.keys[a].some((k) => k.isDown) || (this.index === 0 && touchHeld.has(a));
+    return this.keys[a].some((k) => k.isDown)
+      || (this.index === 0 && (touchHeld.has(a) || (a === "jump" && stickJumpHeld)));
+  }
+
+  axisX() {
+    const left = this.down("left");
+    const right = this.down("right");
+    if (left || right) return Number(right) - Number(left);
+    return this.index === 0 ? touchAxis : 0;
   }
 
   just(a: Action) {
@@ -369,6 +376,10 @@ export class BotControls implements Controls {
 
   down(action: Action): boolean {
     return this.held.has(action);
+  }
+
+  axisX() {
+    return Number(this.held.has("right")) - Number(this.held.has("left"));
   }
 
   just(action: Action): boolean {

@@ -1,4 +1,5 @@
 import { loadBest } from "../config/constants";
+import type { EchoDifficulty } from "../config/echo";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
 
 type OperationRecord = { clears: number; bestTime: number; medal: Medal; trophy?: true };
@@ -23,6 +24,9 @@ export type Progress = {
   endlessLeaderboard: EndlessScore[];
   dailyRecord: { date: string; score: number };
   riftRecord: { score: number; wave: number; clears: number };
+  forgeRecord: { score: number; wave: number; clears: number };
+  echoRecord: { score: number; wave: number; clears: number };
+  echoNightmareRecord: Progress["echoRecord"];
   operationRecords: Partial<Record<OperationId, OperationRecord>>;
   nightmareRecords: Partial<Record<OperationId, OperationRecord>>;
   expeditionRecords: Record<string, ExpeditionRecord>;
@@ -58,6 +62,9 @@ const DEFAULT_PROGRESS: Progress = {
   endlessLeaderboard: [],
   dailyRecord: { date: "", score: 0 },
   riftRecord: { score: 0, wave: 0, clears: 0 },
+  forgeRecord: { score: 0, wave: 0, clears: 0 },
+  echoRecord: { score: 0, wave: 0, clears: 0 },
+  echoNightmareRecord: { score: 0, wave: 0, clears: 0 },
   operationRecords: {},
   nightmareRecords: {},
   expeditionRecords: {},
@@ -86,6 +93,9 @@ export const loadProgress = (): Progress => {
           endlessLeaderboard: Array.isArray(parsed.endlessLeaderboard) ? parsed.endlessLeaderboard : [],
           dailyRecord: parsed.dailyRecord && typeof parsed.dailyRecord === "object" ? parsed.dailyRecord : { date: "", score: 0 },
           riftRecord: { ...DEFAULT_PROGRESS.riftRecord, ...parsed.riftRecord },
+          forgeRecord: { ...DEFAULT_PROGRESS.forgeRecord, ...parsed.forgeRecord },
+          echoRecord: { ...DEFAULT_PROGRESS.echoRecord, ...parsed.echoRecord },
+          echoNightmareRecord: { ...DEFAULT_PROGRESS.echoNightmareRecord, ...parsed.echoNightmareRecord },
           operationRecords: { ...parsed.operationRecords },
           nightmareRecords: { ...parsed.nightmareRecords },
           expeditionRecords: { ...parsed.expeditionRecords },
@@ -208,6 +218,29 @@ export function saveExpeditionRecord(id: string, sectors: number, score: number,
     bestScore: Math.max(previous?.bestScore ?? 0, score),
   };
   return saveProgress({ expeditionRecords: { ...progress.expeditionRecords, [id]: record } });
+}
+
+export function saveForgeRecord(wave: number, score: number, wonFinal: boolean) {
+  const previous = loadProgress().forgeRecord;
+  return saveProgress({ forgeRecord: {
+    wave: Math.max(previous.wave, wave),
+    score: Math.max(previous.score, score),
+    clears: previous.clears + Number(wonFinal),
+  } });
+}
+
+export function getEchoRecord(progress: Progress, difficulty: EchoDifficulty) {
+  return difficulty === "nightmare" ? progress.echoNightmareRecord : progress.echoRecord;
+}
+
+export function saveEchoRecord(wave: number, score: number, won: boolean, difficulty: EchoDifficulty) {
+  const previous = getEchoRecord(loadProgress(), difficulty);
+  const key = difficulty === "nightmare" ? "echoNightmareRecord" : "echoRecord";
+  return saveProgress({ [key]: {
+    wave: Math.max(previous.wave, wave),
+    score: Math.max(previous.score, score),
+    clears: previous.clears + Number(won),
+  } });
 }
 
 export function recordFieldRun(

@@ -753,7 +753,15 @@ export class Fx {
     this.scene.tweens.add({ targets: cut, scaleY: 0.08, alpha: 0, duration: duration + 35, onComplete: () => cut.destroy() });
   }
 
+  private finisherCameraActive = false;
+
+  setFinisherCameraActive(active: boolean) {
+    this.finisherCameraActive = active;
+    if (active) this.scene.tweens.killTweensOf(this.scene.cameras.main);
+  }
+
   zoomPunch(amount = 0.04, duration = 160) {
+    if (this.finisherCameraActive) return;
     const cam = this.scene.cameras.main;
     this.scene.tweens.killTweensOf(cam);
     cam.setZoom(1 + amount);

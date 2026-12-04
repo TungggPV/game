@@ -17,7 +17,8 @@ Deploy Vercel: framework Vite, build `npm run build`, output `dist` (đã cấu 
 ## Chế độ
 
 - **Chiến dịch** — Thành Phố Neon → Phòng Thí Nghiệm Ngầm → Pháo Đài Dung Nham → Quỹ Đạo Tan Vỡ → Lõi Hư Không.
-  Mỗi màn có ba đợt. Tiến sang khu kế tiếp khi HUD hiện “TIẾN LÊN”.
+- **Lò Cộng Hưởng** — Chọn ở sảnh hoặc dùng `?mode=forge`. Sau mỗi đợt, vào cổng trái để chốt xu hoặc cổng phải để nâng nhiệt. Nếu gục trước khi chốt, bạn mất xu của lượt đó. Đợt 4 có Titan Hỏa Lõi ba pha.
+  Mỗi màn có ba đợt. Một số đợt yêu cầu chiếm trạm, cắm lõi vào ổ hoặc nạp bộ điều tần. Nếu dọn hết địch trước khi nạp đủ, có thể dùng trạm dự phòng. Tiến sang khu kế tiếp khi HUD hiện “TIẾN LÊN”.
 - **Đồng đội** — Hai người cùng vượt chiến dịch. Người gục ngã tự hồi sinh sau 8 giây nếu đồng đội còn sống.
 - **Đối kháng** — Đấu với người chơi khác hoặc bot. Mỗi hiệp 99 giây, thắng hai hiệp để kết thúc trận.
 - **Vô tận**, **Liên đấu trùm** và **Hằng ngày** — Các thử thách riêng, chọn trực tiếp từ sảnh.
@@ -49,6 +50,25 @@ Trên điện thoại có nút cảm ứng cho P1. Lướt đúng lúc quái tun
 và mở một cửa sổ phản kích ngắn. Đòn đánh thường trúng mục tiêu trong cửa sổ này
 gây thêm sát thương và phá thế mạnh hơn.
 
+Trong PvE, J, K và L để lại các ấn riêng trên từng địch. Đổi loại đòn để **Bẻ Mạch**.
+**J + K** mở giáp, **J + L** trả năng lượng và rút hồi lướt, **K + L** dội sát thương sang địch gần đó.
+Né hoàn hảo, đỡ chuẩn hoặc phản đạn cường hóa cặp kế tiếp. Có thể bấm **J khi đang lướt** để lao chém hoặc nối **K/L** ngay sau khi tung chiêu.
+
+Trong PvE, kích hoạt đủ cả ba cặp trong 12 giây để nạp **Cộng Hưởng**. Trong 8 giây tiếp theo, **Lướt** phát xung sát thương và giảm 1,15 giây hồi hai chiêu, hoặc dùng **Tuyệt kỹ** để tăng 22% sát thương gốc. Ba vạch dưới hướng dẫn Bẻ Mạch hiển thị các ấn đã thu.
+
+Cuối mỗi màn Chiến dịch có một boss ba pha. Đọc cặp Bẻ Mạch và dấu báo dưới thanh máu boss.
+Vùng xanh che chắn khỏi đòn phủ sàn. Với đòn quét thấp, có thể nhảy qua vùng báo đòn.
+
+| Boss | Cách phản công |
+|---|---|
+| Neon Warden | Dùng **J + L** để tháo giáp và tấn công lõi. |
+| Aegis Prime | Dùng **J + K**. Pha 2 và 3 có hai lớp khiên. Cặp được cường hóa sau một lần phòng thủ chuẩn phá hai lớp trong một lượt. |
+| Abyssal Colossus | Dùng **K + L** khi boss đang nạp đòn để phá lò nung. |
+| Orbit Warden | Ra **L rồi J** trong nhịp nạp đầu để cắt neo trọng lực. |
+| Archon Zero | Ngắt tuyệt kỹ bằng **J + K**, **J + L**, rồi **K + L** tương ứng ba pha. |
+
+Để vào thẳng một trận thử, dùng `?mode=campaign-boss&boss=neon-warden`. Các mã còn lại là `aegis-prime`, `abyssal-colossus`, `orbit-warden` và `archon-zero`.
+
 Trong menu tạm dừng có hai mức hiệu ứng **Đầy đủ** và **Tối ưu**. Cả hai đều giữ dấu báo đòn.
 
 Ở sảnh, nhấn **C** để đổi giáp cho chiến binh đang chọn, hoặc mở **Chọn giáp** để xem từng bộ.
@@ -56,8 +76,12 @@ Nova Blade có **Nguyệt Kiếm Bạc**, Crimson Flare có **Giáp Lò Lam Hỏ
 Mỗi bộ có màn tung và hiệu ứng tuyệt kỹ riêng. Trong Võ đường, **F5** đổi giáp và **F2** bật năng lượng vô hạn để thử chiêu bằng **U**.
 
 Trong Võ đường, dùng **1 / 2 / 3** hoặc các thẻ dưới sân để chọn nhanh Nova Blade, Crimson Flare hoặc Void Reaper
-với bộ giáp mới. Chọn **Cận chiến**, **Tầm xa** hoặc **Phản xạ né** để đặt lại cự ly và hành vi của bia.
+với bộ giáp mới. Chọn **Cận chiến**, **Trên không**, **Tầm xa** hoặc **Phản xạ né** để đặt lại cự ly và hành vi của bia.
 Phím **R** đặt lại lượt hiện tại. Kỷ lục combo theo bộ giáp được giữ khi bạn đổi lượt trong cùng buổi tập.
+
+Ở bài **Trên không**, cả ba skin bắt đầu với đủ năng lượng. Nhảy bằng **W**, bấm **J** ba lần theo nhịp trúng, rồi nối **U**.
+Có thể mở bằng **F → J trúng → W** để hất bia lên trước ba đòn trên không. Link vào thẳng bài tập dùng `?mode=training&drill=aerial&skin=moonsteel`, `tideforge` hoặc `bloodmoon` ở tham số `skin`.
+Thử **W → J → K → L → U** hoặc đảo **L/K**. Mỗi chiêu có biến thể trên không theo bộ giáp. Khi trúng đủ ba đòn, phần năng lượng đã dùng cho K/L trong chuỗi được trừ vào chi phí của cú U nối tiếp.
 
 ## Anh hùng
 

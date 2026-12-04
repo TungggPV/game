@@ -89,6 +89,20 @@ export function paintStageMid(c: Brush, id: ArenaThemeId) {
       }
       break;
 
+    case "forge":
+      for (let x = 42; x < MID_WIDTH; x += 192) {
+        const y = floor - 26;
+        glow(c, x + 55, y, 76, 30, bloom);
+        polygon(c, [[x, floor], [x + 21, y - 12], [x + 103, y - 12], [x + 136, floor]], edge);
+        line(c, [[x + 5, floor - 1], [x + 23, y - 10], [x + 102, y - 10], [x + 131, floor - 2]], metal, 2);
+        for (let slot = 0; slot < 4; slot++) {
+          c.fillStyle = slot === 0 ? "#8eece4" : accent;
+          c.fillRect(x + 32 + slot * 17, y, 10, 3);
+        }
+      }
+      line(c, [[0, floor - 1], [MID_WIDTH, floor - 1]], metal, 3);
+      break;
+
     case "lava":
       for (let x = 84; x < MID_WIDTH; x += 256) {
         const y = floor - 101;

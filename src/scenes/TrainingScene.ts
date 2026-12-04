@@ -5,6 +5,7 @@ import { getHeroSkinDisplay, getHeroSkins, setSelectedSkin, SIGNATURE_SKINS } fr
 import type { Actor, Hit } from "../entities/Actor";
 import { ARMOR_CORES, type CoreLoadoutEntry, CORE_FAMILIES, CORE_RANK_LABEL, coreArtKey, coreRankText, heroCores, nextCoreRank, RARITY_COLORS } from "../systems/armorCores";
 import { Enemy } from "../entities/Enemy";
+import { aerialChain } from "../systems/aerialCombo";
 import { isMobileUi, setSceneFlag, setTouchOverlayHidden } from "../systems/controls";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
@@ -15,6 +16,7 @@ import { GameScene, type GameData } from "./GameScene";
 type HitRecord = { time: number; damage: number };
 type TrainingData = Partial<GameData> & {
   heroId?: string;
+  dojoDrill?: DojoDrill;
   training?: {
     drill: DojoDrill;
     dummyType: EnemyType;
@@ -64,6 +66,8 @@ export class TrainingScene extends GameScene {
   private coreModal?: Phaser.GameObjects.Container;
   private dummyAttackBtn?: Button;
   private infiniteEnergyBtn?: Button;
+  private dojoHud!: Phaser.GameObjects.Layer;
+  private dojoCamera!: Phaser.Cameras.Scene2D.Camera;
 
   constructor() {
     super("training");
@@ -75,7 +79,7 @@ export class TrainingScene extends GameScene {
     this.dummy = undefined;
     this.dummyType = training?.dummyType ?? "mutant";
     this.dummyTypeIndex = this.dummyTypes.indexOf(this.dummyType);
-    this.drillId = training?.drill ?? "combo";
+    this.drillId = training?.drill ?? data?.dojoDrill ?? "combo";
     this.dummyAttack = training?.dummyAttack ?? false;
     this.dummyAttackTimer = 1.8;
     this.infiniteEnergy = training?.infiniteEnergy ?? false;
@@ -105,9 +109,10 @@ export class TrainingScene extends GameScene {
     this.setupDojoArena();
     this.warning = this.add.graphics().setDepth(DEPTH.shadow + 2);
     this.spawnTrainingDummy();
+    if (this.drillId === "aerial") this.heroes[0].energy = 100;
     this.drawDrillMarkers();
     for (const { core, rank } of this.trainingCores) this.heroes[0].coreEffects.equip(core, rank);
-    this.setupTrainingUI();
+    this.setupDojoHud();
     this.updateShortcutText();
     this.bindShortcuts();
     this.unlockTrainingAudio();
@@ -189,6 +194,21 @@ export class TrainingScene extends GameScene {
     }
   }
 
+  private setupDojoHud() {
+    const world = new Set(this.children.getChildren());
+    this.setupTrainingUI();
+    this.dojoHud = this.add.layer(this.children.getChildren().filter((object) => !world.has(object)));
+    this.cameras.main.ignore(this.dojoHud);
+    const camera = this.cameras.add(0, 0, GAME_WIDTH, GAME_HEIGHT, false, "dojoHud");
+    this.dojoCamera = camera;
+    camera.ignore([...world]);
+    const hideWorldObject = (object: Phaser.GameObjects.GameObject) => camera.ignore(object);
+    this.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, hideWorldObject);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, hideWorldObject);
+    });
+  }
+
   private setupTrainingUI() {
     const mobile = isMobileUi();
     // Back Button: top-left below Hero HUD on mobile so it clears #touchStick, bottom-left on desktop
@@ -232,6 +252,13 @@ export class TrainingScene extends GameScene {
     this.ultimatePreview = text(this, 670, 169, "", 12, "#eaf5f7", "700")
       .setWordWrapWidth(440).setAlign("center").setOrigin(0.5);
     this.dojoPanel = new DojoPanel(this, (index) => this.selectKit(index), (drill) => this.selectDrill(drill), () => this.restartPractice());
+    if (this.drillId === "aerial") {
+      const usesChain = aerialChain(this.heroes[0].skinId);
+      const hint = !usesChain ? "Chọn một trong ba skin ở dưới để tập combo trên không"
+        : mobile ? "NHẢY → ĐÁNH → 1 → 2 → TUYỆT KỸ  ·  ĐẢO 1 VÀ 2 ĐỂ ĐỔI ĐÒN KẾT"
+        : "NHẢY W  ·  J → K → L → U  /  J → L → K → U";
+      text(this, 670, 239, hint, 12, "#ffdfa9", "800").setOrigin(0.5).setStroke("#0b1420", 3);
+    }
     this.refreshTrainingSkin();
     this.maxComboDamage = this.records.get(this.recordKey()) ?? 0;
 
@@ -468,6 +495,12 @@ export class TrainingScene extends GameScene {
       text(this, 76, 666, `Trang ${this.corePage + 1}/${pages}  ·  ${hero.equippedCores.length} lõi đã lắp`, 14, "#a9bed0", "700").setOrigin(0, 0.5),
     ]);
 
+    const showInHud = (object: Phaser.GameObjects.GameObject) => {
+      object.cameraFilter &= ~this.dojoCamera.id;
+      if (object instanceof Phaser.GameObjects.Container) object.list.forEach(showInHud);
+    };
+    this.dojoHud.add(root);
+    showInHud(root);
     this.coreModal = root;
   }
 

@@ -1,9 +1,13 @@
 import Phaser from "phaser";
 import { STAGE_POWER } from "../config/content";
 import type { Actor, Hit } from "../entities/Actor";
+import { CampaignBoss } from "../entities/CampaignBoss";
 import { Enemy } from "../entities/Enemy";
 import { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
+import { CombatFlow } from "./CombatFlow";
+import { EchoWarden } from "./EchoRun";
+import type { EnemyMove } from "./enemyMotion";
 import { PALETTE, type Palette } from "./Fx";
 import { unlockEntry } from "./progress";
 import { sfx } from "./sfx";
@@ -29,6 +33,7 @@ const STYLE_TIERS = [
 ] as const;
 
 export class CombatSystem {
+  readonly flow: CombatFlow;
   combo = 0;
   peakCombo = 0;
   comboTimer = 0;
@@ -37,9 +42,12 @@ export class CombatSystem {
   styleIdle = 0;
   lastStyleTag = "";
 
-  constructor(private scene: GameScene) {}
+  constructor(private scene: GameScene) {
+    this.flow = new CombatFlow(scene);
+  }
 
   update(dt: number) {
+    this.flow.update(dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
@@ -59,6 +67,7 @@ export class CombatSystem {
   }
 
   clear() {
+    this.flow.clear();
     this.combo = 0;
     this.comboTimer = 0;
     this.hitstop = 0;
@@ -108,8 +117,23 @@ export class CombatSystem {
     return this.scene.heroes;
   }
 
+  canCommit(enemy: Enemy, move: EnemyMove) {
+    if (enemy.isBoss || enemy.def.type === "aegis_prime" || move === "buff") return true;
+    const ranged = move === "shoot" || move === "snipe";
+    const slots = this.scene.mode === "coop" ? 2 : ranged || this.scene.stageIndex < 2 ? 1 : 2;
+    let active = 0;
+    for (const other of this.scene.enemies) {
+      if (other === enemy || other.dead || other.isBoss || other.def.type === "aegis_prime") continue;
+      const intent = other.attackIntent;
+      if (!intent || intent === "buff") continue;
+      if ((intent === "shoot" || intent === "snipe") === ranged && ++active >= slots) return false;
+    }
+    return true;
+  }
+
   paletteFor(actor: Actor | undefined): Palette {
     if (actor instanceof Hero) return actor.activePal;
+    if (actor instanceof CampaignBoss) return actor.profile.palette;
     if (actor instanceof Enemy && actor.isBoss) return PALETTE.boss;
     return PALETTE.enemy;
   }
@@ -118,7 +142,7 @@ export class CombatSystem {
     if (target.maxPosture <= 0 || target.isBroken()) return;
     target.posture = Math.max(0, target.posture - amount);
     if (target.posture <= 0) {
-      target.brokenTimer = 3.5;
+      target.brokenTimer = target instanceof Enemy && !target.isBoss && target.def.type !== "aegis_prime" ? 1.65 : 3.5;
       if (target instanceof Enemy) this.addStyle(120, "break");
       sfx.break();
       voice.playAnnouncer("break");
@@ -132,7 +156,7 @@ export class CombatSystem {
     }
   }
 
-  private handleElementalReaction(attacker: Hero, target: Actor, element: "pyro" | "cryo" | "electro" | "geo" | "void") {
+  private handleElementalReaction(attacker: Hero, target: Actor, element: "pyro" | "cryo" | "electro" | "geo" | "void", campaignPrelude?: Hit["campaignPrelude"]) {
     if (!target.elementalStatus) {
       target.elementalStatus = element;
       target.elementalStatusTimer = 4.5;
@@ -153,7 +177,7 @@ export class CombatSystem {
 
     // 1. Quá Tải (Pyro + Electro)
     if ((prev === "pyro" && element === "electro") || (prev === "electro" && element === "pyro")) {
-      this.scene.explode(attacker, target.cx, target.cy, 140, { damage: 70 * attacker.coreEffects.reactionDamage, dir: 1, knock: 450, color: 0xff6a1a });
+      this.scene.explode(attacker, target.cx, target.cy, 140, { damage: 70 * attacker.coreEffects.reactionDamage, dir: 1, knock: 450, color: 0xff6a1a, campaignPrelude });
       this.scene.fx.label(target.cx, target.y - target.bodyH - 45, "QUÁ TẢI!", "#ff6a1a");
       sfx.reaction();
       voice.playAnnouncer("reaction");
@@ -163,7 +187,7 @@ export class CombatSystem {
     // 2. Siêu Dẫn (Cryo + Electro)
     if ((prev === "cryo" && element === "electro") || (prev === "electro" && element === "cryo")) {
       target.applyStatus({ kind: "slow", time: 6 });
-      this.scene.dealDamage(attacker, target, { damage: 50 * attacker.coreEffects.reactionDamage, dir: 1, color: 0x9fe8ff });
+      this.scene.dealDamage(attacker, target, { damage: 50 * attacker.coreEffects.reactionDamage, dir: 1, color: 0x9fe8ff, campaignPrelude });
       this.scene.fx.shockRing(target.cx, target.cy, 140, 0x9fe8ff);
       this.scene.fx.label(target.cx, target.y - target.bodyH - 45, "SIÊU DẪN!", "#9fe8ff");
       sfx.reaction();
@@ -174,7 +198,7 @@ export class CombatSystem {
     // 3. Tan Chảy (Pyro + Cryo)
     if ((prev === "pyro" && element === "cryo") || (prev === "cryo" && element === "pyro")) {
       this.scene.fx.flashCore(target.cx, target.cy, 1.8, 220);
-      this.scene.dealDamage(attacker, target, { damage: 95 * attacker.coreEffects.reactionDamage, dir: 1, color: 0xffe45c });
+      this.scene.dealDamage(attacker, target, { damage: 95 * attacker.coreEffects.reactionDamage, dir: 1, color: 0xffe45c, campaignPrelude });
       this.scene.fx.label(target.cx, target.y - target.bodyH - 45, "TAN CHẢY!", "#ffe45c");
       sfx.reaction();
       voice.playAnnouncer("reaction");
@@ -199,11 +223,17 @@ export class CombatSystem {
       this.scene.onPerfectDodge(target);
     }
     if (target.dead || target.invuln > 0) return 0;
+    const counter = hit.campaignFinisher;
+    if (counter && target === counter.target && attacker instanceof Hero && this.scene.phase === "fight") {
+      const report = counter.target.onAerialFinisher(attacker, counter);
+      if (report) this.flow.reportBossFinisher(attacker, report);
+    }
     let damage = hit.damage;
     let crit = false;
     if (attacker instanceof Hero) {
       damage *= attacker.def.power * attacker.mods.damage;
       damage *= attacker.coreEffects.outgoingDamage(this.combo);
+      if (target instanceof Enemy && this.flow.exposed(target)) damage *= 1.18;
       if (hit.shatterBonus && (target.isSlowed() || target.isStunned())) {
         damage *= 1.5;
         this.scene.fx.shards(target.cx, target.cy, PALETTE.cryo, 12, 560);
@@ -234,7 +264,7 @@ export class CombatSystem {
       if (target.isElite && target.affixes.includes("teleporter") && Math.random() < 0.28) {
         target.doTeleport();
       }
-      const shield = target.shieldFactor(hit);
+      const shield = this.flow.exposed(target) ? 1 : target.shieldFactor(hit);
       if (shield < 1) {
         blocked = true;
         damage *= shield;
@@ -249,6 +279,10 @@ export class CombatSystem {
 
     const bossWasBroken = target instanceof Enemy && target.isBoss && target.isBroken();
     const dealt = target.takeHit({ ...hit, damage, knock, source: attacker });
+    if (this.scene.echo && attacker instanceof Hero && target instanceof Enemy && (hit.flow || hit.echoImprint) &&
+      (dealt > 0 || (target instanceof EchoWarden && target.railShielded))) {
+      this.scene.echo.onContact(attacker, target, hit.flow?.key ?? "U");
+    }
     if (dealt <= 0) return 0;
 
     // Posture reduction & bespoke combat markers
@@ -269,7 +303,7 @@ export class CombatSystem {
       } else if (target.ionMarkTimer > 0 && attacker.def.element === "plasma" && !target.dead) {
         target.ionMarkTimer = 0;
         const bonus = Math.max(12, Math.round(18 * attacker.def.power * attacker.mods.damage));
-        target.takeHit({ damage: bonus, dir: hit.dir, knock: 90, color: 0x35f6ff, source: attacker });
+        target.takeHit({ damage: bonus, dir: hit.dir, knock: 90, color: 0x35f6ff, source: attacker, campaignPrelude: hit.campaignPrelude });
         this.scene.fx.impactBurst(target.cx, target.cy, PALETTE.plasma, 0.95);
         this.scene.fx.lightning(attacker.cx, attacker.cy, target.cx, target.cy, 0x9ff8ff, 1.15, 1, 160);
         this.scene.fx.number(target.cx, target.y - target.bodyH - 36, bonus, 0x35f6ff, true);
@@ -279,7 +313,7 @@ export class CombatSystem {
       const heroElem = attacker.def.element;
       const mappedElem: "pyro" | "cryo" | "electro" | "geo" | "void" =
         heroElem === "fire" ? "pyro" : heroElem === "volt" ? "electro" : heroElem === "earth" ? "geo" : heroElem === "void" ? "void" : "cryo";
-      this.handleElementalReaction(attacker, target, hit.element ?? mappedElem);
+      this.handleElementalReaction(attacker, target, hit.element ?? mappedElem, hit.campaignPrelude);
     }
 
     const heavy = crit || !!hit.heavy;
@@ -289,9 +323,11 @@ export class CombatSystem {
       this.scene.fx.hit(hx, hy, hit.dir, this.paletteFor(attacker), heavy);
     }
     if (target instanceof Enemy || this.scene.mode === "pk") this.scene.fx.number(target.cx, target.y - target.bodyH - 10, dealt, 0xffffff, crit);
-    if (crit) sfx.crit();
-    else if (attacker instanceof Hero && heavy) sfx.elementImpact(attacker.def.element, true);
-    else sfx.hit();
+    if (!hit.suppressImpactSound) {
+      if (crit) sfx.crit();
+      else if (attacker instanceof Hero && heavy) sfx.elementImpact(attacker.def.element, true);
+      else sfx.hit();
+    }
     this.hitstop = Math.max(this.hitstop, crit ? 0.075 : heavy ? 0.056 : 0.023);
     if (heavy) {
       this.scene.fx.shake(crit ? 0.011 : 0.009, 145);
@@ -321,18 +357,22 @@ export class CombatSystem {
       if (this.combo >= 50 && unlockEntry("achievements", "combo_50")) {
         this.scene.events.emit("toast", "Thành tựu: Vũ Điệu Hào Quang (50 Combo)!");
       }
+      if (target instanceof Enemy && hit.flow) this.flow.onHit(attacker, target, hit.flow);
     }
     return dealt;
   }
 
-  meleeHit(attacker: Actor, rect: Phaser.Geom.Rectangle, hit: Hit): number {
-    if (attacker instanceof Hero) {
-      this.scene.projectileSys.deflectAt(rect, attacker);
+  meleeHit(attacker: Actor, rect: Phaser.Geom.Rectangle, hit: Hit, onContact?: (target: Actor) => void): number {
+    if (attacker instanceof Hero && this.scene.projectileSys.deflectAt(rect, attacker)) {
+      this.flow.onDefense(attacker);
     }
     let count = 0;
     for (const t of this.targetsFor(attacker)) {
       if (t.dead) continue;
-      if (Phaser.Geom.Intersects.RectangleToRectangle(rect, t.bounds()) && this.scene.dealDamage(attacker, t, hit) > 0) count += 1;
+      if (Phaser.Geom.Intersects.RectangleToRectangle(rect, t.bounds()) && this.scene.dealDamage(attacker, t, hit) > 0) {
+        count += 1;
+        onContact?.(t);
+      }
     }
     return count;
   }
@@ -353,7 +393,7 @@ export class CombatSystem {
   enemyAttack(enemy: Enemy, rect: Phaser.Geom.Rectangle, hit: Hit) {
     // 7.1 Clash / Parry Check
     for (const h of this.scene.heroes) {
-      if (!h.dead && (h.state === "attack" || h.state === "cast")) {
+      if (h.canClash) {
         if (Phaser.Geom.Intersects.RectangleToRectangle(rect, h.bounds())) {
           // Trigger Parry!
           this.scene.fx.clashSpark(h.cx + h.facing * 35, h.cy, h.facing);
@@ -366,8 +406,9 @@ export class CombatSystem {
           this.addStyle(145, "parry");
           h.gainEnergy(25);
           h.coreEffects.parry();
+          this.flow.onDefense(h);
           this.scene.score += 250;
-          this.scene.fx.label(h.cx, h.y - h.bodyH - 25, "PARRY!", "#ffe45c");
+          this.scene.fx.label(h.cx, h.y - h.bodyH - 25, "ĐỠ CHUẨN", "#ffe45c");
           if (unlockEntry("achievements", "parry_master")) {
             this.scene.events.emit("toast", "Thành tựu: Bậc Thầy Giao Kiếm!");
           }

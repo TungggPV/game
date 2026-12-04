@@ -1,8 +1,11 @@
 import Phaser from "phaser";
+import { CAMPAIGN_BOSSES, CAMPAIGN_BOSS_ORDER, type CampaignBossId } from "../config/campaignBosses";
 import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, type GameMode } from "../config/constants";
 import { STAGES, type EnemyType, type StageDef, type Upgrade } from "../config/content";
 import { ENEMY_CORE } from "../config/enemyArt";
 import { EXPEDITION_FINISH_BONUS, EXPEDITION_LENGTH } from "../config/expedition";
+import { ECHO_DIFFICULTIES, ECHO_STAGE, parseEchoDifficulty, type EchoDifficulty } from "../config/echo";
+import { FORGE_STAGE } from "../config/forge";
 import { MEDALS, operationById, parseOperationDifficulty, type OperationDifficulty, type OperationId } from "../config/operations";
 import { RIFT_ACCENT, RIFT_CONTRACTS, RIFT_STAGE, RIFT_WAVES, type RiftContract } from "../config/rift";
 import { ALL_ARMOR_CORES, CORE_RANK_LABEL, heroCores, supportsCore, type ArmorCore, type CoreDraftOptions, type CoreLoadoutEntry, type CoreRank } from "../systems/armorCores";
@@ -11,20 +14,28 @@ import type { Actor, Hit } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import { Hero } from "../entities/Hero";
 import { EnvironmentProp, type PropType } from "../entities/EnvironmentProp";
+import type { AerialFinisher } from "../systems/aerialFinishers";
+import { FINISHER_CINEMATICS, FinisherShot } from "../systems/finisherCinematics";
 import { EventCallbacks } from "../systems/callbacks";
 import { CombatSystem } from "../systems/combat";
+import { CampaignObjectives } from "../systems/CampaignObjectives";
 import { BotControls, consumeTouch, type Controls, PlayerControls, setSceneFlag } from "../systems/controls";
 import { FieldSystem } from "../systems/fields";
 import { Fx, type Palette } from "../systems/Fx";
+import { ForgeRun } from "../systems/ForgeRun";
+import { EchoRun } from "../systems/EchoRun";
+import { EchoStageArt } from "../systems/EchoStageArt";
 import { HazardSystem } from "../systems/hazards";
 import { expDecay, FramePacer } from "../systems/motionSynth";
 import { PickupSystem } from "../systems/pickups";
-import { loadProgress, recordFieldRun, saveDailyRecord, saveEndlessScore, saveExpeditionRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
+import { getEchoRecord, loadProgress, recordFieldRun, saveDailyRecord, saveEchoRecord, saveEndlessScore, saveExpeditionRecord, saveForgeRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
 import { ProjectileSystem, type ProjectileSpec } from "../systems/projectiles";
 import { CombatPostFXPipeline, installCombatPostFX, registerVfxShaders } from "../systems/shaders";
 import { sfx } from "../systems/sfx";
+import { loadSettings } from "../systems/settings";
 import { StageBackdrop } from "../systems/StageBackdrop";
 import { RiftArena } from "../systems/RiftArena";
+import { Resonance } from "../systems/Resonance";
 import { OperationRun } from "../systems/OperationRun";
 import { ExpeditionRun } from "../systems/ExpeditionRun";
 import { voice } from "../systems/voice";
@@ -43,6 +54,9 @@ export type GameData = {
   operationDifficulty?: OperationDifficulty;
   operationStarter?: string;
   expeditionStarter?: string;
+  campaignBossTrial?: CampaignBossId;
+  echoBossTrial?: boolean;
+  echoDifficulty?: EchoDifficulty;
 };
 export type Phase = "intro" | "fight" | "advance" | "stageClear" | "upgrade" | "route" | "extract" | "pkIntro" | "pkFight" | "roundEnd" | "over";
 export type ResultData = { win: boolean; title: string; detail: string; score: number; best: number; mode: GameMode; trophy?: OperationTrophy };
@@ -63,9 +77,15 @@ export class GameScene extends Phaser.Scene {
   pkRound = 1;
   pkWins = [0, 0];
   boss?: Enemy;
+  campaignBossTrial?: CampaignBossId;
+  echoBossTrial = false;
+  echoDifficulty: EchoDifficulty = "normal";
   timeScale = 1;
   perfectDodges = 0;
+  bossInterrupts = 0;
   private timeScaleTimer = 0;
+  private finisherShot?: FinisherShot;
+  private finisherSlow?: { rate: number; remaining: number };
   pendingCoins = 0;
   gameStartTime = 0;
   bossStartTime = 0;
@@ -79,6 +99,8 @@ export class GameScene extends Phaser.Scene {
 
   // Subsystems
   combatSys!: CombatSystem;
+  campaignObjectives!: CampaignObjectives;
+  resonance!: Resonance;
   spawnDirector!: SpawnDirector;
   projectileSys!: ProjectileSystem;
   fieldSys!: FieldSystem;
@@ -106,6 +128,9 @@ export class GameScene extends Phaser.Scene {
   operationId?: OperationId;
   operationStarter?: string;
   expedition?: ExpeditionRun;
+  forge?: ForgeRun;
+  echo?: EchoRun;
+  private echoArt?: EchoStageArt;
   expeditionStarter?: string;
   private operationDifficulty: OperationDifficulty = "normal";
   private defeatedEnemies = 0;
@@ -113,7 +138,8 @@ export class GameScene extends Phaser.Scene {
   private reflectionSprites: Phaser.GameObjects.Image[] = [];
   private dynamicLights: Phaser.GameObjects.Image[] = [];
   private pauseRequested = false;
-  private camLookAhead = 90;
+  private camLookAhead = 0;
+  private camAdvance = 0;
   private stageTransitioning = false;
   private coreDraft?: CoreDraftOptions & { source: CoreDraftSource };
   private nextStageCore?: CoreLoadoutEntry;
@@ -129,11 +155,20 @@ export class GameScene extends Phaser.Scene {
   set combo(v: number) { if (this.combatSys) this.combatSys.combo = v; }
   get hitstop() { return this.combatSys?.hitstop ?? 0; }
   set hitstop(v: number) { if (this.combatSys) this.combatSys.hitstop = v; }
-  get stage(): StageDef { return this.mode === "rift" ? RIFT_STAGE : STAGES[this.mode === "pk" ? 0 : this.stageIndex]; }
+  get stage(): StageDef {
+    if (this.mode === "rift") return RIFT_STAGE;
+    if (this.mode === "forge") return FORGE_STAGE;
+    if (this.mode === "echo") return ECHO_STAGE;
+    return STAGES[this.mode === "pk" ? 0 : this.stageIndex];
+  }
+  get campaignBossProfile() {
+    if ((this.mode !== "solo" && this.mode !== "coop") || this.waveIndex !== this.stage.waves.length - 1) return;
+    return CAMPAIGN_BOSSES[CAMPAIGN_BOSS_ORDER[this.stageIndex]];
+  }
   get worldWidth() {
     if (this.mode === "endless") return Math.max(ARENA_WIDTH * 4, this.arenaMin + ARENA_WIDTH * 3);
     if (this.mode === "bossrush") return ARENA_WIDTH * 3;
-    if (this.mode === "pk" || this.mode === "training" || this.mode === "rift" || this.mode === "operation" || this.mode === "expedition") return ARENA_WIDTH;
+    if (this.mode === "pk" || this.mode === "training" || this.mode === "rift" || this.mode === "operation" || this.mode === "expedition" || this.mode === "forge" || this.mode === "echo") return ARENA_WIDTH;
     return ARENA_WIDTH * this.stage.waves.length;
   }
 
@@ -142,7 +177,6 @@ export class GameScene extends Phaser.Scene {
     this.heroIds = data?.heroes ?? (data?.heroId ? [data.heroId] : ["nova_blade"]);
     this.botDifficulty = data?.botDifficulty;
     this.handicaps = data?.handicaps;
-    this.trialSkin = this.mode === "training" ? data?.trialSkin : undefined;
     this.activeModifier = "none";
     this.heroes = [];
     this.enemies = [];
@@ -151,7 +185,11 @@ export class GameScene extends Phaser.Scene {
     this.operationStarter = data?.operationStarter;
     this.expeditionStarter = data?.expeditionStarter;
     this.operationDifficulty = parseOperationDifficulty(data?.operationDifficulty);
-    this.stageIndex = operation?.stageIndex ?? 0;
+    this.campaignBossTrial = this.mode === "solo" ? data?.campaignBossTrial : undefined;
+    this.echoBossTrial = this.mode === "echo" && data?.echoBossTrial === true;
+    this.echoDifficulty = parseEchoDifficulty(data?.echoDifficulty);
+    this.trialSkin = this.mode === "training" || this.mode === "echo" || this.campaignBossTrial ? data?.trialSkin : undefined;
+    this.stageIndex = this.campaignBossTrial ? CAMPAIGN_BOSS_ORDER.indexOf(this.campaignBossTrial) : operation?.stageIndex ?? 0;
     this.defeatedEnemies = 0;
     this.waveIndex = 0;
     this.score = 0;
@@ -160,12 +198,16 @@ export class GameScene extends Phaser.Scene {
     this.boss = undefined;
     this.timeScale = 1;
     this.timeScaleTimer = 0;
+    this.finisherShot = undefined;
+    this.finisherSlow = undefined;
     this.pauseRequested = false;
     this.perfectDodges = 0;
+    this.bossInterrupts = 0;
     this.pendingCoins = 0;
     this.gameStartTime = Date.now();
     this.bossStartTime = 0;
-    this.camLookAhead = 90;
+    this.camLookAhead = 0;
+    this.camAdvance = 0;
     this.stageTransitioning = false;
     this.coreDraft = undefined;
     this.nextStageCore = undefined;
@@ -183,7 +225,9 @@ export class GameScene extends Phaser.Scene {
     registerVfxShaders(this);
     this.postFx = installCombatPostFX(this);
     this.fx = new Fx(this);
+    this.resonance = new Resonance(this);
     this.combatSys = new CombatSystem(this);
+    this.campaignObjectives = new CampaignObjectives(this);
     this.spawnDirector = new SpawnDirector(this);
     this.projectileSys = new ProjectileSystem(this);
     this.fieldSys = new FieldSystem(this);
@@ -208,6 +252,7 @@ export class GameScene extends Phaser.Scene {
       const hpOverride = this.mode === "pk" ? Math.round(360 * handicap) : undefined;
       const hero = new Hero(this, x, def, i as 0 | 1, ctrl, hpOverride, this.trialSkin);
       if (this.mode === "pk") hero.energy = 20;
+      if (this.campaignBossTrial) hero.energy = 100;
       this.heroes.push(hero);
     }
 
@@ -218,7 +263,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const musicMode = this.mode === "training" ? "menu" : this.mode === "bossrush" ? "boss" : "stage";
-    music.start(musicMode, this.stage.id);
+    music.start(musicMode, this.mode === "echo" ? "echo" : this.stage.id);
 
     // Launch Cyberpunk HUD (Step 4)
     this.scene.launch("ui", { targetScene: this.scene.key });
@@ -229,10 +274,14 @@ export class GameScene extends Phaser.Scene {
       this.scene.stop("ui");
       this.expedition?.destroy();
       this.expedition = undefined;
+      this.campaignObjectives.destroy();
+      this.resonance.destroy();
+      this.combatSys.flow.destroy();
       this.clearWorldFX();
     });
     if (this.mode === "pk") this.startPkRound();
     else if (this.mode === "rift") this.startRift();
+    else if (this.mode === "echo") this.startEcho();
     else if (this.mode === "operation") this.startOperation();
     else if (this.mode === "expedition") this.startExpedition();
     else if (this.mode !== "training") this.startStage();
@@ -240,6 +289,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private clearWorldFX() {
+    this.echo?.destroy();
+    this.echo = undefined;
+    this.echoArt?.destroy();
+    this.echoArt = undefined;
+    this.forge?.destroy();
+    this.forge = undefined;
     this.props.forEach((p) => p.destroy());
     this.props = [];
     this.riftArena?.destroy();
@@ -259,19 +314,32 @@ export class GameScene extends Phaser.Scene {
   buildWorld() {
     const stage = this.stage;
     this.clearWorldFX();
-    const theme = this.mode === "training" ? "dojo" : this.mode === "rift" ? "rift" : stage.id;
+    this.campaignObjectives.clear();
+    this.combatSys.flow.clear();
+    this.resonance.clear();
+    const theme = this.mode === "training" ? "dojo" : this.mode === "rift" ? "rift" : this.mode === "forge" ? "forge"
+      : this.mode === "echo" ? "echo" : stage.id;
     const customVista = this.expedition?.sector.id === "crown" && this.textures.exists("frontier_vista");
     const vista = customVista ? "frontier_vista"
       : this.mode === "rift" && !this.textures.exists(stage.background) ? "bg_void_vista" : stage.background;
     this.backdrop = new StageBackdrop(this, theme, vista);
+    if (this.mode === "forge") this.forge = new ForgeRun(this);
+    if (this.mode === "echo") {
+      this.echo = new EchoRun(this);
+      this.echoArt = new EchoStageArt(this);
+    }
     this.cameras.main.setBounds(0, 0, this.worldWidth, GAME_HEIGHT);
     this.cameras.main.setBackgroundColor(stage.floor);
     this.buildFloorLighting();
 
-    if (this.mode === "operation" || this.mode === "expedition") {
+    if (this.mode === "forge") {
+      this.props.push(new EnvironmentProp(this, 382, "crate_energy"));
+      this.props.push(new EnvironmentProp(this, 592, "barrel"));
+      this.props.push(new EnvironmentProp(this, 786, "crate_health"));
+    } else if (this.mode === "operation" || this.mode === "expedition") {
       this.props.push(new EnvironmentProp(this, 590, "crate_health"));
       this.props.push(new EnvironmentProp(this, 1020, "crate_energy"));
-    } else if (this.mode !== "training" && this.mode !== "rift") {
+    } else if (this.mode !== "training" && this.mode !== "rift" && this.mode !== "echo") {
       const propPatterns: Array<{ offset: number; type: PropType }> = [
         { offset: 420, type: "crate_energy" },
         { offset: 780, type: "barrel" },
@@ -321,12 +389,33 @@ export class GameScene extends Phaser.Scene {
   }
   setTimeScaleTimer(t: number) { this.timeScaleTimer = t; }
 
+  beginFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, dir: number) {
+    if (!loadSettings().shake) return;
+    this.finisherShot?.restore();
+    this.fx.setFinisherCameraActive(true);
+    const coop = this.mode === "coop";
+    this.finisherShot = new FinisherShot(this.cameras.main, hero, id, aim, dir, coop ? 0.9 : 1, coop ? 0.65 : 1);
+  }
+
+  finishFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, connected: boolean) {
+    const shot = this.finisherShot;
+    if (shot?.hero === hero && shot.id === id) shot.release(aim, connected);
+    if (!connected) return;
+    const { slow } = FINISHER_CINEMATICS[id];
+    this.finisherSlow = {
+      rate: Math.min(this.finisherSlow?.rate ?? 1, slow.rate),
+      remaining: Math.max(this.finisherSlow?.remaining ?? 0, slow.duration),
+    };
+  }
+
   // Delegate helpers
   startStage() { this.spawnDirector.startStage(); }
   startWave() {
     this.riftArena?.startWave(this.waveIndex);
     this.spawnDirector.startWave();
-    if (!this.expedition && this.mode !== "operation" && ((this.stageIndex >= 1 && this.waveIndex === 1) || (this.mode === "endless" && (this.waveIndex + 1) % 4 === 0))) {
+    this.echo?.startWave(this.waveIndex);
+    this.campaignObjectives.begin();
+    if (!this.expedition && !this.echo && this.mode !== "operation" && ((this.stageIndex >= 1 && this.waveIndex === 1) || (this.mode === "endless" && (this.waveIndex + 1) % 4 === 0))) {
       this.time.delayedCall(5000, () => this.spawnTimeRift());
     }
   }
@@ -338,6 +427,16 @@ export class GameScene extends Phaser.Scene {
     this.heroes[0].energy = 55;
     this.lockHeroes(true);
     this.setPhase("intro", 1.15);
+  }
+
+  private startEcho() {
+    this.buildWorld();
+    const hero = this.heroes[0];
+    if (this.echoBossTrial) this.waveIndex = ECHO_STAGE.waves.length - 1;
+    hero.x = this.echoBossTrial ? 555 : 410;
+    hero.energy = this.echoBossTrial ? 100 : 76;
+    this.lockHeroes(true);
+    this.setPhase("intro", 1.38);
   }
 
   private startOperation() {
@@ -453,7 +552,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   spawnTimeRift() {
-    if (this.timeRift || this.phase !== "fight") return;
+    if (this.timeRift || this.phase !== "fight" || this.campaignBossProfile) return;
     const rx = (this.arenaMin + this.arenaMax) / 2;
     const ry = GROUND_Y - 140;
     const container = this.add.container(rx, ry).setDepth(DEPTH.enemy + 1);
@@ -516,7 +615,9 @@ export class GameScene extends Phaser.Scene {
   targetsFor(actor: Actor) { return this.combatSys.targetsFor(actor); }
   paletteFor(actor: Actor | undefined): Palette { return this.combatSys.paletteFor(actor); }
   dealDamage(attacker: Actor | undefined, target: Actor, hit: Hit) { return this.combatSys.dealDamage(attacker, target, hit); }
-  meleeHit(attacker: Actor, rect: Phaser.Geom.Rectangle, hit: Hit) { return this.combatSys.meleeHit(attacker, rect, hit); }
+  meleeHit(attacker: Actor, rect: Phaser.Geom.Rectangle, hit: Hit, onContact?: (target: Actor) => void) {
+    return this.combatSys.meleeHit(attacker, rect, hit, onContact);
+  }
   areaHit(attacker: Actor, cx: number, cy: number, radius: number, hit: Hit, everywhere = false) { return this.combatSys.areaHit(attacker, cx, cy, radius, hit, everywhere); }
   enemyAttack(enemy: Enemy, rect: Phaser.Geom.Rectangle, hit: Hit) { this.combatSys.enemyAttack(enemy, rect, hit); }
   spawnProjectile(spec: ProjectileSpec) { this.projectileSys.spawnProjectile(spec); }
@@ -528,6 +629,14 @@ export class GameScene extends Phaser.Scene {
   dropLoot(enemy: Enemy) { this.pickupSys.dropLoot(enemy); }
 
   onWaveCleared() {
+    if (this.echo) {
+      this.echo.onWaveCleared();
+      return;
+    }
+    if (this.forge) {
+      this.forge.onWaveCleared();
+      return;
+    }
     if (this.expedition) {
       this.completeExpeditionSector(this.expedition);
       return;
@@ -592,6 +701,7 @@ export class GameScene extends Phaser.Scene {
 
     const waves = this.stage.waves;
     if (this.waveIndex >= waves.length - 1) {
+      if (this.campaignBossProfile && !this.anyHeroAlive()) { this.finish(false); return; }
       this.setPhase("stageClear", 2.2);
       this.lockHeroes(true);
       sfx.win();
@@ -604,6 +714,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private afterStageClear() {
+    if (this.campaignBossTrial) { this.finish(this.anyHeroAlive()); return; }
     if (this.mode === "rift") {
       this.afterRiftWave();
       return;
@@ -734,7 +845,8 @@ export class GameScene extends Phaser.Scene {
         this.timeRift = undefined;
       }
       this.stageIndex += 1;
-      this.camLookAhead = 90;
+      this.camLookAhead = 0;
+      this.camAdvance = 0;
       music.start(this.mode === "bossrush" ? "boss" : "stage", this.stage.id);
       this.startStage();
       if (this.nextStageCore) {
@@ -749,6 +861,9 @@ export class GameScene extends Phaser.Scene {
   finish(win: boolean) {
     if (this.phase === "over") return;
     this.setPhase("over", 0);
+    this.campaignObjectives.clear();
+    this.combatSys.flow.clear();
+    this.resonance.clear();
     this.riftArena?.stopWave();
     this.lockHeroes(true);
     const solo = this.mode !== "pk";
@@ -756,11 +871,15 @@ export class GameScene extends Phaser.Scene {
     if (this.mode === "rift" && win) this.pendingCoins += 20;
     const operation = this.operation;
     const expedition = this.expedition;
+    const forge = this.forge;
+    const echo = this.echo;
+    echo?.stop();
+    forge?.stop();
     expedition?.stopWarning();
     if (win && expedition?.completed) this.pendingCoins += EXPEDITION_FINISH_BONUS;
     if (operation && win) this.pendingCoins += operation.reward.coins + MEDALS[operation.medal].bonus;
     let trophy: OperationTrophy | undefined;
-    if (this.mode !== "pk" && this.mode !== "training") {
+    if (!this.campaignBossTrial && !this.echoBossTrial && this.mode !== "pk" && this.mode !== "training") {
       trophy = recordFieldRun({
         enemies: this.defeatedEnemies,
         dodges: this.perfectDodges,
@@ -772,13 +891,17 @@ export class GameScene extends Phaser.Scene {
     }
     const prog = loadProgress();
     if (prog.coins >= 1000 && unlockEntry("achievements", "coin_hoarder")) this.events.emit("toast", "Thành tựu: Triệu Phú Giáp (1000 Xu)!");
-    if (win && this.mode !== "rift" && !operation && !expedition) {
+    if (win && !this.campaignBossTrial && this.mode !== "rift" && !operation && !expedition && !forge && !echo) {
       if (this.stageIndex === 0) unlockEntry("achievements", "stage1_clear");
       if (this.stageIndex === 1) unlockEntry("achievements", "stage2_clear");
       if (this.stageIndex === 4) unlockEntry("achievements", "archon_zero_slayer");
       if (this.heroes.every((h) => !h.dead && h.hp > 0) && unlockEntry("achievements", "no_death")) this.events.emit("toast", "Thành tựu: Không Gục Ngã!");
     }
-    if (expedition) {
+    if (echo) {
+      if (!this.echoBossTrial) saveEchoRecord(echo.cleared, this.score, win, this.echoDifficulty);
+    } else if (forge) {
+      if (win && forge.banked) saveForgeRecord(forge.cleared, this.score, forge.final);
+    } else if (expedition) {
       saveExpeditionRecord(this.heroIds[0], expedition.cleared, this.score, win && expedition.completed, expedition.withdrew);
       if (win && expedition.completed) unlockEntry("achievements", "frontier_guardian");
     } else if (this.mode === "endless") {
@@ -799,7 +922,16 @@ export class GameScene extends Phaser.Scene {
     const dodgeText = this.perfectDodges > 0 ? ` · Né hoàn hảo ×${this.perfectDodges}` : "";
     const coinText = win && this.pendingCoins > 0 ? ` · +${this.pendingCoins} xu` : "";
     let detailText = win ? `Thành phố đã an toàn. Giáp Hào Quang bất bại!${dodgeText}${coinText}` : `Ngã xuống ở ${this.stage.name} — đợt ${this.waveIndex + 1}${dodgeText}`;
-    if (expedition) {
+    if (this.campaignBossTrial) {
+      const bossName = CAMPAIGN_BOSSES[this.campaignBossTrial].enemy.name;
+      detailText = win ? `Đã thắng trận thử với ${bossName}${dodgeText}` : `Trận thử với ${bossName}${dodgeText}`;
+    } else if (echo) {
+      const rules = ECHO_DIFFICULTIES[this.echoDifficulty];
+      detailText = this.echoBossTrial ? (win ? "Đã hạ Người Gác Ga" : "Bị Người Gác Ga chặn lại")
+        : win ? `${rules.badge}${coinText}` : `Dừng ở lượt ${this.waveIndex + 1}/${ECHO_STAGE.waves.length}`;
+    } else if (forge) {
+      detailText = win ? `Chốt sau ${forge.cleared}/${FORGE_STAGE.waves.length} đợt${coinText}` : `Gục ở đợt ${this.waveIndex + 1} · Mất số xu đang giữ`;
+    } else if (expedition) {
       detailText = `Đã vượt ${expedition.cleared}/${EXPEDITION_LENGTH} chặng${coinText}`;
     } else if (operation) {
       detailText = win
@@ -815,14 +947,14 @@ export class GameScene extends Phaser.Scene {
     }
     this.events.emit("result", {
       win,
-      title: win ? (expedition ? expedition.withdrew ? "ĐÃ CHỐT CHUYẾN" : "CHINH PHỤC BIÊN GIỚI" : operation ? "RÚT LUI THÀNH CÔNG" : this.mode === "rift" ? "ĐÃ PHONG ẤN" : "CHIẾN THẮNG") : "THẤT BẠI",
+      title: win ? (echo ? "GA ĐÃ MỞ LẠI" : forge ? forge.final ? "ĐÃ TẮT LÒ" : "ĐÃ CHỐT XU" : expedition ? expedition.withdrew ? "ĐÃ CHỐT CHUYẾN" : "CHINH PHỤC BIÊN GIỚI" : operation ? "RÚT LUI THÀNH CÔNG" : this.mode === "rift" ? "ĐÃ PHONG ẤN" : "CHIẾN THẮNG") : "THẤT BẠI",
       detail: detailText,
       score: this.score,
-      best: Math.max(this.score, prog.bestScore),
+      best: Math.max(this.score, echo ? getEchoRecord(prog, this.echoDifficulty).score : prog.bestScore),
       mode: this.mode,
       trophy,
     } satisfies ResultData);
-    if (solo && !operation && !expedition && this.score > prog.bestScore) saveProgress({ bestScore: this.score });
+    if (solo && !this.campaignBossTrial && !operation && !expedition && !forge && !echo && this.score > prog.bestScore) saveProgress({ bestScore: this.score });
     if (win) {
       sfx.win();
       voice.playAnnouncer("victory");
@@ -877,7 +1009,8 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number) {
     this.framePacer.record(deltaMs);
-    let real = Math.min(deltaMs / 1000, 1 / 30);
+    const frame = Math.min(deltaMs / 1000, 0.05);
+    let real = frame;
     if (this.timeScaleTimer > 0) {
       this.timeScaleTimer -= real;
       real *= this.timeScale;
@@ -892,10 +1025,22 @@ export class GameScene extends Phaser.Scene {
     }
     this.heroes.forEach((h) => h.readInput());
     if (this.hitstop > 0) {
-      this.hitstop -= real;
-      for (const e of this.enemies) e.applyHitstopShake(real);
-      for (const h of this.heroes) h.applyHitstopShake(real);
-      return;
+      const freeze = Math.min(this.hitstop, real);
+      this.hitstop -= freeze;
+      for (const e of this.enemies) e.applyHitstopShake(freeze);
+      for (const h of this.heroes) h.applyHitstopShake(freeze);
+      real -= freeze;
+      if (real <= 0.0001) {
+        if (this.finisherShot) this.updateCamera(frame);
+        return;
+      }
+    }
+    if (this.finisherSlow) {
+      const slow = this.finisherSlow;
+      const fade = Phaser.Math.Clamp(slow.remaining / 0.11, 0, 1);
+      real *= Phaser.Math.Linear(1, slow.rate, fade * fade);
+      slow.remaining -= frame;
+      if (slow.remaining <= 0) this.finisherSlow = undefined;
     }
     this.dt = real;
 
@@ -913,13 +1058,19 @@ export class GameScene extends Phaser.Scene {
     this.fieldSys.update(real);
     this.hazardSys.update(real);
     this.pickupSys.update(real);
+    this.echo?.update(real);
+    this.campaignObjectives.update(real);
     this.spawnDirector.update(real);
     this.operation?.update(real);
     this.expedition?.update(real);
+    this.forge?.update(real);
+    this.combatSys.flow.draw();
+    this.resonance.update(real);
 
-    this.updateCamera(real);
+    this.updateCamera(this.finisherShot ? frame : real);
     const camera = this.cameras.main;
     this.backdrop?.update(camera.clampX(camera.scrollX), this.time.now / 1000, this.phase === "advance");
+    this.echoArt?.update(real, this.echo);
     this.updateFloorLighting();
 
     const curRank = this.combatSys.getStyleRank().rank;
@@ -937,13 +1088,15 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Geyser in Lava Fortress (Stage 3) or Endless Lava Modifier
-    if (!this.operation && !this.expedition && (this.stageIndex === 2 || this.activeModifier === "lava") && this.phase === "fight") {
+    const bossArena = this.campaignBossProfile;
+    if (!bossArena && !this.operation && !this.expedition && (this.stageIndex === 2 || this.activeModifier === "lava") && this.phase === "fight") {
       this.geyserTimer -= real;
       if (this.geyserTimer <= 0) {
         this.geyserTimer = 4;
         const gx = Phaser.Math.Between(this.arenaMin + 120, this.arenaMax - 120);
         this.fx.ring(gx, GROUND_Y - 4, 0xff5511, 100, 1000, 0.35);
         this.time.delayedCall(1000, () => {
+          if (this.campaignBossProfile) return;
           this.fx.lavaGeyser(gx);
           for (const h of this.heroes) {
             if (!h.dead && Math.abs(h.x - gx) < 80) {
@@ -988,7 +1141,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Gravitational Vortex in Stage 5 (Lõi Hư Không)
-    if (!this.expedition && this.stageIndex === 4 && this.phase === "fight") {
+    if (!bossArena && !this.expedition && this.stageIndex === 4 && this.phase === "fight") {
       this.voidPullTimer -= real;
       if (this.voidPullTimer <= 0) {
         this.voidPullTimer = 11;
@@ -1001,6 +1154,7 @@ export class GameScene extends Phaser.Scene {
           delay: 50,
           repeat: 70,
           callback: () => {
+            if (this.campaignBossProfile) return;
             for (const h of this.heroes) {
               if (!h.dead) {
                 const dir = Math.sign(cx - h.x) || 1;
@@ -1013,7 +1167,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Elemental Storm Hazard in Stage 4 & 5
-    if (!this.operation && !this.expedition && (this.stageIndex === 3 || this.stageIndex === 4) && this.phase === "fight") {
+    if (!bossArena && !this.operation && !this.expedition && (this.stageIndex === 3 || this.stageIndex === 4) && this.phase === "fight") {
       this.stormTimer -= real;
       if (this.stormTimer <= 0) {
         this.stormTimer = 8 + Math.random() * 4;
@@ -1023,6 +1177,7 @@ export class GameScene extends Phaser.Scene {
         const col = this.stageIndex === 4 ? 0xd946ef : 0xaa44ff;
         this.fx.ring(strikeX, GROUND_Y - 4, col, 80, 1100, 0.4);
         this.time.delayedCall(1100, () => {
+          if (this.campaignBossProfile) return;
           this.fx.flashCore(strikeX, GROUND_Y - 40, 1.6, 200);
           this.fx.pillar(strikeX, col, 1.2, 1.4, 250);
           sfx.boom();
@@ -1094,26 +1249,40 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateCamera(dt: number) {
-    if (this.mode === "rift") return;
+    const shot = this.finisherShot;
+    if (!shot && this.mode === "rift") return;
     const cam = this.cameras.main;
     const alive = this.heroes.filter((h) => !h.dead);
-    const avgFacing = alive.length > 0 ? alive.reduce((s, h) => s + h.facing, 0) / alive.length : 1;
     const avgVx = alive.length > 0 ? alive.reduce((s, h) => s + h.vx, 0) / alive.length : 0;
-    const desiredLead = avgFacing * 56 + Phaser.Math.Clamp(avgVx * 0.14, -68, 68);
-    this.camLookAhead = expDecay(this.camLookAhead, desiredLead, 5.0, dt);
+    const desiredLead = Phaser.Math.Clamp(avgVx * 0.22, -102, 102);
+    const advancing = this.phase === "advance";
+    this.camLookAhead = expDecay(this.camLookAhead, desiredLead, 5.4, dt);
+    this.camAdvance = expDecay(this.camAdvance, advancing ? 1 : 0, 6, dt);
 
     const avg = alive.length > 0 ? alive.reduce((s, h) => s + h.x, 0) / alive.length : this.arenaMin + ARENA_WIDTH * 0.5;
     const maxScroll =
-      this.phase === "advance"
+      advancing
         ? Math.max(this.arenaMin, Math.min(this.worldWidth - GAME_WIDTH, this.arenaMin + ARENA_WIDTH))
         : Math.max(this.arenaMin, this.arenaMax - GAME_WIDTH);
-    const desired = avg - GAME_WIDTH * (this.phase === "advance" ? 0.30 : 0.48) + this.camLookAhead;
+    const desired = avg - GAME_WIDTH * (0.48 - this.camAdvance * 0.15) + this.camLookAhead;
     const target = Phaser.Math.Clamp(desired, this.arenaMin, maxScroll);
-    cam.scrollX = expDecay(cam.scrollX, target, 7.6, dt);
+    if (!shot) {
+      cam.scrollX = expDecay(cam.scrollX, target, 7.6, dt);
+      return;
+    }
+    if (this.mode !== "rift") shot.followX = expDecay(shot.followX, target, 7.6, dt);
+    if (shot.step(dt)) {
+      shot.restore();
+      this.finisherShot = undefined;
+      this.fx.setFinisherCameraActive(false);
+    }
   }
 
   // Callbacks
-  onHeroHurt(hero: Hero, dealt: number) { this.callbacks.onHeroHurt(hero, dealt); }
+  onHeroHurt(hero: Hero, dealt: number) {
+    this.campaignObjectives.onHurt(hero);
+    this.callbacks.onHeroHurt(hero, dealt);
+  }
   onHeroDown(hero: Hero) { this.callbacks.onHeroDown(hero); }
   onEnemyKilled(enemy: Enemy, hit: Hit) {
     if (this.phase !== "over") {
@@ -1125,13 +1294,13 @@ export class GameScene extends Phaser.Scene {
   onBossEnrage(boss: Enemy) { this.callbacks.onBossEnrage(boss); }
   onPerfectDodge(hero: Hero) { this.callbacks.onPerfectDodge(hero); }
 
-  ultimateIntro(hero: Hero, skill: SkillDef) {
+  ultimateIntro(hero: Hero, skill: SkillDef, linked = false, finisher?: AerialFinisher) {
     const pal = hero.activePal;
     const signature = getHeroSkinDisplay(hero.def, hero.skinId).signature;
     sfx.ultimateCharge(hero.def.element);
     music.triggerUltimateDrop(950);
     voice.playUltimate(hero.def.id);
-    this.hitstop = Math.max(this.hitstop, 0.18);
+    this.hitstop = Math.max(this.hitstop, linked ? 0.058 : 0.18);
     this.fx.tintScreen(pal.dark, signature ? 0.29 : 0.43, 1050);
     this.fx.rimGlow(pal.main, 950, signature ? 0.2 : 0.31);
     this.fx.zoomPunch(signature ? 0.056 : 0.085, 420);
@@ -1139,7 +1308,7 @@ export class GameScene extends Phaser.Scene {
       this.fx.speedLines(pal.main, 780, 18);
       this.fx.ring(hero.x, GROUND_Y - 4, pal.main, 260, 620, 0.25, "glyph");
     }
-    this.events.emit("cutin", hero, skill);
+    this.events.emit("cutin", hero, skill, linked, finisher);
   }
 
   private updateFloorLighting() {
@@ -1202,6 +1371,8 @@ export class GameScene extends Phaser.Scene {
       const reach = Math.max(0.18, 1 - dist / 340);
       const actionBoost = h.state === "attack" || h.state === "cast" || h.state === "dash" || h.overdriveTimer > 0 ? 1.55 : 1.0;
       emitLight(h.x, GROUND_Y + 6, h.activePal.main, 1.45 * actionBoost, 0.36 * actionBoost, 0.22 * reach * actionBoost);
+      const charge = this.resonance.get(h)?.ready ?? 0;
+      if (charge > 0) emitLight(h.x, GROUND_Y + 5, 0xffdd9c, 2.75, 0.55, 0.26 * reach);
     }
     for (const p of this.projectileSys.projectiles) {
       const dist = Math.max(0, GROUND_Y - p.y);

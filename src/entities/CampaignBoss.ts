@@ -1,0 +1,451 @@
+import Phaser from "phaser";
+import { CAMPAIGN_PHASE_GATES, type CampaignBossDef, type CampaignMove } from "../config/campaignBosses";
+import { DEPTH, hex } from "../config/constants";
+import { riftEnemyTexture } from "../config/enemyArt";
+import type { StatusEffect } from "../config/heroes";
+import type { GameScene } from "../scenes/GameScene";
+import { isMobileUi } from "../systems/controls";
+import type { FlowKey } from "../systems/CombatFlow";
+import type { CampaignFinisherHit } from "../systems/aerialFinishers";
+import { sfx } from "../systems/sfx";
+import type { Hit } from "./Actor";
+import { Enemy } from "./Enemy";
+import type { Hero } from "./Hero";
+
+type Lane = { left: number; right: number; height: number };
+type Attack = {
+  move: CampaignMove;
+  beat?: number;
+  lanes: Lane[];
+  safe?: Lane;
+  start: number;
+  end: number;
+  hit: Set<Hero>;
+};
+
+const SHIFT = 0.84;
+const RUSH = 0.42;
+const IMPACT = 0.3;
+const MELT_TIME = 0.48;
+const FINISHER_HEALTH_RESERVE = 26;
+const SAFE = 0x87ffca;
+const TOUCH = { J: "ĐÁNH", K: "1", L: "2" } as const;
+
+export class CampaignBoss extends Enemy {
+  private readonly floorArt: Phaser.GameObjects.Graphics;
+  private readonly coreArt: Phaser.GameObjects.Graphics;
+  private attack?: Attack;
+  private turn = 0;
+  private shift = 0;
+  private elapsed = 0;
+  private plates = 1;
+  private brokenMax = 1;
+  private meltingArmor?: { hero: Hero; time: number };
+
+  constructor(scene: GameScene, readonly profile: CampaignBossDef, x: number, scale: number) {
+    const artwork = profile.artKey && scene.textures.exists(profile.artKey) ? profile.artKey : undefined;
+    const sprite = artwork ?? riftEnemyTexture(profile.rule === "ordered" ? "aegis" : profile.enemy.type);
+    super(scene, profile.enemy.type, x, scale, { ...profile.enemy, sprite, artFacing: artwork ? profile.enemy.artFacing : 1 });
+    this.maxPosture = this.posture = this.maxShieldHp = this.shieldHp = 0;
+    this.floorArt = scene.add.graphics().setDepth(DEPTH.floor + 3);
+    this.coreArt = scene.add.graphics().setDepth(DEPTH.enemy + 2).setBlendMode(Phaser.BlendModes.ADD);
+    this.setState("recover", 0.85);
+  }
+
+  override get isBoss() { return true; }
+  get phaseSpec() { return this.profile.phases[this.phase - 1]; }
+  get transforming() { return this.shift > 0; }
+  private get armored() { return this.profile.rule === "plating" || this.profile.rule === "layered"; }
+  private get plateCount() { return this.profile.rule === "layered" && this.phase > 1 ? 2 : 1; }
+  get signatureWindup() { return this.state === "windup" && this.attack?.beat !== undefined; }
+  get interruptible() { return this.signatureWindup && this.attack?.beat === 0; }
+  get castProgress() {
+    return this.attack && this.state === "windup" ? Phaser.Math.Clamp(1 - this.timer / this.attack.move.warning, 0, 1) : 0;
+  }
+  get meter() {
+    if (this.isBroken()) return this.brokenTimer / this.brokenMax;
+    if (this.armored) return this.plates / this.plateCount;
+    return this.castProgress;
+  }
+  get pairLabel() {
+    const labels = this.phaseSpec.pair.map((key) => isMobileUi() ? TOUCH[key] : key);
+    return labels.join(this.profile.rule === "ordered" ? " → " : " + ");
+  }
+  get cue() {
+    if (this.transforming) return "CHUYỂN PHA";
+    if (this.isBroken()) return "LỘ LÕI · TẤN CÔNG";
+    if (this.state !== "windup" || !this.attack) {
+      if (this.meltingArmor) return `LAM HỎA ĐANG NUNG GIÁP · ${this.plates}/${this.plateCount} LỚP`;
+      return this.armored ? `${this.pairLabel} PHÁ GIÁP · ${this.plates}/${this.plateCount} LỚP`
+        : `${this.pairLabel} NGẮT KHI BOSS NẠP`;
+    }
+    const { move, beat } = this.attack;
+    const guard = move.shape === "eclipse" ? "VÀO Ô XANH" : move.shape === "pillars" ? "RỜI VÙNG SÁNG" : "NHẢY QUA";
+    const title = move.name.toUpperCase();
+    if (beat === undefined) return `${title} · ${guard}`;
+    const counter = this.armored ? `${this.pairLabel} PHÁ GIÁP (${this.plates})` : `${this.pairLabel} NGẮT CHIÊU`;
+    const sequence = this.phaseSpec.signature.length > 1 ? ` ${beat + 1}/${this.phaseSpec.signature.length}` : "";
+    return `${title}${sequence} · ${beat === 0 || this.armored ? counter + " / " : ""}${guard}`;
+  }
+
+  override shieldFactor(_hit: Hit): number {
+    if (this.isBroken()) return 1;
+    if (this.armored) return this.profile.rule === "layered" ? 0.38 : 0.52;
+    return this.interruptible ? 0.62 : 1;
+  }
+
+  override applyStatus(effect: StatusEffect) {
+    if (effect.kind !== "stun") super.applyStatus(effect);
+  }
+
+  canFlow(previous: FlowKey, current: FlowKey) {
+    if (this.dead || this.transforming || this.isBroken() || (!this.armored && !this.interruptible)) return false;
+    const [first, second] = this.phaseSpec.pair;
+    return previous === first && current === second
+      || (this.profile.rule !== "ordered" && previous === second && current === first);
+  }
+
+  onFlow(previous: FlowKey, current: FlowKey, perfect: boolean, hero: Hero) {
+    if (!this.canFlow(previous, current)) return;
+    if (this.armored) return this.chipArmor(hero, perfect ? 2 : 1, "VỠ LỚP KHIÊN NGOÀI");
+    return this.openCore(hero, true);
+  }
+
+  onAerialFinisher(hero: Hero, finisher: CampaignFinisherHit) {
+    if (this.dead || this.transforming || this.isBroken() || this.phase !== finisher.phase) return;
+    const cast = this.attack;
+    const winding = this.signatureWindup;
+    switch (finisher.id) {
+      case "silver-rail":
+        if (this.armored) return this.chipArmor(hero, 2, "GIÁP THỦNG", "NGUYỆT QUANG · XUYÊN GIÁP", 2.7);
+        break;
+      case "silver-crescents":
+        if (winding) return this.openCore(hero, true, "HỘI TỤ · NGẮT NHỊP NẠP", 2.7);
+        break;
+      case "forge-meteor": {
+        if (!this.armored) break;
+        const report = this.chipArmor(hero, 1, "LAM HỎA · NUNG LỚP GIÁP CÒN LẠI", "LAM HỎA · GIÁP TAN CHẢY", 3.0);
+        if (!this.isBroken()) this.meltingArmor = { hero, time: MELT_TIME };
+        return report;
+      }
+      case "forge-eruption": {
+        const nextBeat = this.state === "active" && cast?.beat !== undefined && cast.beat + 1 < this.phaseSpec.signature.length;
+        if ((winding && cast?.beat === 0) || nextBeat) {
+          return this.openCore(hero, true, nextBeat ? "SONG TRỤ · CẮT NHỊP KẾ" : "SONG TRỤ · DỘI NGƯỢC XUNG", 3.1);
+        }
+        break;
+      }
+      case "blood-cross":
+        if (this.armored) return this.chipArmor(hero, finisher.rear ? 2 : 1, "HUYẾT LIỀM · XÉ MỘT LỚP GIÁP",
+          finisher.rear ? "HUYẾT LIỀM · XÉ GIÁP TỪ SAU" : "HUYẾT LIỀM · GIÁP VỠ", finisher.rear ? 3.4 : 2.35);
+        break;
+      case "blood-collapse":
+        if (winding && this.castProgress >= 0.5) return this.openCore(hero, true, "HUYẾT NGUYỆT · KHÓA LÕI", 4.0);
+        break;
+    }
+  }
+
+  private chipArmor(hero: Hero, count: number, partial: string, notice?: string, duration?: number) {
+    this.plates = Math.max(0, this.plates - count);
+    if (this.plates === 0) return this.openCore(hero, this.state === "windup" && this.attack?.beat !== undefined, notice, duration);
+    const { fx } = this.scene;
+    const { light } = this.profile.palette;
+    fx.shards(this.cx, this.cy, this.profile.palette, 12, 440);
+    fx.ring(this.x, this.cy, light, 145, 290);
+    sfx.campaignBoss(this.profile.note, "break");
+    fx.label(this.x, this.y - this.bodyH - 60, partial, hex(light));
+    return partial;
+  }
+
+  protected openCore(hero: Hero, interrupted: boolean, notice?: string, duration = interrupted ? 3.2 : 2.5) {
+    const { fx } = this.scene;
+    const { main, light } = this.profile.palette;
+    this.plates = 0;
+    this.meltingArmor = undefined;
+    if (interrupted) this.scene.bossInterrupts += 1;
+    this.cancel();
+    this.vx = this.vy = 0;
+    this.brokenTimer = this.brokenMax = duration;
+    this.setState("recover", this.brokenTimer + 0.28);
+    this.impulse(1.29, 0.73);
+    hero.gainEnergy(interrupted ? 22 : 12);
+    this.scene.combatSys.addStyle(interrupted ? 240 : 165, "boss-counter");
+    this.scene.score += interrupted ? 950 : 400;
+    fx.impactFrame(light, 65);
+    fx.shockRing(this.cx, this.cy, interrupted ? 360 : 250, main, 420);
+    fx.shards(this.cx, this.cy, this.profile.palette, interrupted ? 26 : 18, 660);
+    fx.lightning(hero.cx, hero.cy, this.cx, this.cy, light, 1.3, 3, 240);
+    fx.shake(interrupted ? 0.017 : 0.011, 220);
+    fx.zoomPunch(0.032, 245);
+    const label = notice ?? (interrupted ? "ĐÃ NGẮT TUYỆT KỸ" : "GIÁP VỠ · LỘ LÕI");
+    fx.label(this.x, this.y - this.bodyH - 67, label, hex(light));
+    sfx.campaignBoss(this.profile.note, "break");
+    return label;
+  }
+
+  protected override capDamage(damage: number, hit: Hit) {
+    const ratio = CAMPAIGN_PHASE_GATES[this.phase - 1] ?? 0;
+    const gate = Math.ceil(this.maxHp * ratio);
+    const prelude = hit.campaignPrelude;
+    // This ultimate's opening hits leave room for its final strike and the burn ticks during its windup.
+    const reserve = prelude?.target === this && prelude.phase === this.phase ? FINISHER_HEALTH_RESERVE : 0;
+    return Math.max(0, Math.min(damage, this.hp - gate - reserve));
+  }
+
+  protected override statusDamage(damage: number, color: number) {
+    return this.takeHit({ damage, color, dir: 0, knock: 0 });
+  }
+
+  protected override onHurt(hit: Hit, _dealt: number) {
+    this.vx = this.vy = 0;
+    if (this.phase === 3 || this.hp > Math.ceil(this.maxHp * CAMPAIGN_PHASE_GATES[this.phase - 1])) {
+      if (hit.heavy) this.impulse(1.09, 0.92);
+      return;
+    }
+    this.phase = this.phase === 1 ? 2 : 3;
+    this.enraged = this.phase === 3;
+    this.plates = this.plateCount;
+    this.meltingArmor = undefined;
+    this.brokenTimer = 0;
+    this.turn = this.phase === 3 ? 1 : 0;
+    this.shift = this.invuln = SHIFT;
+    this.cancel();
+    this.setState("recover", SHIFT + 0.24);
+    this.impulse(1.27, 0.79);
+    const { fx } = this.scene;
+    const { main, light } = this.profile.palette;
+    this.scene.events.emit("toast", `Pha ${this.phase}/3 · ${this.phaseSpec.name}`);
+    fx.pillar(this.x, main, 2, 1.35, 510);
+    fx.rimGlow(main, 620, 0.23);
+    fx.shockRing(this.cx, this.cy, 330, light, 520);
+    fx.ring(this.x, this.y - 4, main, 440, 550, 0.24);
+    fx.shards(this.cx, this.cy, this.profile.palette, 20, 600);
+    fx.shake(0.015, 280);
+    sfx.campaignBoss(this.profile.note, "shift");
+  }
+
+  override update(dt: number) {
+    if (this.scene.phase === "over" && !this.dead) {
+      this.cancel();
+      this.coreArt.clear();
+      return;
+    }
+    const wasBroken = this.isBroken();
+    this.shift = Math.max(0, this.shift - dt);
+    this.elapsed += dt;
+    super.update(dt);
+    if (wasBroken && !this.isBroken()) this.plates = this.plateCount;
+    const melt = this.meltingArmor;
+    if (melt && !this.dead && !this.transforming && !this.isBroken()) {
+      melt.time -= dt;
+      if (melt.time <= 0) {
+        this.meltingArmor = undefined;
+        const { fx } = this.scene;
+        const pal = melt.hero.activePal;
+        fx.lightning(this.cx, this.cy - 65, this.cx, this.cy + 60, pal.light, 1.65, 3, 280);
+        fx.embers(this.cx, this.cy, pal, 16, 195);
+        const report = this.chipArmor(melt.hero, 1, "LAM HỎA · GIÁP NỨT", "LAM HỎA · GIÁP TAN CHẢY", 3.0);
+        this.scene.combatSys.flow.reportBossFinisher(melt.hero, report);
+      }
+    }
+    if (this.attack && this.state !== "windup" && this.state !== "active") this.cancel();
+    this.draw();
+  }
+
+  protected override ai(hero: Hero, dt: number, speed: number) {
+    if (this.attack) {
+      const cast = this.attack;
+      if (this.state === "windup") {
+        if (this.timer <= 0) this.resolveAttack(cast);
+        return;
+      }
+      if (this.state === "active") {
+        if (cast.move.shape === "rush") {
+          const t = Phaser.Math.Clamp(1 - this.timer / RUSH, 0, 1);
+          const x = Phaser.Math.Linear(cast.start, cast.end, t);
+          this.strike(cast, [{ left: Math.min(this.x, x) - 58, right: Math.max(this.x, x) + 58, height: 96 }]);
+          this.x = x;
+          this.vx = 0;
+        }
+        if (this.timer <= 0) {
+          const next = cast.beat === undefined ? undefined : this.phaseSpec.signature[cast.beat + 1];
+          if (next && cast.beat !== undefined) this.begin(next, hero, cast.beat + 1, cast.safe);
+          else {
+            this.cancel();
+            this.setState("recover", cast.beat === undefined ? 0.88 : 1.45);
+          }
+        }
+        return;
+      }
+    }
+    if (this.state === "recover" && this.timer > 0) return;
+    const signature = this.turn % 2 === 1;
+    const move = signature ? this.phaseSpec.signature[0] : this.phaseSpec.pattern;
+    this.facing = hero.x >= this.x ? 1 : -1;
+    const preferred = signature ? Math.min(move.reach * 0.76, 270) : Math.min(move.reach * 0.77, 450);
+    if ((move.shape === "quake" || move.shape === "rush" || signature) && Math.abs(hero.x - this.x) > Math.max(preferred, 238)) {
+      this.state = "move";
+      this.vx += (this.facing * this.def.speed * speed - this.vx) * Math.min(1, dt * 11);
+      return;
+    }
+    this.turn += 1;
+    if (!signature || !this.startSignature(hero)) this.begin(move, hero, signature ? 0 : undefined);
+  }
+
+  protected startSignature(_hero: Hero) { return false; }
+
+  private begin(move: CampaignMove, hero: Hero, beat?: number, lastSafe?: Lane) {
+    this.facing = hero.x >= this.x ? 1 : -1;
+    this.vx = 0;
+    const { arenaMin, arenaMax, fx } = this.scene;
+    const [min, max] = [arenaMin, arenaMax];
+    const lane = (x: number, x2: number, height: number): Lane => ({
+      left: Phaser.Math.Clamp(x, min, max), right: Phaser.Math.Clamp(x2, min, max), height,
+    });
+    const end = Phaser.Math.Clamp(this.x + this.facing * move.reach, min + this.bodyW * 0.3, max - this.bodyW * 0.3);
+    const cast: Attack = { move, start: this.x, end, lanes: [], beat, hit: new Set() };
+    if (move.shape === "rush") cast.lanes.push(lane(Math.min(this.x, end) - 58, Math.max(this.x, end) + 58, 96));
+    else if (move.shape === "quake") cast.lanes.push(lane(this.x - move.reach, this.x + move.reach, 78));
+    else if (move.shape === "pillars") {
+      const count = move.count ?? 1;
+      const stride = move.reach * 2 + 74;
+      const anchor = Phaser.Math.Clamp(hero.x, min + move.reach + 12, max - move.reach - 12);
+      const centers = [anchor, anchor - stride, anchor + stride, anchor - 2 * stride, anchor + 2 * stride]
+        .filter((x) => x > min + move.reach && x < max - move.reach);
+      for (const x of centers.slice(0, count)) cast.lanes.push(lane(x - move.reach, x + move.reach, 375));
+    } else {
+      const middle = (min + max) / 2;
+      const from = lastSafe ? (lastSafe.left + lastSafe.right) / 2 : hero.x;
+      const safeX = Phaser.Math.Clamp(from + (from > middle ? -274 : 274), min + 155, max - 155);
+      cast.safe = lane(safeX - move.reach, safeX + move.reach, 500);
+      cast.lanes.push(lane(min, cast.safe.left, 630), lane(cast.safe.right, max, 630));
+    }
+    this.attack = cast;
+    this.move = this.def.type === "aegis_prime" ? "bash" : move.shape === "rush" ? "charge" : move.shape === "quake" ? "slam" : "beam";
+    this.setState("windup", move.warning);
+    if (beat === 0) {
+      for (const pilot of this.scene.heroes) {
+        if (!pilot.dead && pilot.energy < 48) pilot.gainEnergy(48 - pilot.energy);
+      }
+      fx.ring(this.cx, this.cy, this.profile.palette.light, 190, 540);
+      fx.rimGlow(this.profile.palette.main, 440, 0.16);
+    }
+    fx.ring(this.x, this.y - 3, this.profile.palette.main, beat === undefined ? 124 : 208, 480, 0.25);
+    sfx.campaignBoss(this.profile.note, beat === 0 ? "signature" : "warn");
+  }
+
+  private resolveAttack(cast: Attack) {
+    const { move, lanes } = cast;
+    const { fx, groundY: ground } = this.scene;
+    const palette = this.profile.palette;
+    this.setState("active", move.shape === "rush" ? RUSH : IMPACT);
+    this.impulse(1.18, 0.85);
+    sfx.campaignBoss(this.profile.note, "strike");
+    if (move.shape === "rush") {
+      fx.lightning(cast.start, ground - 53, cast.end, ground - 83, palette.main, 1.35, 3, 390);
+      fx.slash(this.x + this.facing * 52, this.cy, this.facing, palette, { scale: 2.05, sweep: 1.55, tilt: 0.32, duration: 300 });
+    } else {
+      this.strike(cast, lanes);
+      if (move.shape === "quake") {
+        fx.explosion(this.x, ground - 14, palette, 132);
+        fx.ring(this.x, ground - 4, palette.light, move.reach, 460, 0.22);
+        fx.ring(this.x, ground - 9, palette.main, move.reach * 0.8, 530, 0.16);
+      } else for (const { left, right } of lanes) {
+        const x = (left + right) / 2;
+        const w = Math.min(5, (right - left) / 59);
+        fx.pillar(x, palette.main, w, cast.safe ? 1.85 : 1.2, 500);
+        fx.shards(x, ground - 17, palette, cast.safe ? 16 : 9, 670);
+        fx.ring(x, ground - 2, palette.light, Math.min(380, (right - left) / 2), 510, 0.24);
+        if (cast.safe) fx.lightning(left + 18, ground - 15, right - 18, ground - 303, palette.light, 1.3, 2, 350);
+      }
+    }
+    if (cast.beat !== undefined) {
+      fx.shockRing(this.cx, this.cy, 280, palette.light, 340);
+      fx.chromaticHit(0.005, 0.16);
+      fx.rimGlow(palette.main, 530, 0.23);
+    }
+    fx.shake(cast.safe ? 0.017 : 0.009, 290);
+  }
+
+  private strike(cast: Attack, lanes: Lane[]) {
+    for (const hero of this.scene.heroes) {
+      if (hero.dead || cast.hit.has(hero)) continue;
+      if (cast.safe && hero.x >= cast.safe.left && hero.x <= cast.safe.right) continue;
+      if (!lanes.some(({ left, right, height }) => hero.x >= left && hero.x <= right && hero.y > this.scene.groundY - height)) continue;
+      cast.hit.add(hero);
+      this.scene.dealDamage(this, hero, {
+        damage: cast.move.damage, dir: Math.sign(hero.x - this.x) || this.facing, knock: 310,
+        launch: 270, color: this.profile.palette.main, heavy: true,
+      });
+    }
+  }
+
+  private draw() {
+    const g = this.floorArt.clear();
+    const aura = this.coreArt.clear();
+    if (this.dead) return;
+    const { main, light } = this.profile.palette;
+    const { groundY } = this.scene;
+    const cast = this.attack;
+    const warning = this.state === "windup";
+    const progress = this.castProgress;
+    if (cast) {
+      const alpha = warning ? 0.4 + progress * 0.47 : Math.max(0, this.timer / RUSH) * 0.75;
+      for (const { left, right, height } of cast.lanes) {
+        const width = right - left;
+        const top = groundY - height;
+        g.fillStyle(main, alpha * 0.25).fillRect(left, top, width, height);
+        g.lineStyle(2, main, alpha).strokeRect(left, top, width, height);
+        g.fillStyle(light, alpha).fillRect(left, groundY - 6, width * (warning ? progress : 1), 4);
+        for (let x = left + 18; x < right - 13; x += 39) {
+          g.lineStyle(1.5, light, alpha * 0.57).lineBetween(x - 8, groundY - 11, x + 7, groundY - 30);
+        }
+      }
+      if (cast.safe) {
+        const { left, right } = cast.safe;
+        g.fillStyle(SAFE, 0.12).fillRect(left, groundY - 175, right - left, 175);
+        g.lineStyle(2, SAFE, 0.89).strokeRect(left, groundY - 175, right - left, 175);
+        for (let x = left + 28; x < right - 18; x += 40) {
+          g.lineBetween(x - 9, groundY - 20, x, groundY - 9).lineBetween(x, groundY - 9, x + 9, groundY - 20);
+        }
+      }
+    }
+    const radius = this.bodyW * (this.isBroken() ? 0.25 : 0.33) * (1 + 0.13 * progress);
+    const count = 3 + this.phase;
+    const spin = this.elapsed * (this.profile.rule === "ordered" ? -2.8 : 1.5);
+    const glow = this.interruptible || (this.armored && !this.isBroken()) ? 0.7 : 0.23;
+    if (this.meltingArmor) {
+      const molten = this.meltingArmor.hero.activePal.light;
+      aura.lineStyle(3, molten, 0.8).beginPath().arc(this.cx, this.cy, radius * 1.23,
+        -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - this.meltingArmor.time / MELT_TIME)).strokePath();
+    }
+    aura.lineStyle(this.isBroken() ? 2.8 : 1.5, light, glow).strokeCircle(this.cx, this.cy, radius * 0.53);
+    for (let i = 0; i < count; i += 1) {
+      const angle = spin + i * Math.PI * 2 / count;
+      const x = this.cx + Math.cos(angle) * radius;
+      const y = this.cy + Math.sin(angle) * radius;
+      aura.lineStyle(this.interruptible ? 3.0 : 1.7, main, glow);
+      aura.beginPath().arc(this.cx, this.cy, radius, angle, angle + 0.46).strokePath();
+      aura.fillStyle(light, glow).fillTriangle(x, y - 5, x - 3, y + 3, x + 3, y + 3);
+    }
+  }
+
+  private cancel() {
+    this.attack = undefined;
+    this.move = null;
+    this.floorArt.clear();
+  }
+
+  protected override die(hit: Hit) {
+    this.meltingArmor = undefined;
+    this.cancel();
+    this.coreArt.clear();
+    super.die(hit);
+  }
+
+  override destroy() {
+    this.floorArt.destroy();
+    this.coreArt.destroy();
+    super.destroy();
+  }
+}

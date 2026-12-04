@@ -7,10 +7,11 @@ import {
   type ArmorSkinId, type HeroDef, type HeroSkinDisplay,
 } from "../config/heroes";
 import { RIFT_WAVES } from "../config/rift";
+import { ECHO_ACCENT, ECHO_DIFFICULTIES, type EchoDifficulty } from "../config/echo";
 import { addImg, hasTex, heroKey, setTex } from "../systems/assets";
 import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
-import { getDailyRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
+import { getDailyRecord, getEchoRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { music } from "../systems/music";
@@ -30,7 +31,11 @@ const STANDARD_MODES: ModeEntry[] = [
 ];
 const RIFT_MODE: ModeEntry = { id: "rift", label: "KHE NỨT", hint: "Chọn chiến binh và độ khó trước khi vào Khe Nứt." };
 const RIFT_MODE_INDEX = STANDARD_MODES.length;
-const MODES = [...STANDARD_MODES, RIFT_MODE];
+const FORGE_MODE: ModeEntry = { id: "forge", label: "LÒ CỘNG HƯỞNG", hint: "Vượt từng đợt rồi chọn chốt xu hoặc nâng nhiệt để đấu Titan." };
+const FORGE_MODE_INDEX = RIFT_MODE_INDEX + 1;
+const ECHO_MODE: ModeEntry = { id: "echo", label: "GA TÀN ẢNH", hint: "Đánh trúng để ghi tàn ảnh. Lướt qua trạm để đổi thế đánh." };
+const ECHO_MODE_INDEX = FORGE_MODE_INDEX + 1;
+const MODES = [...STANDARD_MODES, RIFT_MODE, FORGE_MODE, ECHO_MODE];
 
 const INK = "#f2f7f9";
 const MUTED = "#a9baca";
@@ -59,6 +64,8 @@ export class MenuScene extends Phaser.Scene {
   private picks: [number, number] = [0, 1];
   private modeButtons: Button[] = [];
   private diffButtons: Button[] = [];
+  private echoDiffButtons: Button[] = [];
+  private echoDifficulty: EchoDifficulty = "normal";
   private cards: {
     hero: HeroDef;
     root: Phaser.GameObjects.Container;
@@ -83,6 +90,9 @@ export class MenuScene extends Phaser.Scene {
   private pickTarget: 0 | 1 = 0;
   private pickButtons: Button[] = [];
   private startButton!: Button;
+  private forgeButton!: Button;
+  private echoButton!: Button;
+  private echoBackdrop?: Phaser.GameObjects.Image;
   private riftFace!: Phaser.GameObjects.Graphics;
   private riftHovered = false;
   private riftBackdrop?: Phaser.GameObjects.Image;
@@ -140,10 +150,11 @@ export class MenuScene extends Phaser.Scene {
     sectionLabel(this, 42, 177, "CHẾ ĐỘ CHƠI");
     STANDARD_MODES.forEach((mode, index) => {
       const x = 118 + (index % 3) * 157;
-      const y = 217 + Math.floor(index / 3) * 47;
-      this.modeButtons.push(new Button(this, x, y, 150, 40, mode.label, () => this.setMode(index), CYAN, true));
+      const y = 208 + Math.floor(index / 3) * 41;
+      this.modeButtons.push(new Button(this, x, y, 150, 36, mode.label, () => this.setMode(index), CYAN, true));
     });
-    this.modeHint = text(this, 42, 294, "", 14, MUTED, "500").setWordWrapWidth(465);
+    this.echoButton = new Button(this, 273, 290, 462, 37, `${ECHO_MODE.label} · G`, () => this.setMode(ECHO_MODE_INDEX), ECHO_ACCENT);
+    this.modeHint = text(this, 42, 314, "", 13, MUTED, "500").setWordWrapWidth(465);
     sectionLabel(this, 42, 348, "ĐỘ KHÓ");
     const difficulty = getDifficulty();
     const levels: DifficultyLevel[] = ["easy", "normal", "hard"];
@@ -158,6 +169,13 @@ export class MenuScene extends Phaser.Scene {
       this.diffButtons.push(button);
     });
     this.extraOptions = this.add.container(42, 378);
+    this.echoDiffButtons = (["normal", "nightmare"] as const).map((level, index) => {
+      const rules = ECHO_DIFFICULTIES[level];
+      return new Button(this, 190 + index * 127, 354, 119, 31, rules.name, () => {
+        this.echoDifficulty = level;
+        this.setMode(ECHO_MODE_INDEX);
+      }, rules.color, true);
+    });
 
     this.startButton = new Button(this, 273, 485, 462, 55, "BẮT ĐẦU", () => this.start(), CYAN).setSelected(true);
     text(this, 474, 485, "ENTER ↗", 11, "#173a40", "800").setOrigin(1, 0.5);
@@ -169,7 +187,8 @@ export class MenuScene extends Phaser.Scene {
     new Button(this, 119, 619, 154, 36, "Điều phối · M", () => this.openDispatch(), 0xffc276, true);
     new Button(this, 282, 619, 154, 36, "Xếp hạng Vô Tận", () => this.openEndlessLeaderboard(), CYAN, true);
     new Button(this, 445, 619, 154, 36, "Hướng dẫn · H", () => this.toggleHelp(), CYAN, true);
-    new Button(this, 274, 662, 464, 38, "HÀNH TRÌNH BIÊN GIỚI · B", () => this.openFrontier(), AMBER, true).setSelected(true);
+    new Button(this, 154, 662, 224, 38, "BIÊN GIỚI · B", () => this.openFrontier(), AMBER, true);
+    this.forgeButton = new Button(this, 392, 662, 228, 38, "LÒ CỘNG HƯỞNG · F", () => this.setMode(FORGE_MODE_INDEX), AMBER, true);
 
     this.artGlow = this.add.image(HERO_X, 352, "glow").setBlendMode(Phaser.BlendModes.ADD).setScale(3);
     this.showcaseFx = this.add.graphics();
@@ -220,7 +239,7 @@ export class MenuScene extends Phaser.Scene {
     if (this.input.keyboard) {
       this.keys = this.input.keyboard.addKeys({
         a: K.A, d: K.D, left: K.LEFT, right: K.RIGHT, tab: K.TAB, enter: K.ENTER,
-        j: K.J, space: K.SPACE, h: K.H, esc: K.ESC, c: K.C, r: K.R, m: K.M, b: K.B,
+        j: K.J, space: K.SPACE, h: K.H, esc: K.ESC, c: K.C, r: K.R, m: K.M, b: K.B, f: K.F, g: K.G,
       }) as Record<string, Phaser.Input.Keyboard.Key>;
       this.input.keyboard.addCapture([K.TAB, K.SPACE]);
     }
@@ -250,12 +269,13 @@ export class MenuScene extends Phaser.Scene {
     this.artGlow.setAlpha(0.20 + Math.sin(t * 2.4) * 0.04);
     const energy = this.showcaseFx;
     energy.clear();
-    const color = this.mode === RIFT_MODE_INDEX ? RIFT : this.selectedSkin.color;
+    const echo = this.mode === ECHO_MODE_INDEX;
+    const color = echo ? ECHO_ACCENT : this.mode === RIFT_MODE_INDEX ? RIFT : this.selectedSkin.color;
     energy.lineStyle(1, color, 0.3);
     energy.strokeEllipse(HERO_X, HERO_FLOOR + 3, 310, 48);
     energy.lineStyle(1, color, 0.12);
     energy.strokeEllipse(HERO_X, HERO_FLOOR + 3, 356, 63);
-    energy.fillStyle(this.mode === RIFT_MODE_INDEX ? RIFT : this.selectedSkin.light, 0.6);
+    energy.fillStyle(echo ? ECHO_ACCENT : this.mode === RIFT_MODE_INDEX ? RIFT : this.selectedSkin.light, 0.6);
     for (let i = 0; i < 4; i += 1) {
       const angle = t * 0.85 + i * Math.PI / 2;
       energy.fillCircle(HERO_X + Math.cos(angle) * 155, HERO_FLOOR + 3 + Math.sin(angle) * 24, 1.6);
@@ -276,6 +296,8 @@ export class MenuScene extends Phaser.Scene {
     }
     if (pressed("tab")) this.setMode(this.mode + 1);
     if (pressed("r")) this.setMode(RIFT_MODE_INDEX);
+    if (pressed("f")) this.setMode(FORGE_MODE_INDEX);
+    if (pressed("g")) this.setMode(ECHO_MODE_INDEX);
     if (pressed("c")) this.cycleSkin();
     if (pressed("h")) this.toggleHelp();
     if (pressed("m")) { this.openDispatch(); return; }
@@ -285,7 +307,7 @@ export class MenuScene extends Phaser.Scene {
 
   private buildBackdrop() {
     this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x080d17).setOrigin(0);
-    const backdrop = addImg(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, hasTex(this, "lobby_hangar") ? "lobby_hangar" : "bg_city_vista");
+    const backdrop = addImg(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, hasTex(this, "forge_vista") ? "forge_vista" : "lobby_hangar");
     backdrop.setScale(Math.max(GAME_WIDTH / backdrop.width, GAME_HEIGHT / backdrop.height)).setAlpha(0.72);
     this.riftBackdrop = hasTex(this, "rift_lobby_art")
       ? addImg(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, "rift_lobby_art")
@@ -293,6 +315,11 @@ export class MenuScene extends Phaser.Scene {
     if (this.riftBackdrop) {
       const art = this.riftBackdrop;
       art.setScale(Math.max(GAME_WIDTH / art.width, GAME_HEIGHT / art.height)).setAlpha(0.82).setVisible(false);
+    }
+    this.echoBackdrop = hasTex(this, "echo_vista") ? addImg(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, "echo_vista") : undefined;
+    if (this.echoBackdrop) {
+      const art = this.echoBackdrop;
+      art.setScale(Math.max(GAME_WIDTH / art.width, GAME_HEIGHT / art.height)).setAlpha(0.9).setVisible(false);
     }
     this.riftShade = this.add.rectangle(521, 86, 759, 462, 0x230835, this.riftBackdrop ? 0.14 : 0.62).setOrigin(0).setVisible(false);
     const panels = this.add.graphics();
@@ -305,7 +332,7 @@ export class MenuScene extends Phaser.Scene {
     panels.lineBetween(521, 86, 521, 686);
     panels.strokeRect(540, 92, 698, 451);
     panels.lineBetween(42, 161, 504, 161);
-    panels.lineBetween(42, 329, 504, 329);
+    panels.lineBetween(42, 340, 504, 340);
     panels.lineBetween(42, 675, 504, 675);
     panels.lineBetween(521, 685, 1238, 685);
     panels.lineStyle(2, CYAN, 0.76);
@@ -388,10 +415,18 @@ export class MenuScene extends Phaser.Scene {
     this.modeButtons.forEach((b, j) => b.setSelected(j === this.mode));
     this.drawRiftFeature();
     const rift = this.mode === RIFT_MODE_INDEX;
+    const forge = this.mode === FORGE_MODE_INDEX;
+    const echo = this.mode === ECHO_MODE_INDEX;
+    this.forgeButton.setSelected(forge);
+    this.diffButtons.forEach((button) => button.setVisible(!echo));
+    this.echoDiffButtons.forEach((button, index) => button.setVisible(echo).setSelected(index === Number(this.echoDifficulty === "nightmare")));
+    this.echoButton.setSelected(echo);
     this.riftBackdrop?.setVisible(rift);
+    this.echoBackdrop?.setVisible(echo);
     this.riftShade.setVisible(rift);
     this.riftBossLabel.setVisible(rift);
-    this.startButton.setAccent(rift ? RIFT : CYAN).setCaption(rift ? "VÀO KHE NỨT" : "BẮT ĐẦU");
+    this.startButton.setAccent(rift ? RIFT : forge ? AMBER : echo ? ECHO_ACCENT : CYAN)
+      .setCaption(rift ? "VÀO KHE NỨT" : forge ? "VÀO LÒ CỘNG HƯỞNG" : echo ? "VÀO GA TÀN ẢNH" : "BẮT ĐẦU");
     this.modeHint.setText(MODES[this.mode].hint);
     if (!silent) sfx.select();
     this.refreshExtraOptions();
@@ -454,6 +489,15 @@ export class MenuScene extends Phaser.Scene {
       const top = getEndlessLeaderboard()[0];
       const bestText = top ? `Kỷ lục Vô Tận · Đợt ${top.wave} · ${top.score} điểm (${top.hero})` : "Chưa có kỷ lục Vô Tận.";
       this.extraOptions.add(text(this, 0, 4, bestText, 13, hex(CYAN), "800"));
+    } else if (mode === "forge") {
+      const record = loadProgress().forgeRecord;
+      if (record.wave > 0) this.extraOptions.add(text(this, 0, 4, `Chốt xa nhất ${record.wave}/4  ·  Kỷ lục ${SCORE_FORMAT.format(record.score)} điểm`, 13, hex(AMBER), "800"));
+    } else if (mode === "echo") {
+      const rules = ECHO_DIFFICULTIES[this.echoDifficulty];
+      const record = getEchoRecord(loadProgress(), this.echoDifficulty);
+      const badge = record.clears > 0 ? "✓ " : "";
+      this.extraOptions.add(text(this, 0, 4, `${badge}${rules.badge} · Thắng ga +${rules.bonus} xu`, 13, hex(rules.color), "800"));
+      if (record.score > 0) this.extraOptions.add(text(this, 0, 25, `Kỷ lục ${rules.name} · ${SCORE_FORMAT.format(record.score)} điểm`, 12, MUTED, "700"));
     } else if (mode === "rift") {
       const { score, wave, clears } = loadProgress().riftRecord;
       if (score > 0) {
@@ -518,7 +562,7 @@ export class MenuScene extends Phaser.Scene {
     this.skinButton.setCaption(`SKIN ${number}/${skins.length} · ${skin.name}  [C]`).setAccent(skin.isSkin ? skin.color : CYAN);
     this.skinChoices.forEach(({ id, button }) => button.setSelected(id === skinId));
     this.focusLabel.setText(`ĐANG CHỌN P${this.pickTarget + 1}`).setColor(hex(this.pickTarget === 0 ? CYAN : ROSE)).setVisible(twoPlayer);
-    this.artGlow.setTint(rift ? RIFT : skin.color);
+    this.artGlow.setTint(this.mode === ECHO_MODE_INDEX ? ECHO_ACCENT : rift ? RIFT : skin.color);
     const heroArt = hasTex(this, skin.artKey) ? skin.artKey : `${hero.id}_art`;
     const artKey = rift ? resolveEnemyArt(this, "archon_zero") : heroArt;
     if (artKey !== this.lastArtKey) {
@@ -711,11 +755,11 @@ export class MenuScene extends Phaser.Scene {
     });
     root.add(sectionLabel(this, 178, 449, "TRONG TRẬN", hex(AMBER)));
     [
-      "Đánh trúng hoặc nhận đòn để nạp năng lượng. Tuyệt kỹ cần 100 năng lượng.",
-      "Kẻ địch phát tín hiệu trước khi ra đòn. Quan sát để chọn lúc né hoặc nhảy.",
-      "Né đúng lúc hồi lượt lướt và cường hóa đòn đánh thường kế tiếp.",
+      "Bẻ Mạch trên cùng một địch: J + K phá giáp, J + L hồi nhịp, K + L dội xung.",
+      "Né hoàn hảo hoặc đánh đúng lúc chạm đòn để cường hóa lần Bẻ Mạch kế tiếp.",
+      "Bấm J khi đang lướt để lao chém. K và L có thể nối ngay sau khi tung chiêu.",
     ].forEach((tip, index) => root.add(text(this, 178, 475 + index * 30, tip, 15, MUTED, "600")));
-    root.add(text(this, 178, 566, "Khe Nứt: Chọn khế ước sau đợt 1 và 3. Ở trong vùng an toàn khi đấu trường thu hẹp.", 15, hex(RIFT), "600"));
+    root.add(text(this, 178, 566, "Chiến dịch: Chiếm trạm, chuyển lõi hoặc nạp bộ điều tần trước khi tiến lên.", 15, hex(RIFT), "600"));
   }
 
   private start() {
@@ -743,6 +787,7 @@ export class MenuScene extends Phaser.Scene {
         botDifficulty: mode === "pk" && this.pkBotLevel !== "none" ? this.pkBotLevel : undefined,
         handicaps: mode === "pk" ? [1.0, this.pkHandicap] : undefined,
         sameHeroAllowed: this.pkAllowSameHero,
+        echoDifficulty: this.echoDifficulty,
       });
     });
   }
@@ -751,6 +796,7 @@ export class MenuScene extends Phaser.Scene {
     mode: GameMode | "dispatch" | "frontier";
     heroId: string;
     botDifficulty?: "easy" | "normal" | "hard";
+    echoDifficulty?: EchoDifficulty;
   }) {
     if (this.transitioning) return;
     this.transitioning = true;
@@ -770,6 +816,7 @@ export class MenuScene extends Phaser.Scene {
         botDifficulty: mode === "pk" ? opts.botDifficulty ?? "normal" : undefined,
         handicaps: mode === "pk" ? [1.0, 1.0] : undefined,
         sameHeroAllowed: true,
+        echoDifficulty: opts.echoDifficulty,
       });
     });
   }
