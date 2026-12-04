@@ -93,7 +93,8 @@ async function signUp(body, ip) {
 }
 
 async function signIn(body, ip) {
-  const username = normalizeName(body.username);
+  const login = normalizeName(body.username);
+  const username = login === "admin" ? RESERVED_ADMIN : login;
   checkRate(`login-ip:${ip}`, 18, MINUTE);
   if (!usernamePattern.test(username) || !isPassword(body.password)) refuse(401, LOGIN_ERROR);
   const entry = await readAccount(username);
@@ -116,6 +117,18 @@ async function signIn(body, ip) {
   const token = issueSession(account);
   if (!await updateAccount(entry, account)) refuse(409, "Có lần đăng nhập khác vừa diễn ra. Hãy thử lại.");
   return { ...stateFor(account), token };
+}
+
+async function editProfile(entry, body) {
+  if (typeof body.displayName !== "string" || typeof body.bio !== "string") refuse(400, "Hồ sơ không hợp lệ.");
+  const displayName = body.displayName.trim().replace(/\s+/g, " ");
+  const bio = body.bio.trim();
+  if (displayName.length > 32 || bio.length > 160 || /[\x00-\x08\x0B-\x1F\x7F]/.test(bio)) {
+    refuse(400, "Tên hiển thị tối đa 32 ký tự, giới thiệu tối đa 160 ký tự.");
+  }
+  const next = { ...entry.account, profile: { displayName, bio } };
+  if (!await updateAccount(entry, next)) refuse(409, "Hồ sơ vừa thay đổi. Hãy thử lại.");
+  return stateFor(next);
 }
 
 async function saveProfile(entry, body) {
@@ -211,6 +224,9 @@ export default async function handler(req, res) {
     switch (body.action) {
       case "restore": return res.json(stateFor(account));
       case "save": return res.json(await saveProfile(entry, body));
+      case "profile":
+        checkRate(`profile:${account.username}`, 12, MINUTE);
+        return res.json(await editProfile(entry, body));
       case "password":
         checkRate(`password:${ip}:${account.username}`, 7, 3 * MINUTE);
         return res.json(await changePassword(entry, body));

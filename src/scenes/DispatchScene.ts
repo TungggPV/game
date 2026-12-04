@@ -6,7 +6,7 @@ import { OPERATION_BOSSES } from "../config/operationBosses";
 import { FIELD_CONTRACTS, MEDALS, OPERATIONS, OPERATION_DIFFICULTIES, operationById, parseOperationDifficulty, type OperationDifficulty, type OperationId } from "../config/operations";
 import { isMobileUi, setSceneFlag } from "../systems/controls";
 import { music } from "../systems/music";
-import { claimFieldContract, getOperationRecord, loadProgress } from "../systems/progress";
+import { claimFieldContract, getOperationRecord, loadProgress, playableHeroId } from "../systems/progress";
 import { coreArtKey, heroCores, type ArmorCore } from "../systems/armorCores";
 import { sfx } from "../systems/sfx";
 import { Button, text } from "../ui/widgets";
@@ -32,7 +32,7 @@ export class DispatchScene extends Phaser.Scene {
   constructor() { super("dispatch"); }
 
   init(data?: DispatchData) {
-    this.heroId = heroById(data?.heroId ?? "nova_blade").id;
+    this.heroId = playableHeroId(data?.heroId);
     this.selected = operationById(data?.operationId).id;
     this.difficulty = parseOperationDifficulty(data?.difficulty);
     const starters = heroCores(this.heroId);

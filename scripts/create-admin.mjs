@@ -18,7 +18,7 @@ if (existing) {
   const password = prior?.split("\n")[1]?.slice("Mật khẩu: ".length).trim() || randomBytes(24).toString("base64url");
   if (!prior) {
     await writeFile(destination,
-      `Tài khoản: ${RESERVED_ADMIN}\nMật khẩu: ${password}\n\nMở Tài khoản trong sảnh trên web hoặc iOS. Đổi mật khẩu sau khi đăng nhập.\n`,
+      `Tài khoản: admin\nMật khẩu: ${password}\n\nDùng thông tin này ở màn đăng nhập Hào Quang Giáp trên web hoặc iOS.\n`,
       { flag: "wx", mode: 0o600 });
   }
   await createAccount(await makeAccount(RESERVED_ADMIN, password, "admin"));

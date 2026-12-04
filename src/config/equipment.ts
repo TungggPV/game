@@ -151,10 +151,15 @@ export const BOSS_SET_RESONANCE = {
 } as const;
 
 export const BOSS_SET_ULTIMATES = {
-  forge: { name: "Thiên Chùy Dung Nham", detail: "Bật lên rồi giáng chùy. Sức nổ bào thế thủ và có thể bóc một lớp giáp Chiến dịch." },
-  rift: { name: "Ảnh Trảm Xuyên Pha", detail: "Lướt xuyên boss, chém hai nhịp từ hai phía rồi làm lộ mạch." },
-  orbit: { name: "Thiên Phá Vệ Tinh", detail: "Bay lên dẫn ba tia quỹ đạo. Tia cuối hội tụ và bào mạnh thế thủ." },
+  forge: { name: "Thiên Chùy Dung Nham", detail: "Giáng chùy khi boss giáp đang lấy đà để phá hai lớp giáp Chiến dịch hoặc phá thế thủ boss Đột Kích." },
+  rift: { name: "Ảnh Trảm Xuyên Pha", detail: "Nhát chém thứ hai trúng đầu nhịp nạp sẽ ngắt tuyệt kỹ và làm lộ mạch." },
+  orbit: { name: "Thiên Phá Vệ Tinh", detail: "Tia hội tụ cuối trúng cuối nhịp nạp sẽ cắt tuyệt kỹ ngay trước khi boss tung đòn." },
 } as const;
+
+export type SetCounterWindup = { progress: number; duration: number };
+export function inSetCounterWindow(set: EquipmentSet, progress: number) {
+  return progress >= 0 && progress < 1 && (set === "forge" || (set === "rift" ? progress < 0.6 : progress >= 0.6));
+}
 
 export function bossSetPieces(set: EquipmentSet): EquipmentItem[] {
   const legendary = LEGENDARY_ITEMS.find((item) => item.set === set);

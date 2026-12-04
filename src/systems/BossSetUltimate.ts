@@ -1,8 +1,9 @@
 import { GROUND_Y, hex } from "../config/constants";
-import { BOSS_SET_ULTIMATES, EQUIPMENT_SETS, type EquipmentSet } from "../config/equipment";
+import { BOSS_SET_ULTIMATES, EQUIPMENT_SETS, inSetCounterWindow, type EquipmentSet } from "../config/equipment";
 import { CampaignBoss } from "../entities/CampaignBoss";
 import type { Enemy } from "../entities/Enemy";
 import type { Hero } from "../entities/Hero";
+import { OperationBoss } from "../entities/OperationBoss";
 import type { GameScene } from "../scenes/GameScene";
 import type { FlowAction, FlowKey } from "./CombatFlow";
 import type { FinisherPose } from "./finisherCinematics";
@@ -59,8 +60,12 @@ export class BossSetUltimate {
     const target = this.activeBoss();
     if (!target) return undefined;
     const charge = target === this.boss ? this.charge : 0;
+    const ready = charge >= 100 && !this.cast && target.invuln <= 0;
+    const opening = ready && (target instanceof CampaignBoss || target instanceof OperationBoss) ? target.getSetCounterWindup(this.set) : undefined;
+    const contact = PROFILES[this.set].beats.at(-1)!;
+    const counterReady = !!opening && inSetCounterWindow(this.set, opening.progress + contact / opening.duration);
     return {
-      charge, casting: !!this.cast, ready: charge >= 100 && !this.cast && target.invuln <= 0,
+      charge, casting: !!this.cast, ready, counterReady,
       name: BOSS_SET_ULTIMATES[this.set].name, color: hex(PROFILES[this.set].palette.main),
     };
   }
@@ -242,12 +247,13 @@ export class BossSetUltimate {
     const pal = profile.palette;
     const final = beat === profile.beats.length - 1;
     const { cx: x, cy: y } = target;
+    const counter = final && (target instanceof CampaignBoss || target instanceof OperationBoss)
+      ? target.onSetUltimateBreak(this.hero, this.set) : undefined;
     if (this.set === "forge") {
       fx.pillar(x, pal.light, 2.15, 1.8, 555);
       for (const offset of [-151, -82, 82, 151]) fx.pillar(x + offset, pal.main, 0.76, 1.11, 440);
       fx.shockRing(x, GROUND_Y - 16, 535, pal.main, 575);
       fx.embers(x, y, pal, 31, 240);
-      if (target instanceof CampaignBoss) target.onSetArmorStrike(this.hero);
     } else if (this.set === "rift") {
       const dir = beat === 0 ? cast.dir : -cast.dir;
       fx.slash(x, y, dir, pal, { scale: final ? 2.05 : 1.57, cross: final, tilt: final ? 0.32 : -0.38, duration: 320 });
@@ -278,6 +284,13 @@ export class BossSetUltimate {
       fx.label(x, y - 126, BOSS_SET_ULTIMATES[this.set].name.toUpperCase(), hex(pal.light));
       combatSys.hitstop = Math.max(combatSys.hitstop, 0.123);
       combatSys.addStyle(185, `boss-ultimate-${this.set}`);
+      if (counter) {
+        combatSys.flow.reportBossFinisher(this.hero, counter);
+        fx.shockRing(x, y, 405, pal.light, 500);
+        fx.lightning(this.hero.cx, this.hero.cy, x, y, pal.light, 2.3, 3, 285);
+        this.scene.events.emit("toast", counter);
+        sfx.bossSetResonance(this.set);
+      }
     }
     sfx.bossSetUltimate(this.set, beat);
   }

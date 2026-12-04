@@ -1277,6 +1277,7 @@ body.mobile-ui .mobile-modal.is-open {
 .touch-action-pad .act-set-ultimate.is-ready {
   box-shadow: 0 0 19px color-mix(in srgb, var(--button-accent) 65%, transparent), inset 0 0 15px rgba(255, 255, 255, 0.15);
 }
+.touch-action-pad .act-set-ultimate.is-counter-ready { background-color: #edfcff; border-color: #fcfeff; box-shadow: 0 0 20px var(--button-accent); }
 
 .touch-controls .touch-btn:is(.is-pressed, :active) {
   border-color: #ffffff;
@@ -1451,10 +1452,24 @@ body.mobile-ui .mobile-modal.is-open {
   cursor: default;
 }
 
-.player-dialog :is(button, input, summary):focus-visible {
+.player-dialog :is(button, input, textarea, summary):focus-visible {
   outline: 2px solid #9cfde9;
   outline-offset: 2px;
 }
+
+.auth-locked .stage { visibility: hidden; }
+.player-login-gate { width: min(450px, calc(100vw - 24px)); }
+.player-login-gate::backdrop {
+  background: linear-gradient(125deg, #07101cf2, #0b122995), url("/assets/backgrounds_hd/bg_lava_vista.png") center / cover;
+}
+.player-login-gate .player-header { padding-block: 12px; }
+.player-login-gate .player-form { margin-block: 12px; }
+.player-profile-bio { color: #d5e4f1; overflow-wrap: anywhere; white-space: pre-wrap; }
+.player-identity small { display: block; color: #9cbbd5; }
+.player-profile-stats { margin-block: 10px; }
+.player-roster-progress { padding-inline-start: 22px; line-height: 1.4; }
+.player-roster-progress li { margin-block: 7px; }
+.player-roster-progress small { display: block; color: #a9c6d8; }
 
 .player-gear-top,
 .player-supply,
@@ -1712,7 +1727,7 @@ body.mobile-ui .mobile-modal.is-open {
   font-weight: 700;
 }
 
-.player-form input {
+.player-form :is(input, textarea) {
   width: 100%;
   min-height: 44px;
   padding: 6px 9px;

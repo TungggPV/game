@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { CAMPAIGN_PHASE_GATES, type CampaignBossDef, type CampaignMove } from "../config/campaignBosses";
 import { DEPTH, hex } from "../config/constants";
 import { riftEnemyTexture } from "../config/enemyArt";
+import { inSetCounterWindow, type EquipmentSet, type SetCounterWindup } from "../config/equipment";
 import type { StatusEffect } from "../config/heroes";
 import type { GameScene } from "../scenes/GameScene";
 import { isMobileUi } from "../systems/controls";
@@ -121,6 +122,20 @@ export class CampaignBoss extends Enemy {
     if (!this.armored || this.dead || this.transforming || this.isBroken()) return false;
     this.chipArmor(hero, 1, "NUNG GIÁP · BONG MỘT LỚP", "NUNG GIÁP · LỘ LÕI");
     return true;
+  }
+
+  getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
+    if (this.dead || this.transforming || this.isBroken() || this.state !== "windup" || !this.attack) return;
+    if (set === "forge" ? !this.armored : !this.signatureWindup) return;
+    return { progress: this.castProgress, duration: this.attack.move.warning };
+  }
+
+  onSetUltimateBreak(hero: Hero, set: EquipmentSet) {
+    const opening = this.getSetCounterWindup(set);
+    if (!opening || !inSetCounterWindow(set, opening.progress)) return;
+    if (set === "forge") return this.chipArmor(hero, 2, "THIÊN CHÙY · VỠ LỚP NGOÀI", "THIÊN CHÙY · PHÁ GIÁP", 3.5);
+    return set === "rift" ? this.openCore(hero, true, "ẢNH TRẢM · NGẮT NHỊP NẠP", 3)
+      : this.openCore(hero, true, "THIÊN PHÁ · CẮT TUYỆT KỸ", 3.7);
   }
 
   onAerialFinisher(hero: Hero, finisher: CampaignFinisherHit) {

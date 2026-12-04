@@ -12,6 +12,7 @@ import { Button, text } from "../ui/widgets";
 
 export class FrontierScene extends Phaser.Scene {
   private hero = 0;
+  private roster: HeroDef[] = [];
   private core = 0;
   private content?: Phaser.GameObjects.Container;
   private leaving = false;
@@ -19,13 +20,15 @@ export class FrontierScene extends Phaser.Scene {
   constructor() { super("frontier"); }
 
   init(data?: { heroId?: string; starter?: string }) {
-    this.hero = Math.max(0, HEROES.findIndex((hero) => hero.id === data?.heroId));
+    const { unlocks } = loadProgress();
+    this.roster = HEROES.filter((hero) => unlocks.includes(hero.id));
+    this.hero = Math.max(0, this.roster.findIndex((hero) => hero.id === data?.heroId));
     this.core = Math.max(0, heroCores(this.selected.id).findIndex((core) => core.id === data?.starter));
     this.content = undefined;
     this.leaving = false;
   }
 
-  private get selected(): HeroDef { return HEROES[this.hero]; }
+  private get selected(): HeroDef { return this.roster[this.hero]; }
 
   create() {
     setSceneFlag("subscene");
@@ -90,7 +93,7 @@ export class FrontierScene extends Phaser.Scene {
     });
     const core = heroCores(selected.id)[this.core];
     if (core) root.add(text(this, 65, 358, core.desc, 14, "#b7cbdb", "700"));
-    HEROES.forEach((hero, index) => {
+    this.roster.forEach((hero, index) => {
       const x = 122 + index * 172.5;
       const card = new Button(this, x, 594, 156, 80, "", () => this.pickHero(index), hero.color, true).setSelected(index === this.hero);
       const icon = addImg(this, -52, 0, heroArtKey(hero.id));
@@ -101,7 +104,7 @@ export class FrontierScene extends Phaser.Scene {
   }
 
   private pickHero(index: number) {
-    this.hero = (index + HEROES.length) % HEROES.length;
+    this.hero = (index + this.roster.length) % this.roster.length;
     this.core = 0;
     this.renderSelection();
   }

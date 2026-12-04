@@ -782,7 +782,8 @@ export class UIScene extends Phaser.Scene {
       if (set) {
         meter.fill.width = BAR_W * set.charge / 100;
         const key = isMobileUi() ? "" : h.index === 0 ? " · O" : " · NUM 5";
-        const label = set.casting ? "ĐANG TUNG CỘNG HƯỞNG" : set.ready ? `CỘNG HƯỞNG SẴN SÀNG${key}`
+        const label = set.casting ? "ĐANG TUNG CỘNG HƯỞNG" : set.counterReady ? `BẺ MẠCH · RA ĐÒN${key}`
+          : set.ready ? `CỘNG HƯỞNG SẴN SÀNG${key}`
           : `CỘNG HƯỞNG · ${Math.floor(set.charge)}%`;
         this.setTextFast(meter.label, label, set.ready || set.casting ? set.color : "#dcecff");
       }

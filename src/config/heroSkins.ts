@@ -1,6 +1,7 @@
 import { heroArtKey } from "../systems/assets";
 import { PALETTE, type Palette } from "../systems/Fx";
 import type { HeroDef } from "./heroes";
+import { loadProgress } from "../systems/progress";
 
 export type ArmorSkinId = "default" | "legendary" | "moonsteel" | "tideforge" | "bloodmoon";
 type StandardSkinId = Extract<ArmorSkinId, "default" | "legendary">;
@@ -87,12 +88,23 @@ export function resolveHeroSkin(heroId: string, id: ArmorSkinId): ArmorSkinId {
   return SIGNATURE_SKINS.some((skin) => skin.heroId === heroId && skin.id === id) ? id : "default";
 }
 
+export const skinUnlockGoal = (id: ArmorSkinId) => id === "default" ? 0 : id === "legendary" ? 1 : 3;
+
+export function getUnlockedHeroSkins(heroId?: string): readonly ArmorSkinDef[] {
+  const wins = heroId ? loadProgress().heroBossWins[heroId] ?? 0 : 0;
+  return getHeroSkins(heroId).filter(({ id }) => wins >= skinUnlockGoal(id));
+}
+
+export function playableHeroSkin(heroId: string, id: ArmorSkinId): ArmorSkinId {
+  return getUnlockedHeroSkins(heroId).some((skin) => skin.id === id) ? id : "default";
+}
+
 export function getSelectedSkin(heroId?: string): ArmorSkinId {
-  return (heroId ? readSelected().get(heroId) : undefined) ?? readLegacySkin();
+  return heroId ? playableHeroSkin(heroId, readSelected().get(heroId) ?? readLegacySkin()) : "default";
 }
 
 export function setSelectedSkin(heroId: string, id: ArmorSkinId): ArmorSkinId {
-  const choice = resolveHeroSkin(heroId, id);
+  const choice = playableHeroSkin(heroId, id);
   const preferences = readSelected();
   preferences.set(heroId, choice);
   try { localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(Object.fromEntries(preferences))); } catch {}
@@ -104,7 +116,7 @@ export function getSkinDef(id: ArmorSkinId = getSelectedSkin()): ArmorSkinDef {
 }
 
 export function cycleSelectedSkin(heroId?: string): ArmorSkinDef {
-  const choices = getHeroSkins(heroId);
+  const choices = getUnlockedHeroSkins(heroId);
   const index = choices.findIndex((skin) => skin.id === getSelectedSkin(heroId));
   const next = choices[(index + 1) % choices.length];
   if (heroId) {

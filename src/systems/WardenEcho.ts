@@ -38,6 +38,7 @@ export class WardenEcho {
   get running() { return !!this.beat; }
   get charging() { return !!this.beat && this.elapsed < this.beat.windup; }
   get progress() { return this.beat ? Phaser.Math.Clamp(this.elapsed / this.beat.windup, 0, 1) : 0; }
+  get windupDuration() { return this.beat?.windup ?? 0; }
   get warning() {
     if (!this.beat) return "";
     const sequence = this.beats.length > 1 ? ` ${this.beatIndex + 1}/${this.beats.length}` : "";

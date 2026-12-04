@@ -4,7 +4,7 @@ import type { HeroSkinDef } from "./heroSkins";
 
 export {
   ARMOR_SKINS, SIGNATURE_SKINS, cycleSelectedSkin, getHeroSkinDisplay, getHeroSkins,
-  getSelectedSkin, getSkinDef, resolveHeroSkin, setSelectedSkin,
+  getSelectedSkin, getSkinDef, getUnlockedHeroSkins, playableHeroSkin, resolveHeroSkin, setSelectedSkin, skinUnlockGoal,
 } from "./heroSkins";
 export type { ArmorSkinDef, ArmorSkinId, HeroSkinDef, HeroSkinDisplay, SkinSignature } from "./heroSkins";
 

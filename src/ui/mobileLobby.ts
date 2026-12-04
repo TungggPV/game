@@ -6,7 +6,7 @@ import { resolveEnemyArt } from "../config/enemyArt";
 import {
   HEROES,
   getHeroSkinDisplay,
-  getHeroSkins,
+  getUnlockedHeroSkins,
   getSelectedSkin,
   setSelectedSkin,
   type HeroDef,
@@ -169,7 +169,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
 
   const showSkinSheet = () => {
     const hero = getHero();
-    const skins = getHeroSkins(hero.id);
+    const skins = getUnlockedHeroSkins(hero.id);
     const activeSkin = getSelectedSkin(hero.id);
     const cardsHtml = skins
       .map(({ id }) => {
@@ -374,7 +374,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
     const hero = getHero();
     const skinId = getSelectedSkin(hero.id);
     const skin = getHeroSkinDisplay(hero, skinId);
-    const skins = getHeroSkins(hero.id);
+    const skins = getUnlockedHeroSkins(hero.id);
     const skinNum = skins.findIndex((s) => s.id === skinId) + 1;
     const isRift = selectedModeId === "rift";
     const isEcho = selectedModeId === "echo";
@@ -437,7 +437,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
         </div>
         <div class="ml-top-actions">
           <button type="button" class="ml-top-btn ml-shop-btn" data-ml-open="shop" aria-haspopup="dialog">Cửa hàng</button>
-          <button type="button" class="ml-top-btn" data-ml-open="account" aria-haspopup="dialog">Tài khoản</button>
+          <button type="button" class="ml-top-btn" data-ml-open="account" aria-haspopup="dialog">Hồ sơ</button>
           <button type="button" class="ml-top-btn" data-ml-nav="training">Võ đường</button>
           <button type="button" class="ml-top-btn" data-ml-open="more" aria-haspopup="dialog">Tiện ích</button>
         </div>

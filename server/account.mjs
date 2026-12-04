@@ -33,10 +33,30 @@ export async function makeAccount(username, password, role = "player") {
   };
 }
 
+const ADMIN_HEROES = ["nova_blade", "crimson_flare", "volt_sentinel", "emerald_phantom", "obsidian_warden", "cryo_archon", "void_reaper"];
+const ADMIN_GEAR = ["forge_blade", "forge_plate", "forge_module", "rift_blade", "rift_plate", "rift_module",
+  "orbit_blade", "orbit_plate", "orbit_module", "forge_legend", "rift_legend", "orbit_legend"];
+
+function adminProgress(progress) {
+  const equipment = progress?.equipment;
+  return {
+    ...progress, v: 1, coins: 99_999_999, rosterVersion: 1, campaignClears: 5, unlocks: ADMIN_HEROES,
+    heroBossWins: Object.fromEntries(ADMIN_HEROES.map((id) => [id, Math.max(3, progress?.heroBossWins?.[id] ?? 0)])),
+    equipment: {
+      ...equipment,
+      owned: Object.fromEntries(ADMIN_GEAR.map((id) => [id, 3])),
+      rarity: Object.fromEntries(ADMIN_GEAR.map((id) => [id, "legendary"])),
+      resonance: { forge_legend: 2, rift_legend: 2, orbit_legend: 2 },
+      materials: { alloy: 999, prism: 999, ember: 999, phase: 999, star: 999 },
+    },
+  };
+}
+
 export function stateFor(account) {
   return {
-    user: { username: account.username, role: account.role },
-    revision: account.revision, progress: account.progress,
+    user: { username: account.username, role: account.role, displayName: account.profile?.displayName ?? "",
+      bio: account.profile?.bio ?? "", createdAt: account.createdAt },
+    revision: account.revision, progress: account.role === "admin" ? adminProgress(account.progress) : account.progress,
   };
 }
 

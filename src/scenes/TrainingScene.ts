@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { ARENA_WIDTH, DEPTH, FONT, GAME_HEIGHT, GAME_WIDTH, GROUND_Y, hex } from "../config/constants";
 import { ENEMIES, type EnemyType } from "../config/content";
-import { getHeroSkinDisplay, getHeroSkins, setSelectedSkin, SIGNATURE_SKINS } from "../config/heroes";
+import { getHeroSkinDisplay, getUnlockedHeroSkins, setSelectedSkin, SIGNATURE_SKINS } from "../config/heroes";
 import type { Actor, Hit } from "../entities/Actor";
 import { ARMOR_CORES, type CoreLoadoutEntry, CORE_FAMILIES, CORE_RANK_LABEL, coreArtKey, coreRankText, heroCores, nextCoreRank, RARITY_COLORS } from "../systems/armorCores";
 import { Enemy } from "../entities/Enemy";
@@ -341,7 +341,7 @@ export class TrainingScene extends GameScene {
   private cycleTrainingSkin() {
     const hero = this.heroes[0];
     if (!hero || this.coreSelectorOpen || this.switchingKit) return;
-    const choices = getHeroSkins(hero.def.id);
+    const choices = getUnlockedHeroSkins(hero.def.id);
     const current = choices.findIndex((choice) => choice.id === hero.skinId);
     const skin = setSelectedSkin(hero.def.id, choices[(current + 1) % choices.length].id);
     sfx.confirm();
@@ -352,6 +352,10 @@ export class TrainingScene extends GameScene {
     const kit = SIGNATURE_SKINS[index];
     const hero = this.heroes[0];
     if (!kit || (hero?.def.id === kit.heroId && hero.skinId === kit.id)) return;
+    if (!getUnlockedHeroSkins(kit.heroId).some((skin) => skin.id === kit.id)) {
+      this.events.emit("toast", "Hạ ba boss Chiến dịch bằng chiến binh này để mở skin.");
+      return;
+    }
     this.restartPractice(kit.heroId, kit.id);
   }
 
@@ -392,7 +396,7 @@ export class TrainingScene extends GameScene {
       return;
     }
     this.dojoPanel?.select(hero.def.id, hero.skinId, this.drillId);
-    const skins = getHeroSkins(hero.def.id);
+    const skins = getUnlockedHeroSkins(hero.def.id);
     const number = skins.findIndex((choice) => choice.id === skin.skinId) + 1;
     this.skinButton?.setCaption(`SKIN ${number}/${skins.length} · ${skin.name} [F5]`).setAccent(skin.color);
     const ultimate = `U / I · ${hero.def.skills.ultimate.name}`;

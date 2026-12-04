@@ -6,6 +6,8 @@ import { riftEnemyTexture } from "../config/enemyArt";
 import { ECHO_VISTA_URL, parseEchoDifficulty } from "../config/echo";
 import { SIGNATURE_SKINS } from "../config/heroSkins";
 import { HEROES } from "../config/heroes";
+import { loadProgress } from "../systems/progress";
+import { playableHeroSkin } from "../config/heroSkins";
 import { OPERATION_BOSSES } from "../config/operationBosses";
 import { operationById, parseOperationDifficulty } from "../config/operations";
 import { STAGE_THEMES } from "../config/stageThemes";
@@ -774,8 +776,10 @@ export class BootScene extends Phaser.Scene {
     }
     buildSkinCrests(this);
     const link = new URLSearchParams(window.location.search);
-    const hero = HEROES.find((entry) => entry.id === link.get("hero"));
-    const skin = SIGNATURE_SKINS.find((choice) => choice.id === link.get("skin"));
+    const { unlocks } = loadProgress();
+    const hero = HEROES.find((entry) => entry.id === link.get("hero") && unlocks.includes(entry.id));
+    const skin = SIGNATURE_SKINS.find((choice) => choice.id === link.get("skin")
+      && unlocks.includes(choice.heroId) && playableHeroSkin(choice.heroId, choice.id) === choice.id);
     const bossTrial = link.get("mode") === "campaign-boss" ? parseCampaignBoss(link.get("boss")) : undefined;
     if (link.get("mode") === "training") {
       const heroId = skin?.heroId ?? hero?.id;
@@ -804,7 +808,7 @@ export class BootScene extends Phaser.Scene {
       this.scene.start("frontier", { heroId: hero?.id });
     } else {
       const panel = link.get("panel");
-      this.scene.start("menu", { equipmentPanel: panel === "craft" || panel === "sets" ? panel : undefined });
+      this.scene.start("menu", { equipmentPanel: panel === "profile" ? "account" : panel === "craft" || panel === "sets" ? panel : undefined });
     }
   }
 }

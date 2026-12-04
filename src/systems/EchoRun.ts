@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, hex } from "../config/constants";
 import { CAMPAIGN_PHASE_GATES } from "../config/campaignBosses";
+import type { EquipmentSet, SetCounterWindup } from "../config/equipment";
 import { ECHO_ACCENT, ECHO_BOSS, ECHO_DIFFICULTIES, ECHO_RELAYS, ECHO_SHAPES, ECHO_WAVES, echoRailLayout, type EchoKind } from "../config/echo";
 import type { Actor, Hit } from "../entities/Actor";
 import { CampaignBoss } from "../entities/CampaignBoss";
@@ -92,6 +93,21 @@ export class EchoWarden extends CampaignBoss {
   }
   override get signatureWindup() { return this.shadowTrain.charging || super.signatureWindup; }
   override get castProgress() { return this.shadowTrain.running ? this.shadowTrain.progress : super.castProgress; }
+
+  override getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
+    if (!this.shadowTrain.charging) return super.getSetCounterWindup(set);
+    if (set === "forge" || this.dead || this.transforming || this.isBroken()) return;
+    return { progress: this.shadowTrain.progress, duration: this.shadowTrain.windupDuration };
+  }
+
+  override onSetUltimateBreak(hero: Hero, set: EquipmentSet) {
+    const report = super.onSetUltimateBreak(hero, set);
+    if (report) {
+      this.shadowTrain.clear();
+      this.relayMarks.clear();
+    }
+    return report;
+  }
 
   hasRelayMark(index: number) { return this.phase === this.markedPhase && this.relayMarks.has(index); }
 

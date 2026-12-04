@@ -1,7 +1,7 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { loadProgress, onProgressSaved, setProgressProfile, type Progress } from "./progress";
 
-export type PlayerIdentity = { username: string; role: "player" | "admin" };
+export type PlayerIdentity = { username: string; role: "player" | "admin"; displayName?: string; bio?: string; createdAt?: string };
 export type ManagedPlayer = PlayerIdentity & { enabled: boolean; createdAt: string };
 type CloudState = { user: PlayerIdentity; revision: number; progress: Progress | null };
 type AuthState = CloudState & { token: string };
@@ -14,6 +14,7 @@ const ACCOUNT_EVENT = "element-armor-account";
 const pendingKey = (username: string) => `${SESSION_KEY}.pending.${username}`;
 
 let session: Session | undefined;
+let verified = false;
 let status: SyncStatus = "guest";
 let conflict: CloudState | undefined;
 let generation = 0;
@@ -60,7 +61,7 @@ export function onAccountChanged(listener: () => void) {
 }
 
 export function accountView() {
-  return { user: session?.user, status, conflict: !!conflict };
+  return { user: session?.user, verified, status, conflict: !!conflict };
 }
 
 async function request<T>(action: string, payload: Record<string, unknown> = {}, token?: string): Promise<T> {
@@ -99,13 +100,21 @@ function adopt(remote: CloudState, token: string) {
   writeRetries = 0;
   const pending = storedPending(remote.user.username);
   session = { user: remote.user, revision: pending ?? remote.revision, token };
+  verified = true;
   persist();
   if (pending === undefined) {
     conflict = undefined;
     setProgressProfile(remote.user.username, remote.progress);
     notify("saved");
   } else {
-    setProgressProfile(remote.user.username);
+    const local = setProgressProfile(remote.user.username);
+    if (remote.user.role === "admin" && remote.progress) {
+      const { coins, campaignClears, unlocks, heroBossWins, equipment } = remote.progress;
+      setProgressProfile(remote.user.username, {
+        ...local, coins, campaignClears, unlocks, heroBossWins,
+        equipment: { ...equipment, equipped: local.equipment.equipped, supplyDate: local.equipment.supplyDate },
+      });
+    }
     conflict = remote.revision === pending ? undefined : remote;
     notify(conflict ? "conflict" : "pending");
     if (!conflict) queueSync();
@@ -115,6 +124,7 @@ function adopt(remote: CloudState, token: string) {
 function forget() {
   window.clearTimeout(scheduled);
   session = undefined;
+  verified = false;
   conflict = undefined;
   persist();
   setProgressProfile();
@@ -156,15 +166,30 @@ async function restore(current: Session) {
   }
 }
 
+export async function retryAccountSession() {
+  if (!session || verified) return;
+  notify("checking");
+  await restore(session);
+}
+
 export async function authenticateAccount(action: "login" | "register", username: string, password: string) {
   const payload = action === "register" ? { username, password, progress: loadProgress() } : { username, password };
   const remote = await request<AuthState>(action, payload);
   adopt(remote, remote.token);
 }
 
+export async function updatePlayerProfile(displayName: string, bio: string) {
+  const current = session;
+  if (!current || !verified) return;
+  const result = await request<CloudState>("profile", { displayName, bio }, current.token);
+  if (session !== current) return;
+  current.user = result.user;
+  persist();
+}
+
 function queueSync(delay = 950) {
   window.clearTimeout(scheduled);
-  if (!session || conflict || storedPending(session.user.username) === undefined) return;
+  if (!session || !verified || conflict || storedPending(session.user.username) === undefined) return;
   scheduled = window.setTimeout(() => { void syncProgress(); }, delay);
 }
 

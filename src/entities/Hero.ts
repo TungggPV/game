@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, GROUND_Y, type SkillSlot } from "../config/constants";
 import { baseMods, type HeroMods } from "../config/content";
-import { getHeroSkinDisplay, getSelectedSkin, resolveHeroSkin, type ArmorSkinId, type HeroDef, type SkillDef } from "../config/heroes";
+import { getHeroSkinDisplay, getSelectedSkin, playableHeroSkin, type ArmorSkinId, type HeroDef, type SkillDef } from "../config/heroes";
 import { addImg, anchorX, artFacesLeft, hasTex, heroKey, setTex, textureHeight, type HeroPose } from "../systems/assets";
 import { ACTIONS, type Action, type Controls } from "../systems/controls";
 import { getDifficultyModifiers } from "../systems/difficulty";
@@ -149,7 +149,7 @@ export class Hero extends Actor {
     hpOverride?: number,
     skinOverride?: ArmorSkinId,
   ) {
-    const initSkin = resolveHeroSkin(def.id, skinOverride ?? getSelectedSkin(def.id));
+    const initSkin = playableHeroSkin(def.id, skinOverride ?? getSelectedSkin(def.id));
     const display = getHeroSkinDisplay(def, initSkin);
     const rigKey = skinBody(scene, display);
     const idleKey = heroKey(def.id, "idle", initSkin);
@@ -191,7 +191,7 @@ export class Hero extends Actor {
   }
 
   setSkin(id: ArmorSkinId) {
-    this.skinId = resolveHeroSkin(this.def.id, id);
+    this.skinId = playableHeroSkin(this.def.id, id);
     if (this.airStrike) this.setState("free", 0);
     this.clearAerial();
     const display = getHeroSkinDisplay(this.def, this.skinId);

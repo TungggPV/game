@@ -3,7 +3,7 @@ import { FONT, GAME_HEIGHT, GAME_WIDTH, hex, type GameMode } from "../config/con
 import { getDailyDateString } from "../config/daily";
 import { resolveEnemyArt } from "../config/enemyArt";
 import {
-  HEROES, cycleSelectedSkin, getHeroSkinDisplay, getHeroSkins, getSelectedSkin, setSelectedSkin,
+  HEROES, cycleSelectedSkin, getHeroSkinDisplay, getUnlockedHeroSkins, getSelectedSkin, setSelectedSkin,
   type ArmorSkinId, type HeroDef, type HeroSkinDisplay,
 } from "../config/heroes";
 import { RIFT_WAVES } from "../config/rift";
@@ -116,10 +116,12 @@ export class MenuScene extends Phaser.Scene {
     super("menu");
   }
 
-  create(data?: { equipmentPanel?: "craft" | "sets" }) {
+  create(data?: { equipmentPanel?: "craft" | "sets" | "account" }) {
     setSceneFlag("menu");
     this.transitioning = false;
     this.mobileLobby = isMobileUi();
+    const progress = loadProgress();
+    this.roster = HEROES.filter((hero) => progress.unlocks.includes(hero.id));
     if (data?.equipmentPanel) {
       const panel = data.equipmentPanel;
       data.equipmentPanel = undefined;
@@ -141,8 +143,6 @@ export class MenuScene extends Phaser.Scene {
     this.skinChoices = [];
     this.cameras.main.fadeIn(260, 8, 13, 23);
 
-    const progress = loadProgress();
-    this.roster = HEROES.filter((hero) => progress.unlocks.includes(hero.id));
     this.buildBackdrop();
     this.buildRiftFeature();
 
@@ -152,15 +152,15 @@ export class MenuScene extends Phaser.Scene {
 
     [
       ["KỶ LỤC", SCORE_FORMAT.format(progress.bestScore)],
-      ["XU", SCORE_FORMAT.format(progress.coins)],
+      ["XU", progress.coins >= 1_000_000 ? new Intl.NumberFormat("vi", { notation: "compact", maximumFractionDigits: 1 }).format(progress.coins) : SCORE_FORMAT.format(progress.coins)],
       ["THÀNH TỰU", SCORE_FORMAT.format(progress.achievements.length)],
     ].forEach(([label, value], index) => {
       const x = 898 + index * 115;
       sectionLabel(this, x, 28, label).setOrigin(0.5, 0);
       text(this, x, 45, value, 21, index === 1 ? hex(AMBER) : INK, "800").setOrigin(0.5, 0);
     });
-    new Button(this, 674, 47, 118, 40, "Cửa hàng", () => openPlayerPanel("shop", () => this.scene.restart()), AMBER, true);
-    new Button(this, 798, 47, 118, 40, "Tài khoản", () => openPlayerPanel("account", () => this.scene.restart()), CYAN, true);
+    new Button(this, 306, 126, 122, 36, "Cửa hàng", () => openPlayerPanel("shop", () => this.scene.restart()), AMBER, true);
+    new Button(this, 439, 126, 122, 36, "Hồ sơ", () => openPlayerPanel("account", () => this.scene.restart()), CYAN, true);
 
     sectionLabel(this, 42, 177, "CHẾ ĐỘ CHƠI");
     STANDARD_MODES.forEach((mode, index) => {
@@ -217,7 +217,7 @@ export class MenuScene extends Phaser.Scene {
     this.focusLabel = sectionLabel(this, 559, 107, "").setVisible(false);
     this.skinButton = new Button(this, 700, 510, 282, 33, "", () => this.openSkinChooser(), AMBER, true);
 
-    sectionLabel(this, 540, 558, "CHỌN CHIẾN BINH");
+    sectionLabel(this, 540, 558, `CHIẾN BINH · ${this.roster.length}/${HEROES.length}`);
     this.p2Label = text(this, 742, 557, "", 12, hex(ROSE), "700");
     (["P1", "P2"] as const).forEach((label, index) => {
       this.pickButtons.push(new Button(this, 1147 + index * 65, 562, 58, 25, label, () => {
@@ -569,7 +569,7 @@ export class MenuScene extends Phaser.Scene {
     const skinId = getSelectedSkin(hero.id);
     const skin = getHeroSkinDisplay(hero, skinId);
     this.selectedSkin = skin;
-    const skins = getHeroSkins(hero.id);
+    const skins = getUnlockedHeroSkins(hero.id);
     const number = skins.findIndex((choice) => choice.id === skinId) + 1;
     this.skinButton.setCaption(`SKIN ${number}/${skins.length} · ${skin.name}  [C]`).setAccent(skin.isSkin ? skin.color : CYAN);
     this.skinChoices.forEach(({ id, button }) => button.setSelected(id === skinId));
@@ -667,7 +667,7 @@ export class MenuScene extends Phaser.Scene {
   private openSkinChooser() {
     const hero = this.focusedHero();
     const root = this.openMenuDialog(`SKIN · ${hero.name.toUpperCase()}`);
-    const skins = getHeroSkins(hero.id);
+    const skins = getUnlockedHeroSkins(hero.id);
     const selected = getSelectedSkin(hero.id);
     const width = skins.length === 3 ? 282 : 318;
     this.skinChoices = skins.map(({ id }, index) => {
@@ -818,7 +818,7 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     const mode = opts.mode;
-    const opp = HEROES.find((h) => h.id !== opts.heroId)?.id ?? opts.heroId;
+    const opp = this.roster.find((h) => h.id !== opts.heroId)?.id ?? opts.heroId;
     const heroes = mode === "pk" ? [opts.heroId, opp] : [opts.heroId];
     this.cameras.main.fadeOut(220, 2, 7, 13);
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {

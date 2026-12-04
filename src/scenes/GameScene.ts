@@ -29,7 +29,7 @@ import { EchoStageArt } from "../systems/EchoStageArt";
 import { HazardSystem } from "../systems/hazards";
 import { expDecay, FramePacer } from "../systems/motionSynth";
 import { PickupSystem } from "../systems/pickups";
-import { getEchoRecord, loadProgress, recordFieldRun, saveDailyRecord, saveEchoRecord, saveEndlessScore, saveExpeditionRecord, saveForgeRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
+import { getEchoRecord, loadProgress, playableHeroId, recordCampaignBossClear, recordFieldRun, saveDailyRecord, saveEchoRecord, saveEndlessScore, saveExpeditionRecord, saveForgeRecord, saveProgress, saveRiftRecord, unlockEntry, type OperationTrophy } from "../systems/progress";
 import { ProjectileSystem, type ProjectileSpec } from "../systems/projectiles";
 import { CombatPostFXPipeline, installCombatPostFX, registerVfxShaders } from "../systems/shaders";
 import { sfx } from "../systems/sfx";
@@ -175,7 +175,7 @@ export class GameScene extends Phaser.Scene {
 
   init(data?: Partial<GameData> & { heroId?: string }) {
     this.mode = data?.mode ?? "solo";
-    this.heroIds = data?.heroes ?? (data?.heroId ? [data.heroId] : ["nova_blade"]);
+    this.heroIds = (data?.heroes?.length ? data.heroes : [data?.heroId]).map(playableHeroId);
     this.botDifficulty = data?.botDifficulty;
     this.handicaps = data?.handicaps;
     this.activeModifier = "none";
@@ -1316,6 +1316,13 @@ export class GameScene extends Phaser.Scene {
   }
   onHeroDown(hero: Hero) { this.callbacks.onHeroDown(hero); }
   onEnemyKilled(enemy: Enemy, hit: Hit) {
+    if (this.phase === "fight" && !this.campaignBossTrial && this.campaignBossProfile && enemy === this.boss) {
+      const survivors = this.heroes.filter((hero) => !hero.dead).map((hero) => hero.def.id);
+      if (survivors.length) {
+        const unlocked = recordCampaignBossClear(this.stageIndex, survivors);
+        if (unlocked.length) this.events.emit("toast", `Đã mở khóa ${unlocked.map((id) => heroById(id).name).join(", ")}`);
+      }
+    }
     if (this.phase === "fight" && this.mode !== "training" && !this.campaignBossTrial && !this.echoBossTrial
       && (!this.boss?.dead || this.boss === enemy)) {
       const boss = enemy.isBoss || enemy.def.type === "aegis_prime";

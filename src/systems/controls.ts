@@ -49,7 +49,7 @@ export type TouchHudSync = {
   accentHex: string;
   energy: number;
   ultimateReady: boolean;
-  setUltimate?: { charge: number; ready: boolean; name: string; color: string };
+  setUltimate?: { charge: number; ready: boolean; counterReady: boolean; name: string; color: string };
   skill1Cd: number;
   skill1Max: number;
   skill2Cd: number;
@@ -279,17 +279,18 @@ export const syncTouchHud = (state: TouchHudSync) => {
   if (touchSetUltBtn) {
     const stateOfSet = state.setUltimate;
     const percent = stateOfSet ? Math.floor(stateOfSet.charge) : 0;
-    const nextState = stateOfSet ? `${stateOfSet.name}:${percent}:${stateOfSet.ready}` : "";
+    const nextState = stateOfSet ? `${stateOfSet.name}:${percent}:${stateOfSet.ready}:${stateOfSet.counterReady}` : "";
     if (lastSetUltimateState !== nextState) {
       lastSetUltimateState = nextState;
       touchSetUltBtn.hidden = !stateOfSet;
       touchSetUltBtn.disabled = !stateOfSet?.ready;
       touchSetUltBtn.classList.toggle("is-ready", !!stateOfSet?.ready);
+      touchSetUltBtn.classList.toggle("is-counter-ready", !!stateOfSet?.counterReady);
       if (stateOfSet) {
-        touchSetUltBtn.setAttribute("aria-label", `${stateOfSet.name} · ${percent}%`);
+        touchSetUltBtn.setAttribute("aria-label", `${stateOfSet.name} · ${stateOfSet.counterReady ? "Bẻ Mạch" : `${percent}%`}`);
         touchSetUltBtn.style.setProperty("--button-accent", stateOfSet.color);
         touchSetUltBtn.style.setProperty("--energy-pct", (percent / 100).toFixed(2));
-        if (touchSetUltPct) touchSetUltPct.textContent = stateOfSet.ready ? "✧" : `${percent}%`;
+        if (touchSetUltPct) touchSetUltPct.textContent = stateOfSet.counterReady ? "BẺ" : stateOfSet.ready ? "✧" : `${percent}%`;
       }
     }
   }

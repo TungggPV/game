@@ -10,11 +10,11 @@ import { UIScene } from "./scenes/UIScene";
 import { WorkshopScene } from "./scenes/WorkshopScene";
 import { TrainingScene } from "./scenes/TrainingScene";
 import { bindTouchControls } from "./systems/controls";
-import { initializeAccount } from "./systems/account";
+import { accountView, initializeAccount, onAccountChanged } from "./systems/account";
 import { getGameAudioContext } from "./systems/music";
+import { closeLoginGate, openLoginGate } from "./ui/playerPanel";
 
 bindTouchControls();
-initializeAccount();
 
 const params = new URLSearchParams(window.location.search);
 const forceMobile = params.get("mobile") === "1";
@@ -57,7 +57,7 @@ if (fsBtn) {
   });
 }
 
-const game = new Phaser.Game({
+const launchGame = () => new Phaser.Game({
   type: Phaser.AUTO,
   parent: "gameMount",
   width: GAME_WIDTH,
@@ -70,5 +70,23 @@ const game = new Phaser.Game({
   scene: [BootScene, MenuScene, GameScene, UIScene, WorkshopScene, CodexScene, TrainingScene, DispatchScene, FrontierScene],
 });
 
-// Exposed for automated smoke tests.
-(window as unknown as { __game: Phaser.Game }).__game = game;
+let game: Phaser.Game | undefined;
+function syncGameAccess() {
+  if (!accountView().verified) {
+    if (game) {
+      window.location.reload();
+      return;
+    }
+    document.body.classList.add("auth-locked");
+    openLoginGate();
+    return;
+  }
+  if (game) return;
+  closeLoginGate();
+  document.body.classList.remove("auth-locked");
+  game = launchGame();
+  (window as unknown as { __game: Phaser.Game }).__game = game;
+}
+onAccountChanged(syncGameAccess);
+initializeAccount();
+syncGameAccess();

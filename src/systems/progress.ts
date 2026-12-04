@@ -24,6 +24,9 @@ export type Progress = {
   coins: number;
   bestScore: number;
   unlocks: string[];
+  rosterVersion: 1;
+  campaignClears: number;
+  heroBossWins: Record<string, number>;
   upgrades: Record<string, number>;
   equipment: Equipment;
   codex: string[];
@@ -43,7 +46,7 @@ export type Progress = {
 
 const KEY = "element-armor.progress.v1";
 
-const ALL_HERO_UNLOCKS = [
+export const HERO_UNLOCK_ORDER = [
   "nova_blade",
   "crimson_flare",
   "volt_sentinel",
@@ -51,13 +54,21 @@ const ALL_HERO_UNLOCKS = [
   "obsidian_warden",
   "cryo_archon",
   "void_reaper",
-];
+] as const;
+const STARTER_COUNT = 2;
+const MAX_COINS = 99_999_999;
+
+export const heroUnlockGoal = (hero: string) => Math.max(0, HERO_UNLOCK_ORDER.findIndex((id) => id === hero) - STARTER_COUNT + 1);
+const unlockedHeroes = (clears: number) => HERO_UNLOCK_ORDER.filter((_, index) => index < STARTER_COUNT + clears);
 
 const DEFAULT_PROGRESS: Progress = {
   v: 1,
   coins: 0,
   bestScore: 0,
-  unlocks: [...ALL_HERO_UNLOCKS],
+  unlocks: unlockedHeroes(0),
+  rosterVersion: 1,
+  campaignClears: 0,
+  heroBossWins: {},
   upgrades: {
     hp: 0,
     energy: 0,
@@ -107,16 +118,27 @@ export const loadProgress = (): Progress => {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
-        const mergedUnlocks = Array.from(new Set([...(Array.isArray(parsed.unlocks) ? parsed.unlocks : []), ...ALL_HERO_UNLOCKS]));
+        const achievements: string[] = Array.isArray(parsed.achievements) ? parsed.achievements : [];
+        const legacyClears = achievements.includes("archon_zero_slayer") ? 5
+          : achievements.includes("stage2_clear") ? 2 : Number(achievements.includes("stage1_clear"));
+        const campaignClears = Number.isSafeInteger(parsed.campaignClears)
+          ? Math.min(5, Math.max(0, parsed.campaignClears)) : legacyClears;
+        const heroBossWins = Object.fromEntries(HERO_UNLOCK_ORDER.map((id) => {
+          const wins = parsed.heroBossWins?.[id];
+          return [id, Number.isSafeInteger(wins) && wins > 0 ? wins : 0];
+        }));
         const loaded: Progress = {
           ...DEFAULT_PROGRESS,
           ...parsed,
           v: 1,
-          unlocks: mergedUnlocks,
+          unlocks: unlockedHeroes(campaignClears),
+          rosterVersion: 1,
+          campaignClears,
+          heroBossWins,
           upgrades: { ...DEFAULT_PROGRESS.upgrades, ...(parsed.upgrades || {}) },
           equipment: normalizeEquipment(parsed.equipment),
           codex: Array.isArray(parsed.codex) ? parsed.codex : [],
-          achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
+          achievements,
           endlessLeaderboard: Array.isArray(parsed.endlessLeaderboard) ? parsed.endlessLeaderboard : [],
           dailyRecord: parsed.dailyRecord && typeof parsed.dailyRecord === "object" ? parsed.dailyRecord : { date: "", score: 0 },
           riftRecord: { ...DEFAULT_PROGRESS.riftRecord, ...parsed.riftRecord },
@@ -161,6 +183,7 @@ export const saveProgress = (patch: Partial<Progress>): Progress => {
     ...patch,
     v: 1,
   };
+  next.coins = Math.min(next.coins, MAX_COINS);
   cachedProgress = next;
   try {
     localStorage.setItem(progressKey, JSON.stringify(next));
@@ -168,6 +191,21 @@ export const saveProgress = (patch: Partial<Progress>): Progress => {
   progressListener?.(next);
   return { ...next };
 };
+
+export function recordCampaignBossClear(stage: number, heroes: string[]) {
+  const progress = loadProgress();
+  const campaignClears = Math.max(progress.campaignClears, Math.min(5, stage + 1));
+  const unlocks = unlockedHeroes(campaignClears);
+  const heroBossWins = { ...progress.heroBossWins };
+  for (const hero of new Set(heroes)) heroBossWins[hero] = (heroBossWins[hero] ?? 0) + 1;
+  saveProgress({ campaignClears, unlocks, heroBossWins });
+  return unlocks.filter((id) => !progress.unlocks.includes(id));
+}
+
+export function playableHeroId(requested?: string) {
+  const { unlocks } = loadProgress();
+  return requested && unlocks.includes(requested) ? requested : unlocks[0];
+}
 
 export function changeEquipment(id: string, action: GearAction) {
   const item = EQUIPMENT_CATALOG.find((entry) => entry.id === id);
@@ -320,7 +358,7 @@ export function recordBestScore(score: number) {
 
 export const addCoins = (amount: number): number => {
   const cur = loadProgress();
-  const nextCoins = Math.max(0, cur.coins + amount);
+  const nextCoins = Math.min(MAX_COINS, Math.max(0, cur.coins + amount));
   saveProgress({ coins: nextCoins });
   return nextCoins;
 };

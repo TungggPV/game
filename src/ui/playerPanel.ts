@@ -4,11 +4,12 @@ import {
   bossSetPieces, equipmentBonus, equipmentCost, equipmentRecipe, equipmentSalvage, equipmentSetCounts, hasBossSetEquipped,
   nextLegendaryRank, supplyDay, type Equipment, type EquipmentItem, type EquipmentMaterial, type EquipmentSet, type GearAction, type LegendaryRecipe,
 } from "../config/equipment";
+import { getHeroSkins, HEROES, skinUnlockGoal } from "../config/heroes";
 import {
   accountView, authenticateAccount, getPlayers, onAccountChanged, resolveSaveConflict,
-  setPlayerStatus, signOut, syncProgress, updatePassword,
+  retryAccountSession, setPlayerStatus, signOut, syncProgress, updatePassword, updatePlayerProfile,
 } from "../systems/account";
-import { changeEquipment, claimDailySupply, craftEquipment, dismantleEquipment, equipBossSet, loadProgress, upgradeLegendary } from "../systems/progress";
+import { changeEquipment, claimDailySupply, craftEquipment, dismantleEquipment, equipBossSet, heroUnlockGoal, loadProgress, upgradeLegendary } from "../systems/progress";
 import { sfx } from "../systems/sfx";
 
 type Panel = "shop" | "inventory" | "craft" | "sets" | "account" | "admin";
@@ -26,6 +27,8 @@ let afterClose: (() => void) | undefined;
 let lastUsername: string | undefined;
 let busy = false;
 let pendingSalvage: string | undefined;
+let loginGate = false;
+let lastGateStatus = "";
 
 const button = (caption: string, action: string, highlight = false, disabled = false) =>
   `<button type="button" class="player-button${highlight ? " is-primary" : ""}" data-player-action="${action}"${disabled ? " disabled" : ""}>${caption}</button>`;
@@ -51,6 +54,7 @@ function ensureDialog() {
   });
   dialog.addEventListener("submit", submit);
   dialog.addEventListener("keydown", (event) => event.stopPropagation());
+  dialog.addEventListener("cancel", (event) => { if (loginGate) event.preventDefault(); });
   dialog.addEventListener("close", () => {
     busy = false;
     const callback = afterClose;
@@ -60,10 +64,30 @@ function ensureDialog() {
   onAccountChanged(() => {
     if (!dialog?.open || section !== "account") return;
     const view = accountView();
-    if (view.user?.username !== lastUsername) render();
+    if (loginGate) {
+      if (view.status !== lastGateStatus) render();
+    } else if (view.user?.username !== lastUsername) render();
     else updateSync();
   });
   return dialog;
+}
+
+export function openLoginGate() {
+  if (loginGate && dialog?.open) return;
+  const element = ensureDialog();
+  loginGate = true;
+  element.classList.add("player-login-gate");
+  element.querySelector<HTMLButtonElement>('[data-player-action="close"]')!.hidden = true;
+  switchPanel("account");
+  if (!element.open) element.showModal();
+}
+
+export function closeLoginGate() {
+  if (!loginGate || !dialog) return;
+  loginGate = false;
+  dialog.classList.remove("player-login-gate");
+  dialog.querySelector<HTMLButtonElement>('[data-player-action="close"]')!.hidden = false;
+  dialog.close();
 }
 
 export function openPlayerPanel(panel: "shop" | "craft" | "sets" | "account", onClose?: () => void) {
@@ -87,7 +111,7 @@ function switchPanel(panel: Panel) {
 function render() {
   const title = {
     shop: "Cửa hàng trang bị", inventory: "Kho trang bị", craft: "Rèn trang bị Huyền thoại", sets: "Cộng hưởng bộ giáp",
-    admin: "Quản trị người chơi", account: "Tài khoản",
+    admin: "Quản trị người chơi", account: loginGate ? "Đăng nhập Hào Quang Giáp" : "Hồ sơ chiến binh",
   }[section];
   dialog!.querySelector("#player-panel-title")!.textContent = title;
   message("");
@@ -286,11 +310,17 @@ function gearCard(item: EquipmentItem, coins: number, equipment: Equipment) {
 }
 
 function renderAccount() {
-  const { user } = accountView();
+  const { user, verified, status } = accountView();
   lastUsername = user?.username;
-  if (!user) {
+  lastGateStatus = status;
+  if (!user || !verified) {
+    if (status === "checking") {
+      body.innerHTML = '<p class="player-lead" role="status">Đang xác thực phiên đăng nhập…</p>';
+      return;
+    }
     body.innerHTML = `
-      <p class="player-lead">Dùng một tài khoản trên web và iPhone để lưu trang bị, xu và tiến độ.</p>
+      <p class="player-lead">Đăng nhập để vào game và dùng chung tiến độ trên web, iPhone.</p>
+      ${status === "offline" ? `<p class="player-note">Chưa kết nối được máy chủ tài khoản. ${button("Thử lại phiên", "retry-login")}</p>` : ""}
       <form class="player-form" data-form="auth">
         <label>Tên tài khoản<input name="username" required autocomplete="username" autocapitalize="none" maxlength="24" minlength="3" pattern="[A-Za-z0-9_]+" /></label>
         <label>Mật khẩu<input name="password" required type="password" autocomplete="current-password" minlength="10" maxlength="96" /></label>
@@ -303,16 +333,45 @@ function renderAccount() {
     `;
     return;
   }
+  const progress = loadProgress();
   body.innerHTML = `
     <div class="player-identity">
-      <strong data-player-name></strong>
+      <div><strong data-player-name></strong><small data-player-handle></small></div>
       <span>${user.role === "admin" ? "Quản trị viên" : "Chiến binh"}</span>
     </div>
+    <p class="player-profile-bio" data-player-bio hidden></p>
+    <div class="player-loadout player-profile-stats">
+      <div><small>Kỷ lục</small><strong>${SCORE.format(progress.bestScore)}</strong></div>
+      <div><small>Trang bị</small><strong>${Object.keys(progress.equipment.owned).length}</strong></div>
+      <div><small>Xu</small><strong>${SCORE.format(progress.coins)}</strong></div>
+    </div>
+    <p class="player-note" data-player-created hidden></p>
+    <details class="player-password">
+      <summary>Chiến binh và skin · ${progress.unlocks.length}/${HEROES.length} chiến binh</summary>
+      <ul class="player-roster-progress">${HEROES.map((hero) => {
+        const unlocked = progress.unlocks.includes(hero.id);
+        const wins = progress.heroBossWins[hero.id] ?? 0;
+        return `<li><b>${hero.name}</b> · ${unlocked ? "Đã mở" : `Qua màn ${heroUnlockGoal(hero.id)} Chiến dịch`}
+          ${getHeroSkins(hero.id).filter((skin) => skin.id !== "default").map((skin) => {
+            const needed = skinUnlockGoal(skin.id);
+            return `<small>${skin.name} · ${wins >= needed && unlocked ? "Đã mở" : `${Math.min(wins, needed)}/${needed} boss Chiến dịch bằng ${hero.name}`}</small>`;
+          }).join("")}
+        </li>`;
+      }).join("")}</ul>
+    </details>
     <p class="player-lead" data-player-sync></p>
     <div class="player-conflict" hidden>
       <p>Chọn bản lưu muốn giữ. Cả hai thiết bị chưa cùng phiên bản.</p>
       <div class="player-actions">${button("Dùng bản máy chủ", "use-cloud")}${button("Ghi bản trên máy", "use-local")}</div>
     </div>
+    <details class="player-password">
+      <summary>Sửa hồ sơ</summary>
+      <form class="player-form" data-form="profile">
+        <label>Tên hiển thị<input name="displayName" autocomplete="nickname" maxlength="32" /></label>
+        <label>Giới thiệu<textarea name="bio" rows="3" maxlength="160"></textarea></label>
+        <button class="player-button is-primary" type="submit">Lưu hồ sơ</button>
+      </form>
+    </details>
     <div class="player-actions">
       ${button("Đồng bộ ngay", "sync")}
       ${user.role === "admin" ? button("Quản trị", "admin", true) : ""}
@@ -327,7 +386,18 @@ function renderAccount() {
       </form>
     </details>
   `;
-  body.querySelector("[data-player-name]")!.textContent = user.username;
+  body.querySelector("[data-player-name]")!.textContent = user.displayName || (user.role === "admin" ? "Admin" : user.username);
+  body.querySelector("[data-player-handle]")!.textContent = `@${user.role === "admin" && user.username === "hqg_admin" ? "admin" : user.username}`;
+  const bio = body.querySelector<HTMLElement>("[data-player-bio]")!;
+  bio.textContent = user.bio ?? "";
+  bio.hidden = !user.bio;
+  const created = body.querySelector<HTMLElement>("[data-player-created]")!;
+  if (user.createdAt && Number.isFinite(Date.parse(user.createdAt))) {
+    created.textContent = `Tham gia từ ${new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(user.createdAt))}`;
+    created.hidden = false;
+  }
+  body.querySelector<HTMLInputElement>('[name="displayName"]')!.value = user.displayName ?? "";
+  body.querySelector<HTMLTextAreaElement>('[name="bio"]')!.value = user.bio ?? "";
   updateSync();
 }
 
@@ -419,11 +489,18 @@ function submit(event: SubmitEvent) {
       form.reset();
       message("Đã đổi mật khẩu và thu hồi phiên trên các thiết bị khác.");
     });
+  } else if (form.dataset.form === "profile") {
+    void run(async () => {
+      await updatePlayerProfile(String(values.get("displayName") ?? ""), String(values.get("bio") ?? ""));
+      renderAccount();
+      message("Đã lưu hồ sơ.");
+    });
   }
 }
 
 function handle(action: string) {
-  if (action === "close") dialog?.close();
+  if (action === "close" && !loginGate) dialog?.close();
+  else if (action === "retry-login") void run(retryAccountSession);
   else if (action === "shop" || action === "inventory" || action === "craft" || action === "sets" || action === "account" || action === "admin") switchPanel(action);
   else if (action.startsWith("equip-set:")) {
     const set = SET_IDS.find((entry) => entry === action.split(":")[1]);

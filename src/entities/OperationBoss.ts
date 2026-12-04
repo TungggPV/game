@@ -1,5 +1,6 @@
 import Phaser from "phaser";
-import { DEPTH } from "../config/constants";
+import { DEPTH, hex } from "../config/constants";
+import { inSetCounterWindow, type EquipmentSet, type SetCounterWindup } from "../config/equipment";
 import { OPERATION_PHASE_GATES, type BossAction, type BossMove, type OperationBossDef } from "../config/operationBosses";
 import { OPERATION_DIFFICULTIES, type OperationDifficulty } from "../config/operations";
 import type { GameScene } from "../scenes/GameScene";
@@ -58,6 +59,33 @@ export class OperationBoss extends Enemy {
   }
   get transforming() { return this.transition > 0; }
   private get rules() { return OPERATION_DIFFICULTIES[this.difficulty]; }
+
+  getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
+    if (this.dead || this.transforming || this.isBroken() || this.state !== "windup" || !this.cast) return;
+    if (set !== "forge" && !this.cast.combo) return;
+    const duration = this.cast.move.warning;
+    return { progress: Phaser.Math.Clamp(1 - this.timer / duration, 0, 1), duration };
+  }
+
+  onSetUltimateBreak(hero: Hero, set: EquipmentSet) {
+    const opening = this.getSetCounterWindup(set);
+    if (!opening || !inSetCounterWindow(set, opening.progress)) return;
+    this.cancelCast();
+    this.vx = this.vy = 0;
+    const duration = set === "rift" ? 2.7 : 3.4;
+    this.setState("recover", duration);
+    if (set === "forge") this.scene.combatSys.damagePosture(this, this.maxPosture);
+    else {
+      this.scene.bossInterrupts += 1;
+      this.brokenTimer = duration;
+    }
+    const label = set === "forge" ? "THIÊN CHÙY · VỠ THẾ THỦ"
+      : set === "rift" ? "ẢNH TRẢM · NGẮT NHỊP NẠP" : "THIÊN PHÁ · CẮT TUYỆT KỸ";
+    hero.gainEnergy(18);
+    this.scene.fx.shards(this.cx, this.cy, this.profile.palette, 23, 585);
+    this.scene.fx.label(this.cx, this.cy - 145, label, hex(this.profile.palette.light));
+    return label;
+  }
 
   protected override capDamage(damage: number) {
     const gate = OPERATION_PHASE_GATES[this.phase - 1] ?? 0;
