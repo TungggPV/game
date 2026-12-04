@@ -151,6 +151,15 @@ async function saveProfile(entry, body) {
     }
     progress.equipment = { ...incomingGear, owned, rarity, equipped, materials };
   }
+  if (storedGear?.resonance && progress.equipment && !Object.hasOwn(body.progress.equipment ?? {}, "resonance")) {
+    // Keep attunements when a player saves from a client released before they existed.
+    const resonance = {};
+    for (const id of ["forge_legend", "rift_legend", "orbit_legend"]) {
+      const rank = storedGear.resonance[id];
+      if (progress.equipment.owned?.[id] && (rank === 1 || rank === 2)) resonance[id] = rank;
+    }
+    progress.equipment = { ...progress.equipment, resonance };
+  }
   const next = { ...account, revision: account.revision + 1, progress };
   if (!await updateAccount(entry, next)) {
     const latest = await readAccount(account.username);

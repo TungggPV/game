@@ -1632,6 +1632,19 @@ body.mobile-ui .mobile-modal.is-open {
   line-height: 1.4;
 }
 
+.player-resonance-preview {
+  border-top: 1px solid color-mix(in srgb, var(--gear-color) 36%, #263953);
+  padding-top: 8px;
+  color: var(--gear-color);
+  font-size: 12px;
+}
+
+.player-card .player-resonance-preview p {
+  margin-top: 3px;
+  color: #d6e4ed;
+  line-height: 1.4;
+}
+
 .player-card .player-craft-base { color: #e8f0f7; font-weight: 700; }
 .player-card .player-craft-base.is-missing,
 .player-craft-materials .is-missing,

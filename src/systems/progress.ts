@@ -2,8 +2,8 @@ import { loadBest, setBestScoreProfile } from "../config/constants";
 import type { EchoDifficulty } from "../config/echo";
 import {
   DAILY_SUPPLY, EQUIPMENT_CATALOG, EQUIPMENT_MATERIALS, EQUIPMENT_RARITIES, MAX_EQUIPMENT_LEVEL,
-  canCraftEquipment, equipmentCost, equipmentRecipe, equipmentSalvage, LEGENDARY_ITEMS,
-  normalizeEquipment, supplyDay, type Equipment, type GearAction,
+  canCraftEquipment, canUpgradeLegendary, equipmentCost, equipmentRecipe, equipmentSalvage, LEGENDARY_ITEMS, LEGENDARY_UPGRADES,
+  normalizeEquipment, supplyDay, type Equipment, type GearAction, type LegendaryRank,
 } from "../config/equipment";
 import type { EquipmentDrop } from "../config/equipmentLoot";
 import { FIELD_CONTRACTS, MEDALS, operationById, type ContractId, type FieldMetric, type Medal, type OperationDifficulty, type OperationId } from "../config/operations";
@@ -211,11 +211,13 @@ export function dismantleEquipment(id: string) {
   const owned = { ...equipment.owned };
   const rarity = { ...equipment.rarity };
   const materials = { ...equipment.materials };
+  const resonance = { ...equipment.resonance };
   delete owned[id];
   delete rarity[id];
+  delete resonance[id];
   materials.alloy += recovered.alloy;
   materials.prism += recovered.prism;
-  saveProgress({ equipment: { ...equipment, owned, rarity, materials } });
+  saveProgress({ equipment: { ...equipment, owned, rarity, materials, resonance } });
   return recovered;
 }
 
@@ -237,6 +239,25 @@ export function craftEquipment(id: string) {
   materials.prism -= prism;
   materials[bossPart] -= 1;
   saveProgress({ coins: coins - item.craft.coins, equipment: { ...equipment, owned, rarity, equipped, materials } });
+  return true;
+}
+
+export function upgradeLegendary(id: string, rank: LegendaryRank) {
+  const item = LEGENDARY_ITEMS.find((entry) => entry.id === id);
+  const { coins, equipment } = loadProgress();
+  if (!item || !canUpgradeLegendary(item, equipment, coins, rank)) return false;
+  const recipe = LEGENDARY_UPGRADES[rank];
+  const { bossPart } = item.craft;
+  const materials = {
+    ...equipment.materials,
+    alloy: equipment.materials.alloy - recipe.alloy,
+    prism: equipment.materials.prism - recipe.prism,
+    [bossPart]: equipment.materials[bossPart] - recipe.parts,
+  };
+  saveProgress({
+    coins: coins - recipe.coins,
+    equipment: { ...equipment, materials, resonance: { ...equipment.resonance, [id]: rank } },
+  });
   return true;
 }
 

@@ -4,11 +4,13 @@ export type EquipmentSlot = "weapon" | "armor" | "module";
 export type EquipmentRarity = "common" | "rare" | "epic" | "legendary";
 export type BossMaterial = "ember" | "phase" | "star";
 export type EquipmentMaterial = "alloy" | "prism" | BossMaterial;
+export type LegendaryRank = 1 | 2;
 export type Equipment = {
   owned: Record<string, number>;
   rarity: Partial<Record<string, EquipmentRarity>>;
   equipped: Partial<Record<EquipmentSlot, string>>;
   materials: Record<EquipmentMaterial, number>;
+  resonance: Partial<Record<string, LegendaryRank>>;
   supplyDate: string;
 };
 
@@ -29,15 +31,21 @@ export const EQUIPMENT_MATERIALS = {
   star: { name: "Hạch Quỹ Đạo", color: 0xc1a1ff, texture: "core_card_elemental", icon: "/assets/cores/elemental.webp" },
 } as const;
 
-export type LegendaryRecipe = {
+export const LEGENDARY_UPGRADES = {
+  1: { label: "Cộng hưởng I", parts: 2, alloy: 4, prism: 1, coins: 90 },
+  2: { label: "Cộng hưởng II", parts: 3, alloy: 7, prism: 2, coins: 160 },
+} as const;
+
+type EquipmentEffect = { effect: string; detail: string };
+
+export type LegendaryRecipe = EquipmentEffect & {
   base: string;
   bossPart: BossMaterial;
   alloy: number;
   prism: number;
   coins: number;
-  effect: string;
-  detail: string;
   source: string;
+  resonance: Record<LegendaryRank, EquipmentEffect>;
 };
 
 type CatalogItem = {
@@ -69,6 +77,10 @@ export const EQUIPMENT_CATALOG = [
       base: "forge_blade", bossPart: "ember", alloy: 9, prism: 2, coins: 140, effect: "Vết Nứt Hỏa Tâm",
       detail: "Đòn nặng trúng làm mặt đất phát nổ sau 0,55 giây, gây sát thương và hao thế thủ. Hồi 8 giây.",
       source: "Titan Hỏa Lõi, Titan Lò Nham hoặc boss Chiến dịch vùng dung nham.",
+      resonance: {
+        1: { effect: "Vết Nứt Dung Nham", detail: "Vụ nổ mở rộng, gây thêm sát thương và bào thế thủ mạnh hơn. Hồi 7 giây." },
+        2: { effect: "Hỏa Tâm Song Chấn", detail: "Vụ nổ mạnh hơn và để lại dư chấn thứ hai sau 0,34 giây. Hồi 6 giây." },
+      },
     },
   },
   {
@@ -77,6 +89,10 @@ export const EQUIPMENT_CATALOG = [
       base: "rift_plate", bossPart: "phase", alloy: 8, prism: 2, coins: 140, effect: "Khiên Ảnh",
       detail: "Né chuẩn bật khiên trong 2,5 giây, chặn 50% sát thương của đòn kế tiếp. Hồi 7 giây.",
       source: "Người Gác Ga, Liệp Khuyển Hồ Quang hoặc boss Chiến dịch thành phố và phòng thí nghiệm.",
+      resonance: {
+        1: { effect: "Khiên Ảnh Cường Hóa", detail: "Khiên tồn tại 3,1 giây và chặn 65% sát thương đòn kế tiếp. Hồi 6,2 giây." },
+        2: { effect: "Khiên Ảnh Song Tầng", detail: "Trong 3,6 giây, khiên chặn 75% sát thương đòn đầu và 45% đòn thứ hai. Hồi 5,5 giây." },
+      },
     },
   },
   {
@@ -85,6 +101,10 @@ export const EQUIPMENT_CATALOG = [
       base: "orbit_module", bossPart: "star", alloy: 8, prism: 3, coins: 140, effect: "Tia Thiên Đỉnh",
       detail: "Đòn đánh trúng khi đang trên không gọi tia vệ tinh đánh xuống vị trí đối thủ. Hồi 7 giây.",
       source: "Hộ Vệ Nhật Thực, Vệ Binh Hoàng Hôn hoặc boss Chiến dịch quỹ đạo và hư không.",
+      resonance: {
+        1: { effect: "Tia Thiên Đỉnh Hội Tụ", detail: "Tia vệ tinh gây thêm sát thương trong vùng rộng hơn và làm chậm 1,6 giây. Hồi 6 giây." },
+        2: { effect: "Thiên Đỉnh Liên Kích", detail: "Tia chính mạnh hơn, làm chậm 2 giây rồi phóng tia phụ vào một địch khác ở gần. Hồi 5 giây." },
+      },
     },
   },
 ] as const satisfies readonly CatalogItem[];
@@ -121,9 +141,11 @@ export function normalizeEquipment(value: unknown): Equipment {
   const oldRarity = record(raw.rarity);
   const slots = record(raw.equipped);
   const rawMaterials = record(raw.materials);
+  const rawResonance = record(raw.resonance);
   const owned: Equipment["owned"] = {};
   const rarity: Equipment["rarity"] = {};
   const equipped: Equipment["equipped"] = {};
+  const resonance: Equipment["resonance"] = {};
   for (const item of EQUIPMENT_CATALOG) {
     const { id, slot } = item;
     const rank = levels[id];
@@ -132,6 +154,8 @@ export function normalizeEquipment(value: unknown): Equipment {
     const grade = oldRarity[id];
     rarity[id] = "craft" in item ? "legendary"
       : typeof grade === "string" && Object.hasOwn(EQUIPMENT_RARITIES, grade) ? grade as EquipmentRarity : "common";
+    const resonanceRank = rawResonance[id];
+    if ("craft" in item && (resonanceRank === 1 || resonanceRank === 2)) resonance[id] = resonanceRank;
     if (slots[slot] === id) equipped[slot] = id;
   }
   const date = raw.supplyDate;
@@ -140,7 +164,7 @@ export function normalizeEquipment(value: unknown): Equipment {
     const amount = rawMaterials[key];
     if (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0) materials[key] = amount;
   }
-  return { owned, rarity, equipped, materials, supplyDate: typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "" };
+  return { owned, rarity, equipped, materials, resonance, supplyDate: typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "" };
 }
 
 export function equipmentCost(item: EquipmentItem, level: number) {
@@ -161,6 +185,18 @@ export function canCraftEquipment(item: EquipmentItem, equipment: Equipment, coi
   return !!recipe && !equipment.owned[item.id] && !!equipment.owned[recipe.base] && coins >= recipe.coins
     && equipment.materials.alloy >= recipe.alloy && equipment.materials.prism >= recipe.prism
     && equipment.materials[recipe.bossPart] >= 1;
+}
+
+export function nextLegendaryRank(rank?: LegendaryRank): LegendaryRank | undefined {
+  if (rank === 2) return undefined;
+  return rank === 1 ? 2 : 1;
+}
+
+export function canUpgradeLegendary(item: EquipmentItem, equipment: Equipment, coins: number, rank: LegendaryRank) {
+  const recipe = LEGENDARY_UPGRADES[rank];
+  return !!recipe && !!item.craft && !!equipment.owned[item.id] && nextLegendaryRank(equipment.resonance[item.id]) === rank
+    && coins >= recipe.coins && equipment.materials.alloy >= recipe.alloy && equipment.materials.prism >= recipe.prism
+    && equipment.materials[item.craft.bossPart] >= recipe.parts;
 }
 
 function statValue(item: EquipmentItem, level: number, rarity: EquipmentRarity) {
