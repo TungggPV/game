@@ -40,12 +40,13 @@
           <span class="touch-main" aria-hidden="true">Ⅱ</span>
         </button>
 
-        <div id="touchStick" class="touch-stick" role="group" aria-label="Di chuyển">
-          <span class="stick-arrow stick-left" aria-hidden="true">◀</span>
-          <span class="stick-arrow stick-up" aria-hidden="true">▲</span>
-          <span class="stick-arrow stick-right" aria-hidden="true">▶</span>
+        <div id="touchStick" class="touch-stick" role="group" aria-label="Di chuyển và nhảy" aria-describedby="touchStickHint">
+          <span class="stick-arrow stick-left" aria-hidden="true"></span>
+          <span class="stick-arrow stick-up" aria-hidden="true"></span>
+          <span class="stick-arrow stick-right" aria-hidden="true"></span>
           <div class="stick-ring" aria-hidden="true"></div>
           <div id="touchStickKnob" class="stick-knob" aria-hidden="true"></div>
+          <span class="stick-hint" id="touchStickHint">Đẩy lên để nhảy</span>
         </div>
 
         <div class="touch-action-pad" role="group" aria-label="Chiến đấu">
@@ -54,7 +55,7 @@
             <span class="touch-main" aria-hidden="true">0%</span>
             <span class="touch-label">CỘNG HƯỞNG</span>
           </button>
-          <button class="touch-btn act-ultimate ultimate-btn" data-touch-action="ultimate" aria-label="Tuyệt kỹ" type="button">
+          <button class="touch-btn act-ultimate" data-touch-action="ultimate" aria-label="Tuyệt kỹ" type="button">
             <span class="touch-ring" aria-hidden="true"></span>
             <span class="touch-main" aria-hidden="true">★</span>
             <span class="touch-label">TUYỆT KỸ</span>
@@ -64,27 +65,22 @@
           <button class="touch-btn act-skill1" data-touch-action="skill1" aria-label="Chiêu 1" type="button">
             <span class="touch-ring" aria-hidden="true"></span>
             <span class="touch-main" aria-hidden="true">✦</span>
-            <span class="touch-label">CHIÊU 1</span>
+            <span class="touch-label">1</span>
             <span class="touch-cd" aria-hidden="true"></span>
           </button>
 
           <button class="touch-btn act-skill2" data-touch-action="skill2" aria-label="Chiêu 2" type="button">
             <span class="touch-ring" aria-hidden="true"></span>
             <span class="touch-main" aria-hidden="true">◈</span>
-            <span class="touch-label">CHIÊU 2</span>
+            <span class="touch-label">2</span>
             <span class="touch-cd" aria-hidden="true"></span>
           </button>
 
           <button class="touch-btn act-dash" data-touch-action="dash" aria-label="Lướt" type="button">
             <span class="touch-ring" aria-hidden="true"></span>
-            <span class="touch-main" aria-hidden="true">⇥</span>
+            <span class="touch-main" aria-hidden="true">»</span>
             <span class="touch-label">LƯỚT</span>
             <span class="touch-cd" aria-hidden="true"></span>
-          </button>
-
-          <button class="touch-btn act-jump" data-touch-action="jump" aria-label="Nhảy" type="button">
-            <span class="touch-main" aria-hidden="true">▲</span>
-            <span class="touch-label">NHẢY</span>
           </button>
 
           <button class="touch-btn act-basic" data-touch-action="basic" aria-label="Đánh thường" type="button">

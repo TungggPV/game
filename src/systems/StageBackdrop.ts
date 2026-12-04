@@ -31,6 +31,7 @@ export class StageBackdrop {
 
   constructor(private readonly scene: Phaser.Scene, private readonly theme: ArenaThemeId, vistaKey: string) {
     const look = ARENA_LOOKS[theme];
+    const mobile = isMobileUi();
     if (theme === "dojo" || !scene.textures.exists(vistaKey)) {
       const wall = scene.add.rectangle(
         GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED,
@@ -45,14 +46,14 @@ export class StageBackdrop {
 
     if (theme !== "echo") {
       const gradeKey = this.texture("grade", GAME_WIDTH + 2 * STAGE_BLEED, GAME_HEIGHT + 2 * STAGE_BLEED, paintStageGrade);
-      this.grade = this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0);
+      this.grade = this.image(-STAGE_BLEED, -STAGE_BLEED, gradeKey, DEPTH.bg + 1).setOrigin(0).setAlpha(mobile ? 0.68 : 1);
       const midKey = this.texture("mid", MID_WIDTH, MID_HEIGHT, paintStageMid);
       this.strip(midKey, MID_WIDTH, -STAGE_BLEED, DEPTH.bg + 2, 0.4);
     }
     const deckKey = this.texture("deck", DECK_WIDTH, DECK_HEIGHT, paintStageDeck);
     this.strip(deckKey, DECK_WIDTH, DECK_TOP, DEPTH.floor, 1);
 
-    const high = loadSettings().graphicsQuality === "high" && !isMobileUi();
+    const high = loadSettings().graphicsQuality === "high" && !mobile;
     if (theme !== "dojo") {
       for (let i = 0; i < (high ? 3 : 2); i++) {
         const tint = theme === "forge" && i === 0 ? 0x5ad9df : look.particle;

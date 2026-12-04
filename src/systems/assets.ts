@@ -26,6 +26,28 @@ export const hasTex = (scene: Phaser.Scene, key: string): boolean => {
   return scene.textures.exists(key);
 };
 
+const textureUrls = new Map<string, string>();
+
+/** Share atlas art with the HTML interface without loading a second image bundle. */
+export function textureDataUrl(scene: Phaser.Scene, key: string): string {
+  const cached = textureUrls.get(key);
+  if (cached) return cached;
+  if (!hasTex(scene, key)) return "";
+  const [texture, frameName] = texRef(key);
+  const frame = scene.textures.getFrame(texture, frameName);
+  if (!frame?.cutWidth || !frame.cutHeight || !frame.source.image) return "";
+  const canvas = document.createElement("canvas");
+  canvas.width = frame.cutWidth;
+  canvas.height = frame.cutHeight;
+  const context = canvas.getContext("2d");
+  if (!context) return "";
+  context.drawImage(frame.source.image as CanvasImageSource, frame.cutX, frame.cutY, frame.cutWidth, frame.cutHeight,
+    0, 0, canvas.width, canvas.height);
+  const url = canvas.toDataURL("image/png");
+  textureUrls.set(key, url);
+  return url;
+}
+
 /** Set an Image texture/frame only if changed, minimizing WebGL state churn. */
 export const setTex = (img: Phaser.GameObjects.Image, key: string) => {
   const [t, f] = texRef(key);

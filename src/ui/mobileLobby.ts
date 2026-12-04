@@ -12,7 +12,7 @@ import {
   type HeroDef,
 } from "../config/heroes";
 import { RIFT_WAVES } from "../config/rift";
-import { heroKey, texRef } from "../systems/assets";
+import { heroKey, textureDataUrl as extractTextureUrl } from "../systems/assets";
 import { getDifficulty, setDifficulty, type DifficultyLevel } from "../systems/difficulty";
 import { music } from "../systems/music";
 import { getDailyRecord, getEchoRecord, getEndlessLeaderboard, loadProgress } from "../systems/progress";
@@ -68,39 +68,7 @@ const MOBILE_SHORTCUTS = [
   { id: "board", label: "Bảng xếp hạng" },
   { id: "guide", label: "Hướng dẫn cảm ứng" },
 ] as const;
-const textureUrlCache = new Map<string, string>();
 let cleanupFn: (() => void) | null = null;
-
-function extractTextureUrl(scene: Phaser.Scene, key: string): string {
-  const cached = textureUrlCache.get(key);
-  if (cached) return cached;
-  const [texKey, frameName] = texRef(key);
-  if (!scene.textures.exists(texKey)) return "";
-  const tex = scene.textures.get(texKey);
-  const frame = frameName ? tex.get(frameName) : tex.get("__BASE");
-  const sourceImg = frame?.source?.image as HTMLImageElement | HTMLCanvasElement | undefined;
-  if (!sourceImg || !frame || !frame.cutWidth || !frame.cutHeight) return "";
-
-  const canvas = document.createElement("canvas");
-  canvas.width = frame.cutWidth;
-  canvas.height = frame.cutHeight;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  ctx.drawImage(
-    sourceImg,
-    frame.cutX,
-    frame.cutY,
-    frame.cutWidth,
-    frame.cutHeight,
-    0,
-    0,
-    frame.cutWidth,
-    frame.cutHeight,
-  );
-  const url = canvas.toDataURL("image/png");
-  textureUrlCache.set(key, url);
-  return url;
-}
 
 export function unmountMobileLobby() {
   cleanupFn?.();
@@ -307,17 +275,17 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
         <div class="ml-guide-grid">
           <div class="ml-guide-col">
             <h3>ĐIỀU KHIỂN CẢM ỨNG</h3>
-            <div class="ml-guide-row"><b>Cần gạt trái</b><span>Chạm & trượt Trái / Phải để di chuyển; hất lên trên để nhảy.</span></div>
-            <div class="ml-guide-row"><b>⚔ ĐÁNH</b><span>Chạm liên tiếp để tung combo 3 đòn đánh thường.</span></div>
-            <div class="ml-guide-row"><b>✦ CHIÊU 1 & ◈ CHIÊU 2</b><span>Tung kỹ năng nguyên tố (thời gian hồi hiện trực tiếp trên nút).</span></div>
-            <div class="ml-guide-row"><b>★ TUYỆT KỸ</b><span>Nạp đủ 100% năng lượng nút sẽ phát sáng vàng — chạm để tung Tuyệt kỹ.</span></div>
-            <div class="ml-guide-row"><b>⇥ LƯỚT & ▲ NHẢY</b><span>Lướt né đòn kẻ địch (né chuẩn kích hoạt Phản kích!) hoặc nhảy vượt đòn.</span></div>
+            <div class="ml-guide-row"><b>Cần gạt trái</b><span>Kéo sang hai bên để chạy. Đẩy lên hoặc chéo lên để nhảy. Trả cần về giữa trước lần nhảy tiếp theo.</span></div>
+            <div class="ml-guide-row"><b>Đánh</b><span>Chạm liên tiếp để tung combo 3 đòn đánh thường.</span></div>
+            <div class="ml-guide-row"><b>Chiêu 1 và Chiêu 2</b><span>Chạm vào biểu tượng chiêu của hero. Số trên nút cho biết thời gian hồi.</span></div>
+            <div class="ml-guide-row"><b>Tuyệt kỹ</b><span>Vòng vàng sáng khi đủ điều kiện tung chiêu. Vòng xanh báo có thể Bẻ Mạch.</span></div>
+            <div class="ml-guide-row"><b>Lướt</b><span>Chạm nút Lướt để né đòn hoặc mở combo đánh thường.</span></div>
             <div class="ml-guide-row"><b>Ⅱ TẠM DỪNG</b><span>Ở góc trên bên phải để tạm dừng, chỉnh âm thanh hoặc về sảnh.</span></div>
           </div>
           <div class="ml-guide-col">
             <h3>MẸO CHIẾN ĐẤU</h3>
             <div class="ml-guide-tip">• Đánh trúng hoặc chịu đòn để nạp năng lượng Tuyệt kỹ nhanh hơn.</div>
-            <div class="ml-guide-tip">• Quái & Boss luôn phát ánh sáng cảnh báo trước khi ra đòn — hãy bấm <b>Lướt</b> hoặc <b>Nhảy</b> đúng lúc.</div>
+            <div class="ml-guide-tip">• Khi thấy cảnh báo của boss, chạm <b>Lướt</b> hoặc đẩy cần gạt lên để nhảy qua vùng nguy hiểm.</div>
             <div class="ml-guide-tip">• Lướt né đúng thời điểm giúp hồi ngay lượt lướt và cường hóa đòn đánh kế tiếp.</div>
             <div class="ml-guide-tip">• <b>Chiến dịch Đảo Mạch:</b> Đổi đòn để nạp xung, hoặc lướt đúng lúc xung nổ. Cổng xanh hồi giáp, cổng cam quét địch. Dẫn trúng hai lần để mở lối tắt.</div>
             <div class="ml-guide-tip">• <b>Khe Nứt:</b> Chọn Khế ước sau đợt 1 & 3, chú ý đứng trong vùng an toàn khi đấu trường thu hẹp.</div>

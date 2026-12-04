@@ -52,12 +52,16 @@ export type TouchHudSync = {
   accentHex: string;
   energy: number;
   ultimateReady: boolean;
+  ultimateCd: number;
+  ultimateMax: number;
   ultimateCounterReady?: boolean;
   setUltimate?: { charge: number; ready: boolean; counterReady: boolean; name: string; color: string };
   skill1Cd: number;
   skill1Max: number;
+  skill1Ready: boolean;
   skill2Cd: number;
   skill2Max: number;
+  skill2Ready: boolean;
   dashCd: number;
   dashMax: number;
   comboQueue?: ReadonlyMap<Action, number>;
@@ -66,7 +70,8 @@ export type TouchHudSync = {
 let touchNavEl: HTMLElement | null = null;
 const COMBO_ACTIONS = ["basic", "skill1", "skill2", "ultimate"] as const;
 const touchComboButtons = new Map<Action, HTMLButtonElement>();
-const touchCdEls: Partial<Record<"skill1" | "skill2" | "dash", { btn: HTMLButtonElement; cd: HTMLElement | null }>> = {};
+type TouchCooldownSlot = "skill1" | "skill2" | "ultimate" | "dash";
+const touchCdEls: Partial<Record<TouchCooldownSlot, { btn: HTMLButtonElement; cd: HTMLElement | null }>> = {};
 let touchUltBtn: HTMLButtonElement | null = null;
 let touchUltLabel: HTMLElement | null = null;
 let touchSetUltBtn: HTMLButtonElement | null = null;
@@ -88,9 +93,10 @@ export const bindTouchControls = () => {
   }
   document.querySelectorAll<HTMLButtonElement>("[data-touch-action]").forEach((button) => {
     const action = button.dataset.touchAction!;
-    if (action === "skill1" || action === "skill2" || action === "dash") {
+    if (action === "skill1" || action === "skill2" || action === "dash" || action === "ultimate") {
       touchCdEls[action] = { btn: button, cd: button.querySelector<HTMLElement>(".touch-cd") };
-    } else if (action === "ultimate") {
+    }
+    if (action === "ultimate") {
       touchUltBtn = button;
       touchUltLabel = button.querySelector<HTMLElement>(".touch-label");
     } else if (action === "setUltimate") {
@@ -162,7 +168,7 @@ export const bindTouchControls = () => {
   if (stick && knob) {
     const updateStick = (clientX: number, clientY: number) => {
       const rect = stickBounds ?? stick.getBoundingClientRect();
-      const radius = Math.min(42, rect.width * 0.39);
+      const radius = rect.width * 0.39;
       if (radius <= 0) return;
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
@@ -181,7 +187,8 @@ export const bindTouchControls = () => {
       touchAxis = Math.sign(horizontal) * travel * (0.72 + travel * 0.28);
       setStickDir(touchAxis < 0 ? "left" : touchAxis > 0 ? "right" : null);
 
-      if (dy < -radius * 0.72) {
+      // Leave room for jumping diagonally and require a return toward neutral before rearming.
+      if (dy < -radius * 0.59) {
         stick.classList.add("dir-up");
         if (!stickJumpLatched) {
           stickJumpLatched = true;
@@ -240,7 +247,17 @@ export const bindTouchControls = () => {
 
   resetTouchInputFn = resetAll;
   window.addEventListener("blur", resetAll);
+  window.addEventListener("orientationchange", resetAll);
   document.addEventListener("visibilitychange", resetAll);
+};
+
+export const setTouchSkillArt = (action: typeof COMBO_ACTIONS[number], url: string, name: string) => {
+  const button = touchComboButtons.get(action);
+  if (!button) return;
+  button.classList.toggle("has-art", !!url);
+  if (url) button.style.setProperty("--skill-art", `url("${url}")`);
+  else button.style.removeProperty("--skill-art");
+  button.title = name;
 };
 
 export const setTouchOverlayHidden = (hidden: boolean) => {
@@ -261,10 +278,11 @@ export const syncTouchHud = (state: TouchHudSync) => {
     touchNavEl.style.setProperty("--touch-accent", state.accentHex);
   }
 
-  const slots: ["skill1" | "skill2" | "dash", number, number][] = [
+  const slots: [TouchCooldownSlot, number, number][] = [
     ["skill1", state.skill1Cd, state.skill1Max],
     ["skill2", state.skill2Cd, state.skill2Max],
     ["dash", state.dashCd, state.dashMax],
+    ["ultimate", state.ultimateCd, state.ultimateMax],
   ];
   for (const [key, cd, max] of slots) {
     const entry = touchCdEls[key];
@@ -280,6 +298,9 @@ export const syncTouchHud = (state: TouchHudSync) => {
       entry.btn.style.setProperty("--cd-pct", (Math.min(1, cd / max)).toFixed(3));
     }
   }
+
+  touchCdEls.skill1?.btn.classList.toggle("is-low-energy", !state.skill1Ready && state.skill1Cd <= 0.05);
+  touchCdEls.skill2?.btn.classList.toggle("is-low-energy", !state.skill2Ready && state.skill2Cd <= 0.05);
 
   if (touchUltBtn) {
     const pct = Math.max(0, Math.min(1, state.energy / 100));

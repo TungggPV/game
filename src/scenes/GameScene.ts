@@ -373,7 +373,7 @@ export class GameScene extends Phaser.Scene {
 
   private get restingZoom() {
     if (this.mode === "coop") return isMobileUi() ? 0.96 : 0.9;
-    return isMobileUi() ? 1.12 : 1;
+    return isMobileUi() ? 1.17 : 1;
   }
 
   protected fitBattleCamera() {

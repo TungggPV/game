@@ -15,9 +15,9 @@ import { CIRCUIT_CAPACITY, CIRCUIT_COLOR, CIRCUIT_EXIT_HITS } from "../systems/C
 import { CampaignBoss } from "../entities/CampaignBoss";
 import { OperationBoss } from "../entities/OperationBoss";
 import type { Hero } from "../entities/Hero";
-import { addImg, hasTex, heroArtKey } from "../systems/assets";
+import { addImg, hasTex, heroArtKey, textureDataUrl } from "../systems/assets";
 import type { AerialFinisher } from "../systems/aerialFinishers";
-import { isMobileUi, setSceneFlag, setTouchOverlayHidden, syncTouchHud } from "../systems/controls";
+import { isMobileUi, setSceneFlag, setTouchOverlayHidden, setTouchSkillArt, syncTouchHud } from "../systems/controls";
 import { expDecay } from "../systems/motionSynth";
 import { getEchoRecord, getOperationRecord, loadProgress, recordBestScore } from "../systems/progress";
 import { RESONANCE_COLORS, RESONANCE_PAIRS, RESONANCE_READY, RESONANCE_WINDOW } from "../systems/Resonance";
@@ -93,6 +93,13 @@ function plate(
   graphics.fillStyle(INK, 0.92).fillPoints(pts, true);
   graphics.lineStyle(1, EDGE, 0.9).strokePoints(pts, true);
   graphics.lineStyle(2, accent, 0.75).lineBetween(x, y, x + 32, y);
+  return graphics;
+}
+
+function mobilePlate(graphics: Phaser.GameObjects.Graphics, x: number, y: number, width: number, height: number, accent: number) {
+  graphics.fillStyle(0x091525, 0.88).fillRoundedRect(x, y, width, height, 13);
+  graphics.lineStyle(1, accent, 0.55).strokeRoundedRect(x, y, width, height, 13);
+  graphics.lineStyle(2, accent, 0.86).lineBetween(x + 14, y + 1, x + 49, y + 1);
   return graphics;
 }
 
@@ -209,6 +216,7 @@ export class UIScene extends Phaser.Scene {
         this.coopIndicators.push(ind);
       }
     });
+    this.refreshTouchArt();
 
     if (this.game_.mode !== "training") {
       const rift = this.game_.mode === "rift";
@@ -217,7 +225,8 @@ export class UIScene extends Phaser.Scene {
       const accent = op?.difficulty === "nightmare" ? op.rules.color
         : op?.definition.color ?? (rift ? RIFT_ACCENT : echo ? ECHO_ACCENT : this.game_.expedition ? EXPEDITION_COLOR : MINT);
       const width = isMobileUi() ? 306 : 388;
-      plate(this.add.graphics(), (GAME_WIDTH - width) / 2, 16, width, rift ? 72 : 59, accent);
+      const scorePlate = isMobileUi() ? mobilePlate : plate;
+      scorePlate(this.add.graphics(), (GAME_WIDTH - width) / 2, 16, width, rift ? 72 : 59, accent);
       if (rift) this.buildRiftHUD();
       if (echo) this.echoHud = new EchoHud(this);
     }
@@ -288,6 +297,20 @@ export class UIScene extends Phaser.Scene {
   private rebuildPanels() {
     for (const p of this.panels) p.root.destroy();
     this.panels = this.game_.heroes.map((h, i) => this.buildPanel(h, i));
+    this.refreshTouchArt();
+  }
+
+  private refreshTouchArt() {
+    const hero = this.game_.heroes[0];
+    if (!isMobileUi() || !hero) return;
+    const skin = getHeroSkinDisplay(hero.def, hero.skinId);
+    const crest = skinCrestKey(skin.skinId);
+    for (const slot of SLOTS) {
+      const signature = slot === "ultimate" && hasTex(this, crest) ? skin.signature : undefined;
+      const key = signature ? crest : `${hero.def.id}_icon_${slot}`;
+      const label = signature ? signature.name : slot === "basic" ? "Đánh thường" : hero.skill(slot).name;
+      setTouchSkillArt(slot, textureDataUrl(this, key), label);
+    }
   }
 
   private buildPanel(hero: Hero, index: number): Panel {
@@ -300,13 +323,14 @@ export class UIScene extends Phaser.Scene {
     const root = this.add.container(0, 0);
 
     const px0 = right ? x - 334 : x;
-    root.add(plate(this.add.graphics(), px0, 16, 334, mobile ? 96 : 132, color));
+    const frame = this.add.graphics();
+    root.add(mobile ? mobilePlate(frame, px0, 16, 334, 96, color) : plate(frame, px0, 16, 334, 132, color));
     const px = x + dir * 47;
     const runeKey = hasTex(this, "fx_arcane_rune") ? "fx_arcane_rune" : "magic_sigil";
     const portraitSigil = hasTex(this, runeKey)
       ? addImg(this, px, 62, runeKey).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(runeKey === "fx_arcane_rune" ? 0.25 : 0.19).setAlpha(0.25)
       : undefined;
-    const ring = this.add.circle(px, 62, 31, 0x101e2b).setStrokeStyle(1, color);
+    const ring = this.add.circle(px, 62, 31, 0x172a44).setStrokeStyle(mobile ? 1.5 : 1, color);
     const portraitKey = hasTex(this, skin.artKey) ? skin.artKey : heroArtKey(hero.def.id, "default");
     const portrait = addImg(this, px, 62, portraitKey).setFlipX(right);
     portrait.setScale(Math.min(65 / portrait.width, 65 / portrait.height));
@@ -319,7 +343,7 @@ export class UIScene extends Phaser.Scene {
     const title = text(this, alignX, 25, titleStr, mobile ? 19 : 15, "#eaf5f7", "900").setOrigin(right ? 1 : 0, 0);
     title.setScale(Math.min(1, BAR_W / title.width));
     root.add(title);
-    const hpH = mobile ? 9 : 6;
+    const hpH = mobile ? 10 : 6;
     const enH = mobile ? 5 : 3;
     root.add(this.add.rectangle(bx, 49, BAR_W, hpH, 0x273440).setOrigin(0, 0));
     const hpTrail = this.add.rectangle(bx, 49, BAR_W, hpH, 0xff6a73).setOrigin(0, 0);
@@ -432,9 +456,11 @@ export class UIScene extends Phaser.Scene {
 
   private buildCombatTacticsHud() {
     const echo = this.game_.mode === "echo";
-    const flow = this.add.container(echo ? 24 : GAME_WIDTH / 2 - 254, echo ? 167 : 583);
+    const mobile = isMobileUi();
+    const flow = this.add.container(echo ? 24 : GAME_WIDTH / 2 - 254, echo ? 167 : mobile ? 548 : 583);
     const flowText = text(this, 254, 14, "", 12, "#c6d7e3", "800").setOrigin(0.5);
-    flow.add([plate(this.add.graphics(), 0, 0, 508, 35, 0x92d4ff), flowText]);
+    const flowPlate = mobile ? mobilePlate : plate;
+    flow.add([flowPlate(this.add.graphics(), 0, 0, 508, 35, 0x92d4ff), flowText]);
     const seals = RESONANCE_PAIRS.map((kind, i) => {
       const x = 100 + i * 104;
       const base = this.add.rectangle(x, 27, 100, 3, 0x263847).setOrigin(0, 0.5);
@@ -485,6 +511,7 @@ export class UIScene extends Phaser.Scene {
         const airLabel = counter ? `${canBreak ? "BẺ MẠCH · " : ""}${counter.text}${counter.ready && !canBreak ? " · THIẾU NL" : ""}`
           : air.ready ? [route, air.finisher?.name.toUpperCase(), finish].filter(Boolean).join(" · ")
             : air.title && air.step ? `${air.title.toUpperCase()} · TRÊN KHÔNG ${air.step}/3 · TRÚNG ${air.hits}/3` : "";
+        if (isMobileUi() && this.bossBar && !airLabel && !report && ready === 0) flow.root.setVisible(false);
         this.setTextFast(flow.label, airLabel || (ready > 0 ? readyLabel : report || guide),
           canBreak ? "#9dffe0" : airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
         flow.seals.forEach((seal, i) => {
@@ -529,6 +556,8 @@ export class UIScene extends Phaser.Scene {
     const p1 = game.heroes[0];
     if (p1) {
       this.updateCombatTacticsHud(game, p1);
+    }
+    if (p1 && isMobileUi()) {
       const skinDisp = getHeroSkinDisplay(p1.def, p1.skinId);
       const s1 = p1.skill("skill1");
       const s2 = p1.skill("skill2");
@@ -536,12 +565,16 @@ export class UIScene extends Phaser.Scene {
         accentHex: hex(skinDisp.color),
         energy: p1.energy,
         ultimateReady: p1.canUse("ultimate"),
+        ultimateCd: p1.cooldowns.ultimate,
+        ultimateMax: p1.skill("ultimate").cooldown,
         ultimateCounterReady: p1.aerialReadout.campaignCounter?.ready,
         setUltimate: p1.equipmentEffects.bossUltimate?.hud,
         skill1Cd: p1.cooldowns.skill1,
         skill1Max: s1.cooldown * p1.mods.cooldown * p1.coreEffects.skillRecovery,
+        skill1Ready: p1.canUse("skill1"),
         skill2Cd: p1.cooldowns.skill2,
         skill2Max: s2.cooldown * p1.mods.cooldown * p1.coreEffects.skillRecovery,
+        skill2Ready: p1.canUse("skill2"),
         dashCd: p1.cooldowns.dash,
         dashMax: 0.55 * p1.mods.dashCooldown * p1.coreEffects.dashRecovery,
         comboQueue: p1.comboQueue,
@@ -875,14 +908,15 @@ export class UIScene extends Phaser.Scene {
     this.bossBar = undefined;
     if (!boss) return;
     const mobile = isMobileUi();
-    const y = GAME_HEIGHT - (mobile ? 53 : 44);
+    const y = GAME_HEIGHT - (mobile ? 64 : 44);
     const width = mobile ? 470 : 620;
     const half = width / 2;
-    const root = this.add.container(GAME_WIDTH / 2 - (mobile ? 24 : 0), y);
+    const root = this.add.container(GAME_WIDTH / 2, y);
     const encounter = boss instanceof OperationBoss ? boss : undefined;
     const campaign = boss instanceof CampaignBoss ? boss : undefined;
     const tint = campaign?.profile.palette.main ?? encounter?.profile.palette.main ?? (boss.def.type === "archon_zero" ? 0xc168f4 : 0xff936d);
-    const frame = plate(this.add.graphics(), -half - 18, -37, width + 36, 61, tint);
+    const drawFrame = mobile ? mobilePlate : plate;
+    const frame = drawFrame(this.add.graphics(), -half - 18, -37, width + 36, 61, tint);
     const track = this.add.rectangle(-half, 1, width, 8, 0x2b2a37).setOrigin(0, 0.5);
     const trail = this.add.rectangle(-half, 1, width, 8, 0xfae0dd, 0.75).setOrigin(0, 0.5);
     const fill = this.add.rectangle(-half, 1, width, 8, tint).setOrigin(0, 0.5);
@@ -903,8 +937,8 @@ export class UIScene extends Phaser.Scene {
     root.add([frame, track, trail, fill, ...ticks, postureFill, nameLbl, statusTag]);
     const chargeMidpoint = campaign ? this.add.rectangle(0, 12, 2, 7, 0xffe3b5).setVisible(false) : undefined;
     if (chargeMidpoint) root.add(chargeMidpoint);
-    const cueTag = campaign || encounter ? text(this, 0, mobile ? -64 : -49, "", mobile ? 20 : 16, "#f6edff", "900").setOrigin(0.5) : undefined;
-    if (mobile) cueTag?.setWordWrapWidth(width).setAlign("center");
+    const cueTag = campaign || encounter ? text(this, 0, mobile ? -56 : -49, "", mobile ? 19 : 16, "#f6edff", "900").setOrigin(0.5) : undefined;
+    if (mobile) cueTag?.setWordWrapWidth(width).setAlign("center").setStroke("#071220", 4);
     if (campaign && !mobile) root.add(plate(this.add.graphics(), -410, -59, 820, 20, tint));
     if (cueTag) root.add(cueTag);
     root.setAlpha(0).setY(y + 20);
