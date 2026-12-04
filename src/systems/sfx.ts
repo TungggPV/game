@@ -1,6 +1,7 @@
 import type { HeroElement } from "./Fx";
 import type { EchoKind } from "../config/echo";
 import type { OperationId } from "../config/operations";
+import type { CampaignResponse } from "../config/campaignBosses";
 import type { CoreRank, SynergyTag } from "./armorCores";
 import { FINISHER_SAMPLE_RATE, renderFinisherSound, type FinisherId, type FinisherSoundKind } from "./finisherSounds";
 import { FINISHER_CINEMATICS, finisherImpactMs } from "./finisherCinematics";
@@ -721,6 +722,25 @@ export const sfx = {
     tone(base * 0.68, base * (signature ? 0.92 : 1.28), signature ? 0.71 : 0.35, { wave: "triangle", vol: 0.18, attack: 0.055, wet: true });
     const notes = signature ? [3, 2.5, 2, 1.5] : cue === "shift" ? [1.5, 2.25, 3] : [2, 2.4];
     notes.forEach((ratio, index) => chime(base * ratio, 0.32, 0.16, index * 0.13, index % 2 ? 0.2 : -0.2));
+  },
+
+  campaignBossResponse: (kind: CampaignResponse["kind"], cue: "open" | "reply") => {
+    if (!track(`campaignResponse:${kind}:${cue}`, 100, true)) return;
+    const profile = {
+      neon: { body: 195, edge: 2920, ring: 750, rise: 1050 },
+      aegis: { body: 219, edge: 1680, ring: 512, rise: 684 },
+      colossus: { body: 147, edge: 785, ring: 262, rise: 365 },
+      orbit: { body: 257, edge: 1720, ring: 1110, rise: 1540 },
+      archon: { body: 167, edge: 2150, ring: 634, rise: 1360 },
+    }[kind];
+    if (cue === "open") {
+      tone(profile.body, 66, 0.21, { wave: "triangle", vol: 0.27, attack: 0.005, priority: true });
+      noise(0.21, 0.25, profile.edge, 0.025, "bandpass", profile.edge * 0.26, 1.3, true, 0, { priority: true });
+      tone(profile.ring, profile.ring * 0.65, 0.29, { vol: 0.17, delay: 0.086, wet: true, priority: true });
+      return;
+    }
+    tone(profile.body, profile.body * 1.4, 0.22, { wave: "triangle", vol: 0.26, attack: 0.086, priority: true });
+    tone(profile.ring, profile.rise, 0.28, { vol: 0.23, attack: 0.030, delay: 0.15, pan: -0.24, panTo: 0.24, wet: true, priority: true });
   },
 
   warn: () => {

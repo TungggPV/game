@@ -9,6 +9,7 @@ import { isMobileUi } from "../systems/controls";
 import type { FlowKey } from "../systems/CombatFlow";
 import type { CampaignFinisherHit, CampaignCounterSound } from "../systems/aerialFinishers";
 import { playCampaignCounterFx } from "../systems/campaignCounterFx";
+import { drawBossExposure, showBossExposure } from "../systems/campaignBossResponseFx";
 import { sfx } from "../systems/sfx";
 import type { Hit } from "./Actor";
 import { Enemy } from "./Enemy";
@@ -19,6 +20,8 @@ type Attack = {
   move: CampaignMove;
   beat?: number;
   sequence?: number;
+  reprisal?: number;
+  entry?: number;
   lanes: Lane[];
   safe?: Lane;
   start: number;
@@ -44,6 +47,9 @@ export class CampaignBoss extends Enemy {
   private plates = 1;
   private brokenMax = 1;
   private signatureSerial = 0;
+  private reprisalPending = false;
+  private exposureAge = Infinity;
+  private exposureFacing = 1;
   private meltingArmor?: { hero: Hero; time: number; counter: CampaignFinisherHit };
 
   constructor(scene: GameScene, readonly profile: CampaignBossDef, x: number, scale: number) {
@@ -59,6 +65,7 @@ export class CampaignBoss extends Enemy {
   override get isBoss() { return true; }
   get phaseSpec() { return this.profile.phases[this.phase - 1]; }
   get transforming() { return this.shift > 0; }
+  get counterattacking() { return this.reprisalPending || this.attack?.reprisal !== undefined; }
   private get armored() { return this.profile.rule === "plating" || this.profile.rule === "layered"; }
   private get plateCount() { return this.profile.rule === "layered" && this.phase > 1 ? 2 : 1; }
   get signatureWindup() { return this.state === "windup" && this.attack?.beat !== undefined; }
@@ -77,19 +84,26 @@ export class CampaignBoss extends Enemy {
   }
   get cue() {
     if (this.transforming) return "CHUYỂN PHA";
-    if (this.isBroken()) return "LỘ LÕI · TẤN CÔNG";
+    if (this.isBroken()) return this.profile.response ? `${this.profile.response.exposed} · LỘ LÕI` : "LỘ LÕI · TẤN CÔNG";
+    const reprisal = this.attack?.reprisal;
+    if (reprisal !== undefined && this.attack) return `${reprisal + 1}/2 ${this.attack.move.name.toUpperCase()} · ${this.guardHint(this.attack)}`;
+    if (this.reprisalPending) return "SẮP PHẢN CÔNG";
     if (this.state !== "windup" || !this.attack) {
       if (this.meltingArmor) return `LAM HỎA ĐANG NUNG GIÁP · ${this.plates}/${this.plateCount} LỚP`;
       return this.armored ? `${this.pairLabel} PHÁ GIÁP · ${this.plates}/${this.plateCount} LỚP`
         : `${this.pairLabel} NGẮT KHI BOSS NẠP`;
     }
     const { move, beat } = this.attack;
-    const guard = move.shape === "eclipse" ? "VÀO Ô XANH" : move.shape === "pillars" ? "RỜI VÙNG SÁNG" : "NHẢY QUA";
+    const guard = this.guardHint(this.attack);
     const title = move.name.toUpperCase();
     if (beat === undefined) return `${title} · ${guard}`;
     const counter = this.armored ? `${this.pairLabel} PHÁ GIÁP (${this.plates})` : `${this.pairLabel} NGẮT CHIÊU`;
     const sequence = this.phaseSpec.signature.length > 1 ? ` ${beat + 1}/${this.phaseSpec.signature.length}` : "";
     return `${title}${sequence} · ${beat === 0 || this.armored ? counter + " / " : ""}${guard}`;
+  }
+
+  private guardHint(cast: Attack) {
+    return cast.safe ? "VÀO Ô XANH" : cast.move.shape === "pillars" ? "RỜI VÙNG SÁNG" : "NHẢY QUA";
   }
 
   override shieldFactor(_hit: Hit): number {
@@ -232,6 +246,12 @@ export class CampaignBoss extends Enemy {
   protected openCore(hero: Hero, interrupted: boolean, notice?: string, duration = interrupted ? 3.2 : 2.5, counter?: CampaignFinisherHit) {
     const { fx } = this.scene;
     const { main, light } = this.profile.palette;
+    const response = this.profile.response;
+    if (response) {
+      this.exposureAge = 0;
+      this.exposureFacing = Math.sign(hero.cx - this.cx) || this.facing;
+      this.reprisalPending ||= interrupted;
+    }
     this.plates = 0;
     this.meltingArmor = undefined;
     if (interrupted) this.scene.bossInterrupts += 1;
@@ -239,12 +259,16 @@ export class CampaignBoss extends Enemy {
     this.vx = this.vy = 0;
     this.brokenTimer = this.brokenMax = duration;
     this.setState("recover", this.brokenTimer + 0.28);
-    this.impulse(1.29, 0.73);
+    this.impulse(response ? 1.06 : 1.29, response ? 0.94 : 0.73);
     hero.gainEnergy(interrupted ? 22 : 12);
     this.scene.combatSys.addStyle(interrupted ? 240 : 165, "boss-counter");
     this.scene.score += interrupted ? 950 : 400;
     if (counter) this.finisherFx(hero, counter, "counter");
-    else {
+    if (response) {
+      showBossExposure(this.scene, this, response.kind, this.exposureFacing);
+      sfx.campaignBossResponse(response.kind, "open");
+    }
+    if (!counter && !response) {
       fx.impactFrame(light, 65);
       fx.shockRing(this.cx, this.cy, interrupted ? 360 : 250, main, 420);
       fx.shards(this.cx, this.cy, this.profile.palette, interrupted ? 26 : 18, 660);
@@ -253,7 +277,7 @@ export class CampaignBoss extends Enemy {
       fx.zoomPunch(0.032, 245);
       sfx.campaignBoss(this.profile.note, "break");
     }
-    const label = notice ?? (interrupted ? "ĐÃ NGẮT TUYỆT KỸ" : "GIÁP VỠ · LỘ LÕI");
+    const label = notice ?? (interrupted ? "ĐÃ NGẮT TUYỆT KỸ" : response?.exposed ?? "GIÁP VỠ · LỘ LÕI");
     fx.label(this.x, this.y - this.bodyH - 67, label, hex(light));
     return label;
   }
@@ -279,6 +303,7 @@ export class CampaignBoss extends Enemy {
       if (hit.heavy) this.impulse(1.09, 0.92);
       return;
     }
+    if (!this.isBroken()) this.exposureAge = Infinity;
     this.phase = this.phase === 1 ? 2 : 3;
     this.enraged = this.phase === 3;
     this.plates = this.plateCount;
@@ -310,6 +335,7 @@ export class CampaignBoss extends Enemy {
     const wasBroken = this.isBroken();
     this.shift = Math.max(0, this.shift - dt);
     this.elapsed += dt;
+    this.exposureAge += dt;
     super.update(dt);
     if (wasBroken && !this.isBroken()) this.plates = this.plateCount;
     const melt = this.meltingArmor;
@@ -326,10 +352,25 @@ export class CampaignBoss extends Enemy {
     this.draw();
   }
 
+  protected override poseForState() {
+    const pose = this.profile.response?.pose;
+    if (!pose || (!this.isBroken() && !this.transforming) || this.dead || this.exposureAge >= pose.time) return;
+    const force = (1 - this.exposureAge / pose.time) ** 1.45;
+    const s = this.sprite;
+    s.setPosition(s.x + pose.skid * force * this.exposureFacing, s.y - pose.lift * force)
+      .setScale(s.scaleX * Phaser.Math.Linear(1, pose.scaleX, force), s.scaleY * Phaser.Math.Linear(1, pose.scaleY, force))
+      .setRotation(s.rotation + pose.tilt * force * this.exposureFacing);
+  }
+
   protected override ai(hero: Hero, dt: number, speed: number) {
     if (this.attack) {
       const cast = this.attack;
       if (this.state === "windup") {
+        if (cast.entry !== undefined) {
+          const drift = Phaser.Math.Clamp(this.castProgress / 0.48, 0, 1);
+          this.x = Phaser.Math.Linear(cast.entry, cast.start, Phaser.Math.Easing.Sine.InOut(drift));
+          this.vx = 0;
+        }
         if (this.timer <= 0) this.resolveAttack(cast);
         return;
       }
@@ -342,17 +383,25 @@ export class CampaignBoss extends Enemy {
           this.vx = 0;
         }
         if (this.timer <= 0) {
+          const reply = cast.reprisal === undefined ? undefined : cast.reprisal + 1;
+          const response = reply === undefined ? undefined : this.profile.response?.moves[reply];
           const next = cast.beat === undefined ? undefined : this.phaseSpec.signature[cast.beat + 1];
-          if (next && cast.beat !== undefined) this.begin(next, hero, cast.beat + 1, cast.safe);
+          if (response && reply !== undefined) this.begin(response, hero, undefined, cast.safe, reply);
+          else if (next && cast.beat !== undefined) this.begin(next, hero, cast.beat + 1, cast.safe);
           else {
             this.cancel();
-            this.setState("recover", cast.beat === undefined ? 0.88 : 1.45);
+            this.setState("recover", cast.reprisal !== undefined ? 1.07 : cast.beat === undefined ? 0.88 : 1.45);
           }
         }
         return;
       }
     }
     if (this.state === "recover" && this.timer > 0) return;
+    if (this.reprisalPending && this.profile.response) {
+      this.reprisalPending = false;
+      this.begin(this.profile.response.moves[0], hero, undefined, undefined, 0);
+      return;
+    }
     const signature = this.turn % 2 === 1;
     const move = signature ? this.phaseSpec.signature[0] : this.phaseSpec.pattern;
     this.facing = hero.x >= this.x ? 1 : -1;
@@ -368,7 +417,7 @@ export class CampaignBoss extends Enemy {
 
   protected startSignature(_hero: Hero) { return false; }
 
-  private begin(move: CampaignMove, hero: Hero, beat?: number, lastSafe?: Lane) {
+  private begin(move: CampaignMove, hero: Hero, beat?: number, lastSafe?: Lane, reprisal?: number) {
     this.facing = hero.x >= this.x ? 1 : -1;
     this.vx = 0;
     const { arenaMin, arenaMax, fx } = this.scene;
@@ -376,11 +425,27 @@ export class CampaignBoss extends Enemy {
     const lane = (x: number, x2: number, height: number): Lane => ({
       left: Phaser.Math.Clamp(x, min, max), right: Phaser.Math.Clamp(x2, min, max), height,
     });
-    const end = Phaser.Math.Clamp(this.x + this.facing * move.reach, min + this.bodyW * 0.3, max - this.bodyW * 0.3);
+    const entry = move.layout === "flank" ? this.x : undefined;
+    let start = this.x;
+    if (entry !== undefined) {
+      start = Phaser.Math.Clamp(hero.x + this.facing * 280, min + 86, max - 86);
+      if (Math.abs(start - hero.x) < 105) start = Phaser.Math.Clamp(hero.x - this.facing * 260, min + 86, max - 86);
+      this.facing = hero.x >= start ? 1 : -1;
+    }
+    if (move.layout === "retrace" && this.attack) this.facing = Math.sign(this.attack.start - start) || -this.facing;
+    const end = Phaser.Math.Clamp(start + this.facing * move.reach, min + this.bodyW * 0.3, max - this.bodyW * 0.3);
     const sequence = beat === 0 ? ++this.signatureSerial : beat === undefined ? undefined : this.attack?.sequence;
-    const cast: Attack = { move, start: this.x, end, lanes: [], beat, sequence, hit: new Set() };
-    if (move.shape === "rush") cast.lanes.push(lane(Math.min(this.x, end) - 58, Math.max(this.x, end) + 58, 96));
+    const cast: Attack = { move, start, end, lanes: [], beat, sequence, entry, reprisal, hit: new Set() };
+    if (move.shape === "rush") cast.lanes.push(lane(Math.min(start, end) - 58, Math.max(start, end) + 58, 96));
     else if (move.shape === "quake") cast.lanes.push(lane(this.x - move.reach, this.x + move.reach, 78));
+    else if (move.layout === "side-wall") {
+      const margin = move.reach + 58;
+      const center = Phaser.Math.Clamp(hero.x, min + margin, max - margin);
+      cast.safe = lane(center - move.reach, center + move.reach, 440);
+      for (const [left, right] of [[min, cast.safe.left], [cast.safe.right, max]]) {
+        if (right > left) cast.lanes.push(lane(left, right, 440));
+      }
+    }
     else if (move.shape === "pillars") {
       const count = move.count ?? 1;
       const stride = move.reach * 2 + 74;
@@ -391,7 +456,8 @@ export class CampaignBoss extends Enemy {
     } else {
       const middle = (min + max) / 2;
       const from = lastSafe ? (lastSafe.left + lastSafe.right) / 2 : hero.x;
-      const safeX = Phaser.Math.Clamp(from + (from > middle ? -274 : 274), min + 155, max - 155);
+      const aim = move.layout === "mirror" && lastSafe ? 2 * middle - from : from + (from > middle ? -274 : 274);
+      const safeX = Phaser.Math.Clamp(aim, min + 155, max - 155);
       cast.safe = lane(safeX - move.reach, safeX + move.reach, 500);
       cast.lanes.push(lane(min, cast.safe.left, 630), lane(cast.safe.right, max, 630));
     }
@@ -404,6 +470,10 @@ export class CampaignBoss extends Enemy {
       }
       fx.ring(this.cx, this.cy, this.profile.palette.light, 190, 540);
       fx.rimGlow(this.profile.palette.main, 440, 0.16);
+    }
+    if (reprisal === 0 && this.profile.response) {
+      sfx.campaignBossResponse(this.profile.response.kind, "reply");
+      fx.ring(start, this.cy, this.profile.palette.light, 155, 453, 0.73);
     }
     fx.ring(this.x, this.y - 3, this.profile.palette.main, beat === undefined ? 124 : 208, 480, 0.25);
     sfx.campaignBoss(this.profile.note, beat === 0 ? "signature" : "warn");
@@ -431,7 +501,10 @@ export class CampaignBoss extends Enemy {
         fx.pillar(x, palette.main, w, cast.safe ? 1.85 : 1.2, 500);
         fx.shards(x, ground - 17, palette, cast.safe ? 16 : 9, 670);
         fx.ring(x, ground - 2, palette.light, Math.min(380, (right - left) / 2), 510, 0.24);
-        if (cast.safe) fx.lightning(left + 18, ground - 15, right - 18, ground - 303, palette.light, 1.3, 2, 350);
+        if (move.layout === "side-wall") {
+          fx.lightning(left, ground - 120, right, ground - 120, palette.light, 1.65, 3, 380);
+          fx.lightning(left, ground - 278, right, ground - 278, palette.main, 1.4, 2, 350);
+        } else if (cast.safe) fx.lightning(left + 18, ground - 15, right - 18, ground - 303, palette.light, 1.3, 2, 350);
       }
     }
     if (cast.beat !== undefined) {
@@ -484,11 +557,24 @@ export class CampaignBoss extends Enemy {
           g.lineBetween(x - 9, groundY - 20, x, groundY - 9).lineBetween(x, groundY - 9, x + 9, groundY - 20);
         }
       }
+      if (warning && cast.entry !== undefined) {
+        for (let i = 0; i < 6; i++) {
+          const from = Phaser.Math.Linear(cast.entry, cast.start, i / 6);
+          const to = Phaser.Math.Linear(cast.entry, cast.start, (i + 0.52) / 6);
+          g.lineStyle(3, light, alpha * 0.69).lineBetween(from, groundY - 110, to, groundY - 110);
+        }
+        g.lineStyle(2, main, alpha).strokeEllipse(cast.start, groundY - 3, 102, 23);
+      }
     }
     const radius = this.bodyW * (this.isBroken() ? 0.25 : 0.33) * (1 + 0.13 * progress);
     const count = 3 + this.phase;
     const spin = this.elapsed * (this.profile.rule === "ordered" ? -2.8 : 1.5);
     const glow = this.interruptible || (this.armored && !this.isBroken()) ? 0.7 : 0.23;
+    if (this.isBroken() && this.profile.response) {
+      const age = Number.isFinite(this.exposureAge) ? this.exposureAge : this.elapsed;
+      drawBossExposure(aura, this, this.profile.response.kind, age, this.meter, this.exposureFacing);
+      return;
+    }
     if (this.meltingArmor) {
       const molten = this.meltingArmor.hero.activePal.light;
       aura.lineStyle(3, molten, 0.8).beginPath().arc(this.cx, this.cy, radius * 1.23,
@@ -513,6 +599,7 @@ export class CampaignBoss extends Enemy {
 
   protected override die(hit: Hit) {
     this.meltingArmor = undefined;
+    this.reprisalPending = false;
     this.cancel();
     this.coreArt.clear();
     super.die(hit);

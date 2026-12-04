@@ -798,6 +798,8 @@ export class Enemy extends Actor {
     return single(this.def.sprite);
   }
 
+  protected poseForState() {}
+
   private render() {
     const dt = this.scene.dt || 1 / 60;
     const t = this.scene.time.now / 1000;
@@ -820,6 +822,7 @@ export class Enemy extends Actor {
 
     if (this.motion) this.renderRift(this.motion, dt, progress);
     else this.renderLegacy(dt, t);
+    this.poseForState();
     this.renderCommon();
     if (!this.motion && this.state === "windup" && this.flashTime <= 0 && !this.isStunned()) {
       const pulse = 0.5 + Math.sin(t * 24) * 0.5;

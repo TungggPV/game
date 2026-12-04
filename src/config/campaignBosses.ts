@@ -6,7 +6,10 @@ export const CAMPAIGN_PHASE_GATES = [0.68, 0.34] as const;
 
 type Shape = "quake" | "rush" | "pillars" | "eclipse";
 type Pair = readonly [FlowKey, FlowKey];
-export type CampaignMove = { name: string; shape: Shape; reach: number; warning: number; damage: number; count?: number };
+export type CampaignMove = {
+  name: string; shape: Shape; reach: number; warning: number; damage: number; count?: number;
+  layout?: "side-wall" | "flank" | "mirror" | "retrace";
+};
 type CampaignPhase = {
   name: string;
   pair: Pair;
@@ -19,7 +22,15 @@ export type CampaignBossDef = {
   palette: Palette;
   note: number;
   rule: "plating" | "layered" | "channel" | "ordered";
+  response?: CampaignResponse;
   phases: readonly [CampaignPhase, CampaignPhase, CampaignPhase];
+};
+
+export type CampaignResponse = {
+  kind: "neon" | "aegis" | "colossus" | "orbit" | "archon";
+  exposed: string;
+  pose: { time: number; scaleX: number; scaleY: number; tilt: number; skid: number; lift: number };
+  moves: readonly [CampaignMove, CampaignMove];
 };
 
 const quake = (name: string, reach: number, warning: number, damage: number): CampaignMove =>
@@ -37,6 +48,11 @@ export const CAMPAIGN_BOSSES = {
     palette: { main: 0xff638e, light: 0xffe5a7, dark: 0x8c2349 },
     note: 196,
     rule: "plating",
+    response: {
+      kind: "neon", exposed: "VỠ MẶT NẠ",
+      pose: { time: 0.62, scaleX: 1.16, scaleY: 0.82, tilt: -0.26, skid: -37, lift: 0 },
+      moves: [rush("Xé góc Neon", 730, 0.86, 17), { ...rush("Lao ngược", 660, 0.78, 16), layout: "retrace" }],
+    },
     phases: [
       { name: "Truy đuổi", pair: ["J", "L"], pattern: rush("Truy sát", 520, 0.88, 15), signature: [quake("Đập phá Neon", 300, 2.45, 24)] },
       { name: "Tăng áp", pair: ["J", "L"], pattern: quake("Sóng mặt đất", 355, 0.88, 16), signature: [rush("Xé làn Neon", 760, 2.35, 23), quake("Quật ngược", 285, 0.93, 20)] },
@@ -48,6 +64,11 @@ export const CAMPAIGN_BOSSES = {
     palette: { main: 0x53caffe, light: 0xe1fbff, dark: 0x184981 },
     note: 261.63,
     rule: "layered",
+    response: {
+      kind: "aegis", exposed: "KHIÊN GÃY",
+      pose: { time: 0.88, scaleX: 1.21, scaleY: 0.68, tilt: -0.12, skid: -13, lift: 0 },
+      moves: [{ ...pillars("Tường xung đôi", 85, 2, 1.15, 16), layout: "side-wall" }, quake("Dội khiên gãy", 390, 0.96, 17)],
+    },
     phases: [
       { name: "Khiên xung", pair: ["J", "K"], pattern: quake("Dội khiên", 310, 0.9, 13), signature: [pillars("Khóa mục tiêu", 88, 2, 2.7, 24)] },
       { name: "Giáp kép", pair: ["J", "K"], pattern: rush("Khiên công thành", 655, 0.87, 15), signature: [pillars("Trận địa xung", 74, 3, 2.75, 25), quake("Dội áp suất", 405, 0.89, 21)] },
@@ -59,6 +80,11 @@ export const CAMPAIGN_BOSSES = {
     palette: { main: 0xff6f34, light: 0xffdf8a, dark: 0x952638 },
     note: 130.81,
     rule: "channel",
+    response: {
+      kind: "colossus", exposed: "VỠ LÒ NHIỆT",
+      pose: { time: 0.96, scaleX: 1.32, scaleY: 0.71, tilt: 0.20, skid: 5, lift: 0 },
+      moves: [pillars("Van quá nhiệt", 103, 1, 1.00, 16), pillars("Tràn miệng lò", 81, 3, 1.08, 18)],
+    },
     phases: [
       { name: "Lò luyện", pair: ["K", "L"], pattern: quake("Nện nền", 405, 0.94, 12), signature: [pillars("Ép lò luyện", 94, 2, 3.1, 22)] },
       { name: "Quá nhiệt", pair: ["K", "L"], pattern: pillars("Phun trào", 75, 2, 0.98, 14), signature: [pillars("Lò nung quá áp", 99, 3, 3.15, 24), quake("Vỡ đập", 515, 0.99, 19)] },
@@ -70,6 +96,11 @@ export const CAMPAIGN_BOSSES = {
     palette: { main: 0xa889ff, light: 0xeef3ff, dark: 0x403296 },
     note: 329.63,
     rule: "ordered",
+    response: {
+      kind: "orbit", exposed: "RƠI NEO TRỌNG LỰC",
+      pose: { time: 0.78, scaleX: 0.91, scaleY: 1.15, tilt: -0.34, skid: -20, lift: 20 },
+      moves: [{ ...rush("Vượt trục", 780, 1.14, 17), layout: "flank" }, pillars("Siết điểm rơi", 80, 2, 0.93, 16)],
+    },
     phases: [
       { name: "Neo trọng lực", pair: ["L", "J"], pattern: pillars("Thả neo", 66, 2, 0.96, 11), signature: [rush("Xuyên quỹ đạo", 845, 2.75, 21)] },
       { name: "Quỹ đạo lệch", pair: ["L", "J"], pattern: rush("Lướt đổi trục", 740, 0.88, 12), signature: [rush("Đảo cực trọng lực", 1020, 2.9, 22), rush("Lướt hồi trục", 965, 0.94, 19)] },
@@ -81,6 +112,11 @@ export const CAMPAIGN_BOSSES = {
     palette: { main: 0xec6cff, light: 0xeafcff, dark: 0x681d99 },
     note: 110,
     rule: "channel",
+    response: {
+      kind: "archon", exposed: "NỨT ẤN HƯ KHÔNG",
+      pose: { time: 0.97, scaleX: 0.86, scaleY: 1.12, tilt: 0.28, skid: -16, lift: 13 },
+      moves: [eclipse("Gương hư không", 122, 1.43, 17), { ...eclipse("Đảo gương", 118, 1.37, 18), layout: "mirror" }],
+    },
     phases: [
       { name: "Phong ấn", pair: ["J", "K"], pattern: rush("Lưỡi cắt hư không", 770, 0.96, 12), signature: [pillars("Ấn chú khai vực", 90, 3, 3.3, 21)] },
       { name: "Hai mặt hư không", pair: ["J", "L"], pattern: pillars("Xé kết giới", 75, 3, 0.91, 14), signature: [eclipse("Nhật thực tím", 120, 3.42, 22), rush("Ảnh trảm", 1060, 1.04, 18)] },

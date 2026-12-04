@@ -719,7 +719,8 @@ export class UIScene extends Phaser.Scene {
         this.setTextFast(b.statusTag, tagStr, bossWithPhases ? hex(color) : b.boss.isBroken() ? "#7dd3fc" : "#ff4d6d");
       }
       if (b.cueTag && campaign) {
-        const tint = campaign.isBroken() ? "#9dffd4" : campaign.interruptible ? "#ffe1a6" : "#f6edff";
+        const tint = campaign.isBroken() ? "#9dffd4" : campaign.counterattacking ? "#ffbd84"
+          : campaign.interruptible ? "#ffe1a6" : "#f6edff";
         this.setTextFast(b.cueTag, campaign.cue, tint);
       } else if (b.cueTag && encounter) {
         const cast = encounter.castName;
