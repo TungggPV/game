@@ -1509,6 +1509,16 @@ body.mobile-ui .mobile-modal.is-open {
   border-color: var(--boss-color);
 }
 
+@media (max-height: 360px) {
+  .campaign-boss-dialog .player-header { padding-block: 2px; }
+  .campaign-boss-dialog .campaign-boss-body { padding-block: 6px; }
+  .campaign-boss-roster button { gap: 2px; min-height: 58px; padding-block: 3px; }
+  .campaign-boss-roster img { height: 27px; }
+  .campaign-boss-levels { margin-block: 6px; }
+  .campaign-boss-info { font-size: 12px; padding-block: 4px; }
+  .campaign-boss-actions { padding-block: 4px; }
+}
+
 .player-header {
   display: flex;
   align-items: center;

@@ -82,6 +82,7 @@ export class GameScene extends Phaser.Scene {
   boss?: Enemy;
   campaignBossTrial?: CampaignBossId;
   campaignBossDifficulty: CampaignBossDifficulty = "normal";
+  private campaignBossDefeated = false;
   echoBossTrial = false;
   echoDifficulty: EchoDifficulty = "normal";
   timeScale = 1;
@@ -192,6 +193,7 @@ export class GameScene extends Phaser.Scene {
     this.operationDifficulty = parseOperationDifficulty(data?.operationDifficulty);
     this.campaignBossTrial = this.mode === "solo" ? data?.campaignBossTrial : undefined;
     this.campaignBossDifficulty = this.campaignBossTrial ? parseCampaignBossDifficulty(data?.campaignBossDifficulty) : "normal";
+    this.campaignBossDefeated = false;
     this.echoBossTrial = this.mode === "echo" && data?.echoBossTrial === true;
     this.echoDifficulty = parseEchoDifficulty(data?.echoDifficulty);
     this.trialSkin = this.mode === "training" || this.mode === "echo" || this.campaignBossTrial ? data?.trialSkin : undefined;
@@ -939,7 +941,7 @@ export class GameScene extends Phaser.Scene {
     if (win && expedition?.completed) this.pendingCoins += EXPEDITION_FINISH_BONUS;
     if (operation && win) this.pendingCoins += operation.reward.coins + MEDALS[operation.medal].bonus;
     let trophy: OperationTrophy | undefined;
-    if (win && this.campaignBossTrial && this.boss?.dead) {
+    if (win && this.campaignBossTrial && this.campaignBossDefeated) {
       trophy = claimCampaignBossReward(this.campaignBossTrial, this.campaignBossDifficulty);
     }
     if (!this.campaignBossTrial && !this.echoBossTrial && this.mode !== "pk" && this.mode !== "training") {
@@ -1350,7 +1352,9 @@ export class GameScene extends Phaser.Scene {
   }
   onHeroDown(hero: Hero) { this.callbacks.onHeroDown(hero); }
   onEnemyKilled(enemy: Enemy, hit: Hit) {
-    if (this.phase === "fight" && !this.campaignBossTrial && this.campaignBossProfile && enemy === this.boss) {
+    if (this.phase === "fight" && this.campaignBossTrial && enemy === this.boss) {
+      this.campaignBossDefeated = true;
+    } else if (this.phase === "fight" && this.campaignBossProfile && enemy === this.boss) {
       const survivors = this.heroes.filter((hero) => !hero.dead).map((hero) => hero.def.id);
       if (survivors.length) {
         const unlocked = recordCampaignBossClear(this.stageIndex, survivors);

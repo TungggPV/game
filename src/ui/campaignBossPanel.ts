@@ -63,8 +63,8 @@ export function openCampaignBossPanel(
     start.style.setProperty("--boss-color", hex(rules.color));
     info.innerHTML = `
       <strong>${harder ? nightmare.move.name : moves.map((move) => move.name).join(" → ")}</strong>
-      <p>${harder ? `${nightmare.tip} Boss có thêm ${hpBonus}% máu và ${damageBonus}% sát thương.` : "Boss phản công hai nhịp sau khi bị ngắt tuyệt kỹ."}</p>
       <p class="campaign-boss-reward">${claimed ? "Đã nhận" : "Thắng lần đầu"} · ${rules.coins} xu${reward ? ` · ${reward}` : ""}</p>
+      <p>${harder ? `${nightmare.tip} Boss có thêm ${hpBonus}% máu và ${damageBonus}% sát thương.` : "Boss phản công hai nhịp sau khi bị ngắt tuyệt kỹ."}</p>
     `;
   };
   bossButtons.forEach((button) => button.addEventListener("click", () => {
