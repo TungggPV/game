@@ -1046,10 +1046,13 @@ body.mobile-ui .mobile-modal.is-open {
   place-content: center;
   justify-items: center;
   gap: 4px;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   transform: translate(-50%, -50%);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
   border: 1px solid #ffcf76;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 25%, #463321, #0b1520 76%);
@@ -1073,6 +1076,15 @@ body.mobile-ui .mobile-modal.is-open {
 .touch-boss-arrow[data-edge="vertical"] {
   left: clamp(32%, var(--lock-x), 68%);
   top: clamp(max(76px, calc(var(--safe-top) + 62px)), var(--lock-y), calc(100% - var(--touch-bottom) - 54px));
+}
+
+.touch-controls.is-aiming .touch-boss-arrow[data-edge="right"] {
+  left: calc(100% - var(--touch-right) - 106px);
+}
+
+.touch-boss-arrow:is(:active, :focus-visible) {
+  outline: 2px solid #fff0bb;
+  outline-offset: 2px;
 }
 
 .touch-stick {

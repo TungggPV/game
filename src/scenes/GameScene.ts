@@ -150,6 +150,7 @@ export class GameScene extends Phaser.Scene {
   private pauseRequested = false;
   private camLookAhead = 0;
   private camAdvance = 0;
+  private bossPeekRestY?: number;
   private stageTransitioning = false;
   private coreDraft?: CoreDraftOptions & { source: CoreDraftSource };
   private nextStageCore?: CoreLoadoutEntry;
@@ -220,6 +221,7 @@ export class GameScene extends Phaser.Scene {
     this.bossStartTime = 0;
     this.camLookAhead = 0;
     this.camAdvance = 0;
+    this.bossPeekRestY = undefined;
     this.stageTransitioning = false;
     this.coreDraft = undefined;
     this.nextStageCore = undefined;
@@ -426,6 +428,7 @@ export class GameScene extends Phaser.Scene {
 
   beginFinisherShot(hero: Hero, id: AerialFinisher["id"], aim: { x: number; y: number }, dir: number, beat: Phaser.Time.TimerEvent, target?: Actor) {
     if (!loadSettings().shake) return;
+    this.touchTargetLock?.endPeek();
     this.finisherShot?.restore();
     this.fx.setFinisherCameraActive(true);
     const coop = this.mode === "coop";
@@ -914,6 +917,7 @@ export class GameScene extends Phaser.Scene {
       this.stageIndex += 1;
       this.camLookAhead = 0;
       this.camAdvance = 0;
+      this.bossPeekRestY = undefined;
       music.start(this.mode === "bossrush" ? "boss" : "stage", this.stage.id);
       this.startStage();
       if (this.nextStageCore) {
@@ -1095,7 +1099,11 @@ export class GameScene extends Phaser.Scene {
       if (this.phase !== "over" && this.phase !== "upgrade" && this.phase !== "route") this.events.emit("pause");
       return;
     }
-    this.heroes.forEach((h) => h.readInput());
+    this.heroes.forEach((hero, index) => {
+      const movementPressed = hero.readInput();
+      if (index === 0 && this.touchTargetLock && (movementPressed || hero.controls.axisX() !== 0)) this.touchTargetLock.endPeek();
+    });
+    const peekCamera = this.bossPeekRestY !== undefined || !!this.touchTargetLock?.peekBoss;
     if (this.hitstop > 0) {
       const freeze = Math.min(this.hitstop, real);
       this.hitstop -= freeze;
@@ -1103,7 +1111,7 @@ export class GameScene extends Phaser.Scene {
       for (const h of this.heroes) h.applyHitstopShake(freeze);
       real -= freeze;
       if (real <= 0.0001) {
-        if (this.finisherShot) this.updateCamera(frame);
+        if (this.finisherShot || peekCamera) this.updateCamera(frame);
         return;
       }
     }
@@ -1139,7 +1147,7 @@ export class GameScene extends Phaser.Scene {
     this.combatSys.flow.draw();
     this.resonance.update(real);
 
-    this.updateCamera(this.finisherShot ? frame : real);
+    this.updateCamera(this.finisherShot || peekCamera ? frame : real);
     const camera = this.cameras.main;
     this.backdrop?.update(camera.clampX(camera.scrollX), this.time.now / 1000, this.phase === "advance");
     this.echoArt?.update(real, this.echo);
@@ -1341,9 +1349,26 @@ export class GameScene extends Phaser.Scene {
     const maxBossLead = Math.min(118, halfView * 0.22);
     const bossLead = boss ? Phaser.Math.Clamp((boss.cx - avg) * 0.20, -maxBossLead, maxBossLead) : 0;
     const desiredCenter = avg + halfView * (0.04 + this.camAdvance * 0.30) + this.camLookAhead + bossLead;
-    const target = Phaser.Math.Clamp(desiredCenter, minCenter, maxCenter) - cam.width / 2;
+    const peek = shot ? undefined : this.touchTargetLock?.peekBoss;
+    const peekRoom = halfView * 0.60;
+    const center = peek ? Phaser.Math.Clamp(desiredCenter, peek.cx - peekRoom, peek.cx + peekRoom) : desiredCenter;
+    const target = Phaser.Math.Clamp(center, minCenter, maxCenter) - cam.width / 2;
     if (!shot) {
-      cam.scrollX = expDecay(cam.scrollX, target, 7.6, dt);
+      const chase = peek ? 5.5 : 7.6;
+      cam.scrollX = expDecay(cam.scrollX, target, chase, dt);
+      if (peek) this.bossPeekRestY ??= cam.scrollY;
+      if (this.bossPeekRestY !== undefined) {
+        const halfHeight = cam.height / 2;
+        const restCenterY = this.bossPeekRestY + halfHeight;
+        const peekRoomY = halfHeight / this.restingZoom * 0.70;
+        const centerY = peek ? Phaser.Math.Clamp(restCenterY, peek.cy - peekRoomY, peek.cy + peekRoomY) : restCenterY;
+        const scrollY = cam.clampY(centerY - halfHeight);
+        cam.scrollY = expDecay(cam.scrollY, scrollY, chase, dt);
+        if (!peek && Math.abs(cam.scrollY - scrollY) < 0.2 && Math.abs(cam.scrollX - target) < 0.6) {
+          cam.scrollY = scrollY;
+          this.bossPeekRestY = undefined;
+        }
+      }
       return;
     }
     if (this.mode !== "rift" || isMobileUi()) shot.followX = expDecay(shot.followX, target, 7.6, dt);

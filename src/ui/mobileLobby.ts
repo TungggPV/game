@@ -277,7 +277,7 @@ export function mountMobileLobby(scene: Phaser.Scene, host: MobileLobbyActionHos
             <h3>ĐIỀU KHIỂN CẢM ỨNG</h3>
             <div class="ml-guide-row"><b>Cần gạt trái</b><span>Kéo sang hai bên để chạy. Đẩy lên hoặc chéo lên để nhảy. Trả cần về giữa trước lần nhảy tiếp theo.</span></div>
             <div class="ml-guide-row"><b>Đánh</b><span>Chạm liên tiếp để tung combo 3 đòn đánh thường.</span></div>
-            <div class="ml-guide-row"><b>Khóa mục tiêu</b><span>Chạm vào quái hoặc boss để khóa. Chạm mục tiêu khác để đổi, hoặc chạm lại để bỏ khóa. Camera bám nhẹ theo boss đã khóa và mũi tên chỉ hướng khi boss ra khỏi màn hình.</span></div>
+            <div class="ml-guide-row"><b>Khóa mục tiêu</b><span>Chạm vào quái hoặc boss để khóa. Chạm mục tiêu khác để đổi, hoặc chạm lại để bỏ khóa. Chạm mũi tên khi boss khuất màn hình để lia camera về phía boss. Di chuyển, nhảy hoặc lướt để camera bám lại hero.</span></div>
             <div class="ml-guide-row"><b>Ngắm chiêu</b><span>Chạm nhanh nút chiêu để đánh mục tiêu đã khóa nếu trong tầm. Kéo nút chiêu để tự chọn hướng, hoặc kéo vào ô Hủy chiêu để hủy.</span></div>
             <div class="ml-guide-row"><b>Tuyệt kỹ</b><span>Kéo để xem vùng tác động. Khi combo khóa mục tiêu, tuyệt kỹ nối vào đúng mục tiêu đó. Vòng xanh báo có thể Bẻ Mạch.</span></div>
             <div class="ml-guide-row"><b>Lướt</b><span>Chạm nút Lướt để né đòn hoặc mở combo đánh thường.</span></div>

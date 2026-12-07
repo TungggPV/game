@@ -8,7 +8,7 @@ const TAP_SLOP = 12;
 const TAP_PADDING = 8;
 const BOSS_COLOR = 0xffcf76;
 
-type Tap = { pointerId: number; x: number; y: number; stage: number; wave: number };
+type Tap = { pointerId: number; x: number; y: number };
 type BattleCamera = Phaser.Cameras.Scene2D.Camera & { matrix: Phaser.GameObjects.Components.TransformMatrix };
 
 export class TouchTargetLock {
@@ -16,18 +16,27 @@ export class TouchTargetLock {
   private readonly canvas: HTMLCanvasElement;
   private readonly camera: BattleCamera;
   private readonly point = new Phaser.Math.Vector2();
-  private readonly arrow = document.createElement("span");
+  private readonly arrow = document.createElement("button");
   private selected?: Enemy;
-  private tap?: Tap;
+  private peeking?: Enemy;
+  private tap?: Tap & { stage: number; wave: number };
+  private arrowTap?: Tap & { boss: Enemy };
 
   constructor(private readonly scene: GameScene, private readonly isCinematic: () => boolean) {
     this.marker = scene.add.graphics().setDepth(DEPTH.fx + 9).setVisible(false);
     this.canvas = scene.game.canvas;
     this.camera = scene.cameras.main as BattleCamera;
     this.arrow.className = "touch-boss-arrow";
+    this.arrow.type = "button";
     this.arrow.textContent = "BOSS";
     this.arrow.hidden = true;
-    this.arrow.setAttribute("aria-hidden", "true");
+    this.arrow.setAttribute("aria-label", "Lia camera về boss đang khóa");
+    this.arrow.addEventListener("pointerdown", this.beginArrowTap);
+    this.arrow.addEventListener("pointermove", this.moveArrowTap);
+    this.arrow.addEventListener("pointerup", this.endArrowTap);
+    this.arrow.addEventListener("pointercancel", this.cancelArrowTap);
+    this.arrow.addEventListener("lostpointercapture", this.cancelArrowTap);
+    this.arrow.addEventListener("click", this.activateArrow);
     document.querySelector(".touch-controls")?.append(this.arrow);
     this.camera.on(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.canvas.addEventListener("pointerdown", this.begin);
@@ -54,6 +63,16 @@ export class TouchTargetLock {
     return target && this.canSelect && isAimBoss(this.scene, target) ? target : undefined;
   }
 
+  get peekBoss() {
+    if (this.peeking && (this.trackedBoss !== this.peeking || this.isCinematic())) this.endPeek();
+    return this.peeking;
+  }
+
+  endPeek() {
+    this.peeking = undefined;
+    this.arrowTap = undefined;
+  }
+
   private get canSelect() {
     const player = this.scene.heroes[0];
     return this.scene.sys.isActive() && this.scene.phase === "fight"
@@ -63,6 +82,44 @@ export class TouchTargetLock {
   private withinTap(event: PointerEvent, tap: Tap) {
     return Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= TAP_SLOP;
   }
+
+  private get arrowBoss() {
+    return this.arrow.hidden || this.isCinematic() ? undefined : this.trackedBoss;
+  }
+
+  private beginArrowTap = (event: PointerEvent) => {
+    if (this.arrowTap || event.button !== 0) return;
+    const boss = this.arrowBoss;
+    if (!boss) return;
+    event.preventDefault();
+    this.arrowTap = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, boss };
+    try {
+      this.arrow.setPointerCapture(event.pointerId);
+    } catch {
+      // A simulated or already cancelled pointer cannot be captured.
+    }
+  };
+
+  private moveArrowTap = (event: PointerEvent) => {
+    const tap = this.arrowTap;
+    if (tap?.pointerId === event.pointerId && !this.withinTap(event, tap)) this.arrowTap = undefined;
+  };
+
+  private cancelArrowTap = (event: PointerEvent) => {
+    if (this.arrowTap?.pointerId === event.pointerId) this.arrowTap = undefined;
+  };
+
+  private endArrowTap = (event: PointerEvent) => {
+    const tap = this.arrowTap;
+    if (tap?.pointerId !== event.pointerId) return;
+    this.arrowTap = undefined;
+    if (this.withinTap(event, tap) && this.arrowBoss === tap.boss) this.peeking = tap.boss;
+  };
+
+  private activateArrow = (event: MouseEvent) => {
+    // Pointer activation is already handled above, including non-primary touches.
+    if (event.detail === 0) this.peeking = this.arrowBoss;
+  };
 
   private begin = (event: PointerEvent) => {
     if (this.tap || event.pointerType !== "touch" || !this.canSelect) return;
@@ -86,7 +143,9 @@ export class TouchTargetLock {
     this.tap = undefined;
     if (!this.canSelect || !this.withinTap(event, tap) || tap.stage !== this.scene.stageIndex || tap.wave !== this.scene.waveIndex) return;
     const target = this.pick(event.clientX, event.clientY);
-    if (target) this.selected = this.target === target ? undefined : target;
+    if (!target) return;
+    this.selected = this.target === target ? undefined : target;
+    this.endPeek();
   };
 
   private pick(clientX: number, clientY: number) {
@@ -149,6 +208,7 @@ export class TouchTargetLock {
   private drawArrow = () => {
     const boss = this.trackedBoss;
     if (!boss || this.isCinematic()) {
+      this.endPeek();
       this.arrow.hidden = true;
       return;
     }
@@ -170,7 +230,7 @@ export class TouchTargetLock {
     const { width: cssWidth, height: cssHeight } = this.scene.scale.canvasBounds;
     const dx = ((x - left) / width - u) * cssWidth;
     const dy = ((y - top) / height - v) * cssHeight;
-    this.arrow.dataset.edge = outsideX ? "side" : "vertical";
+    this.arrow.dataset.edge = outsideX ? (x < left ? "left" : "right") : "vertical";
     this.arrow.style.setProperty("--lock-x", `${(u * 100).toFixed(2)}%`);
     this.arrow.style.setProperty("--lock-y", `${(v * 100).toFixed(2)}%`);
     this.arrow.style.setProperty("--lock-angle", `${Math.atan2(dy, dx).toFixed(3)}rad`);
@@ -178,12 +238,14 @@ export class TouchTargetLock {
 
   private suspend = () => {
     this.tap = undefined;
+    this.endPeek();
     this.marker.setVisible(false);
     this.arrow.hidden = true;
   };
 
   private destroy = () => {
     this.tap = this.selected = undefined;
+    this.endPeek();
     this.canvas.removeEventListener("pointerdown", this.begin);
     this.canvas.removeEventListener("pointermove", this.move);
     this.canvas.removeEventListener("pointerup", this.end);

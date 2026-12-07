@@ -338,9 +338,11 @@ export class Hero extends Actor {
   /** Runs every frame, including hitstop frames, so presses during freeze-frames aren't lost. */
   readInput() {
     const pressed = this.controls.poll();
-    if (this.locked || this.dead) return;
+    if (this.locked || this.dead) return false;
     const signature = this.airChain;
+    let movementPressed = false;
     for (const a of pressed) {
+      if (a === "jump" || a === "dash" || a === "left" || a === "right") movementPressed = true;
       if (isAimSlot(a)) {
         const aim = this.controls.takeAim?.(a);
         if (aim) this.bufferedAims.set(a, aim);
@@ -350,6 +352,7 @@ export class Hero extends Actor {
       this.buffer.set(a, a === "setUltimate" ? 0.32 : signature && a === "ultimate" ? ULTIMATE_BUFFER
         : signature && comboInput ? COMBO_BUFFER : BUFFER);
     }
+    return movementPressed;
   }
 
   update(dt: number) {
