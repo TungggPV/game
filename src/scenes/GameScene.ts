@@ -250,7 +250,7 @@ export class GameScene extends Phaser.Scene {
     this.hazardSys = new HazardSystem(this);
     this.pickupSys = new PickupSystem(this);
     this.callbacks = new EventCallbacks(this);
-    this.touchTargetLock = isMobileUi() && this.mode !== "pk" ? new TouchTargetLock(this) : undefined;
+    this.touchTargetLock = isMobileUi() && this.mode !== "pk" ? new TouchTargetLock(this, () => !!this.finisherShot) : undefined;
 
     if (this.mode === "pk" || this.mode === "training") this.buildWorld();
 
@@ -1337,7 +1337,10 @@ export class GameScene extends Phaser.Scene {
     const midpoint = (this.arenaMin + end) / 2;
     const minCenter = Math.min(midpoint, this.arenaMin + halfView);
     const maxCenter = Math.max(midpoint, end - halfView);
-    const desiredCenter = avg + halfView * (0.04 + this.camAdvance * 0.30) + this.camLookAhead;
+    const boss = shot ? undefined : this.touchTargetLock?.trackedBoss;
+    const maxBossLead = Math.min(118, halfView * 0.22);
+    const bossLead = boss ? Phaser.Math.Clamp((boss.cx - avg) * 0.20, -maxBossLead, maxBossLead) : 0;
+    const desiredCenter = avg + halfView * (0.04 + this.camAdvance * 0.30) + this.camLookAhead + bossLead;
     const target = Phaser.Math.Clamp(desiredCenter, minCenter, maxCenter) - cam.width / 2;
     if (!shot) {
       cam.scrollX = expDecay(cam.scrollX, target, 7.6, dt);

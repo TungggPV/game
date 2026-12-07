@@ -6,19 +6,30 @@ import { isAimBoss } from "../systems/skillAutoAim";
 
 const TAP_SLOP = 12;
 const TAP_PADDING = 8;
+const BOSS_COLOR = 0xffcf76;
 
 type Tap = { pointerId: number; x: number; y: number; stage: number; wave: number };
+type BattleCamera = Phaser.Cameras.Scene2D.Camera & { matrix: Phaser.GameObjects.Components.TransformMatrix };
 
 export class TouchTargetLock {
   private readonly marker: Phaser.GameObjects.Graphics;
   private readonly canvas: HTMLCanvasElement;
-  private readonly world = new Phaser.Math.Vector2();
+  private readonly camera: BattleCamera;
+  private readonly point = new Phaser.Math.Vector2();
+  private readonly arrow = document.createElement("span");
   private selected?: Enemy;
   private tap?: Tap;
 
-  constructor(private readonly scene: GameScene) {
+  constructor(private readonly scene: GameScene, private readonly isCinematic: () => boolean) {
     this.marker = scene.add.graphics().setDepth(DEPTH.fx + 9).setVisible(false);
     this.canvas = scene.game.canvas;
+    this.camera = scene.cameras.main as BattleCamera;
+    this.arrow.className = "touch-boss-arrow";
+    this.arrow.textContent = "BOSS";
+    this.arrow.hidden = true;
+    this.arrow.setAttribute("aria-hidden", "true");
+    document.querySelector(".touch-controls")?.append(this.arrow);
+    this.camera.on(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.canvas.addEventListener("pointerdown", this.begin);
     this.canvas.addEventListener("pointermove", this.move);
     this.canvas.addEventListener("pointerup", this.end);
@@ -36,6 +47,11 @@ export class TouchTargetLock {
   get target() {
     if (this.selected && (this.selected.dead || !this.scene.enemies.includes(this.selected))) this.selected = undefined;
     return this.selected;
+  }
+
+  get trackedBoss() {
+    const target = this.target;
+    return target && this.canSelect && isAimBoss(this.scene, target) ? target : undefined;
   }
 
   private get canSelect() {
@@ -76,15 +92,13 @@ export class TouchTargetLock {
   private pick(clientX: number, clientY: number) {
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height || clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
-    const camera = this.scene.cameras.main as Phaser.Cameras.Scene2D.Camera & {
-      matrix: Phaser.GameObjects.Components.TransformMatrix;
-    };
+    const camera = this.camera;
     const scaleX = this.scene.scale.gameSize.width / rect.width;
     const scaleY = this.scene.scale.gameSize.height / rect.height;
     // The render transform maps world coordinates minus camera scroll into the canvas.
-    camera.matrix.applyInverse((clientX - rect.left) * scaleX, (clientY - rect.top) * scaleY, this.world);
-    const x = this.world.x + camera.scrollX;
-    const y = this.world.y + camera.scrollY;
+    camera.matrix.applyInverse((clientX - rect.left) * scaleX, (clientY - rect.top) * scaleY, this.point);
+    const x = this.point.x + camera.scrollX;
+    const y = this.point.y + camera.scrollY;
     const padX = TAP_PADDING * scaleX / camera.zoomX;
     const padY = TAP_PADDING * scaleY / camera.zoomY;
     let picked: Enemy | undefined;
@@ -110,7 +124,7 @@ export class TouchTargetLock {
     this.marker.setVisible(!!target && this.canSelect);
     if (!target || !this.marker.visible) return;
     this.marker.clear();
-    const color = isAimBoss(this.scene, target) ? 0xffcf76 : 0x8efde9;
+    const color = isAimBoss(this.scene, target) ? BOSS_COLOR : 0x8efde9;
     const rx = target.bodyW / 2 + 13;
     const ry = target.bodyH / 2 + 10;
     const x = target.cx;
@@ -132,9 +146,40 @@ export class TouchTargetLock {
     this.marker.fillStyle(color, 1).fillTriangle(x - 8, top - 5, x + 8, top - 5, x, top + 5);
   };
 
+  private drawArrow = () => {
+    const boss = this.trackedBoss;
+    if (!boss || this.isCinematic()) {
+      this.arrow.hidden = true;
+      return;
+    }
+
+    const camera = this.camera;
+    const { x: left, y: top, width, height, matrix } = camera;
+    const { x, y } = matrix.transformPoint(boss.cx - camera.scrollX, boss.cy - camera.scrollY, this.point);
+    // Draw only once the projected body has left the view. A small entry margin filters shake at the edge.
+    const pad = this.arrow.hidden ? 8 : 0;
+    const rx = (Math.abs(matrix.a) * boss.bodyW + Math.abs(matrix.c) * boss.bodyH) / 2 + pad;
+    const ry = (Math.abs(matrix.b) * boss.bodyW + Math.abs(matrix.d) * boss.bodyH) / 2 + pad;
+    const outsideX = x + rx < left || x - rx > left + width;
+    const outsideY = y + ry < top || y - ry > top + height;
+    this.arrow.hidden = !outsideX && !outsideY;
+    if (this.arrow.hidden) return;
+
+    const u = Phaser.Math.Clamp((x - left) / width, 0, 1);
+    const v = Phaser.Math.Clamp((y - top) / height, 0, 1);
+    const { width: cssWidth, height: cssHeight } = this.scene.scale.canvasBounds;
+    const dx = ((x - left) / width - u) * cssWidth;
+    const dy = ((y - top) / height - v) * cssHeight;
+    this.arrow.dataset.edge = outsideX ? "side" : "vertical";
+    this.arrow.style.setProperty("--lock-x", `${(u * 100).toFixed(2)}%`);
+    this.arrow.style.setProperty("--lock-y", `${(v * 100).toFixed(2)}%`);
+    this.arrow.style.setProperty("--lock-angle", `${Math.atan2(dy, dx).toFixed(3)}rad`);
+  };
+
   private suspend = () => {
     this.tap = undefined;
     this.marker.setVisible(false);
+    this.arrow.hidden = true;
   };
 
   private destroy = () => {
@@ -150,6 +195,8 @@ export class TouchTargetLock {
     document.removeEventListener("visibilitychange", this.suspend);
     this.scene.events.off(Phaser.Scenes.Events.PAUSE, this.suspend);
     this.scene.events.off(Phaser.Scenes.Events.POST_UPDATE, this.draw);
+    this.camera.off(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
+    this.arrow.remove();
     this.marker.destroy();
   };
 }
