@@ -5,8 +5,9 @@ import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
 import { activeTouchAim } from "../systems/controls";
 import {
-  aimedSkillSpec, aimPointX, clamp, flightVector, planShadowStep, PROJECTILE_LIFETIME, strikeAimX, WELL_DRAG, type SkillAim,
+  aimedSkillSpec, aimPointX, clamp, planShadowStep, railbeamSpan, skillFlightPaths, strikeAimX, type SkillAim,
 } from "../systems/skillAim";
+import { isAimBoss, resolveSkillAim } from "../systems/skillAutoAim";
 
 const drawDepth = DEPTH.hero + 1;
 
@@ -29,9 +30,11 @@ export class TouchAimPreview {
       return;
     }
     this.graphics.clear().setVisible(true);
-    const { slot, aim } = input;
-    const skill = aimedSkillSpec(hero.skill(slot), aim);
+    const { slot } = input;
+    const base = hero.skill(slot);
     const { aerial, lock } = hero.aimPreview(slot);
+    const aim = lock ? undefined : resolveSkillAim(this.scene, hero, base, input.aim ?? "auto", aerial);
+    const skill = aimedSkillSpec(base, aim);
     const dir = aim?.direction ?? hero.facing;
     const ready = hero.canUse(slot);
     const color = ready ? hero.activePal.light : 0xffba94;
@@ -48,6 +51,11 @@ export class TouchAimPreview {
     } else {
       note = this.drawSkill(hero, skill, dir, color, min, max, aim);
     }
+    if (aim?.target) {
+      const t = aim.target;
+      this.graphics.lineStyle(3, color, 0.9).strokeCircle(t.cx, t.cy, Math.max(32, t.bodyW * 0.58));
+      note = isAimBoss(this.scene, t) ? "TỰ NGẮM BOSS" : "TỰ NGẮM";
+    }
     const label = !ready ? hero.cooldowns[slot] > 0.05 ? "ĐANG HỒI CHIÊU" : "THIẾU NĂNG LƯỢNG" : note;
     this.label.setVisible(!!label);
     if (label) {
@@ -62,9 +70,8 @@ export class TouchAimPreview {
     const y = hero.y - 88;
     switch (skill.kind) {
       case "railbeam": {
-        const start = x + dir * 48;
-        const end = clamp(start + dir * skill.range, min + 20, max - 20);
-        this.box(Math.min(start, end), y - skill.width / 2, Math.max(120, Math.abs(end - start)), skill.width, color);
+        const { start, end, left, width } = railbeamSpan(this.scene, x, skill.range, dir);
+        this.box(left, y - skill.width / 2, width, skill.width, color);
         this.arrow(start, y, end, y, color);
         return "";
       }
@@ -72,18 +79,9 @@ export class TouchAimPreview {
       case "fan_volley":
       case "gravity_well":
       case "boomerang": {
-        const spread = skill.kind === "fan_volley" ? (skill.count - 1) / 2 * skill.spreadDeg * Math.PI / 180 : 0;
-        const startX = x + dir * (skill.kind === "boomerang" ? 64 : skill.kind === "fan_volley" ? 70 : 74);
-        const startY = skill.kind === "boomerang" ? hero.y - 82 : skill.kind === "gravity_well" ? hero.y - 86 : y;
-        for (const edge of spread > 0 ? [-spread, 0, spread] : [0]) {
-          const { vx, vy } = flightVector(skill.speed, dir, (skill.kind === "boomerang" ? 0 : aim?.pitch ?? 0) + edge);
-          const normal = skill.kind === "projectile" || skill.kind === "fan_volley";
-          const life = skill.kind === "gravity_well" ? (1 - Math.exp(-WELL_DRAG * skill.duration)) / WELL_DRAG
-            : skill.kind === "boomerang" ? skill.range * (1 - Math.exp(-skill.speed * 0.48 * 0.72 / skill.range)) / (0.72 * skill.speed)
-            : Math.min(PROJECTILE_LIFETIME, vy > 0 ? (GROUND_Y - startY) / vy : Infinity,
-              Math.max(0, (dir > 0 ? max + 60 - startX : startX - min + 60) / Math.abs(vx)));
-          const endX = normal ? startX + vx * life : clamp(startX + vx * life, min + 70, max - 70);
-          const endY = startY + vy * life;
+        const paths = skillFlightPaths(this.scene, hero, skill, dir, aim?.pitch);
+        for (const [index, { x: startX, y: startY, endX, endY }] of paths.entries()) {
+          if (index !== 0 && index !== paths.length - 1 && index !== Math.floor(paths.length / 2)) continue;
           this.line(startX, startY, endX, endY, skill.size * 1.35, color);
           this.arrow(startX, startY, endX, endY, color);
           if (skill.kind === "gravity_well") this.zone(endX, endY, skill.explodeRadius, color);

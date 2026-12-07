@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { AIM_DRAG_THRESHOLD, AIM_GESTURE_RADIUS, aimFromDrag, isAimSlot, type AimSlot, type SkillAim } from "./skillAim";
+import { AIM_DRAG_THRESHOLD, AIM_GESTURE_RADIUS, aimFromDrag, isAimSlot, type AimSlot, type SkillAim, type SkillAimInput } from "./skillAim";
 
 export type Action = "left" | "right" | "jump" | "dash" | "basic" | "skill1" | "skill2" | "ultimate" | "setUltimate";
 export const ACTIONS: Action[] = ["left", "right", "jump", "dash", "basic", "skill1", "skill2", "ultimate", "setUltimate"];
@@ -8,7 +8,7 @@ export interface Controls {
   poll(): Iterable<Action>;
   axisX(): number;
   down(action: Action): boolean;
-  takeAim?(slot: AimSlot): SkillAim | undefined;
+  takeAim?(slot: AimSlot): SkillAimInput | undefined;
 }
 
 const K = Phaser.Input.Keyboard.KeyCodes;
@@ -41,7 +41,7 @@ const KEYMAP: Record<0 | 1, Record<Action, number[]>> = {
 // ---- Touch (Virtual thumbstick and action pad, P1 only) ----
 const touchHeld = new Set<string>();
 const touchPressed = new Map<string, number>();
-const queuedTouchAims = new Map<AimSlot, SkillAim>();
+const queuedTouchAims = new Map<AimSlot, SkillAimInput>();
 let inputOrder = 0;
 const pressTouch = (action: string) => {
   if (touchPressed.has(action)) return false;
@@ -164,7 +164,7 @@ export const bindTouchControls = () => {
         if (released) updateAim(event);
         const { slot, cancelled, aim } = aimGesture;
         cancelTouchSkillAim();
-        if (released && !cancelled && pressTouch(slot) && aim) queuedTouchAims.set(slot, aim);
+        if (released && !cancelled && pressTouch(slot)) queuedTouchAims.set(slot, aim ?? "auto");
         return;
       }
       const tracked = buttonPointers.get(event.pointerId);
@@ -182,7 +182,7 @@ export const bindTouchControls = () => {
     button.addEventListener("pointercancel", end);
     button.addEventListener("lostpointercapture", end);
     button.addEventListener("click", (event) => {
-      if (event.detail === 0) pressTouch(action);
+      if (event.detail === 0 && pressTouch(action) && isAimSlot(action)) queuedTouchAims.set(action, "auto");
     });
     button.addEventListener("contextmenu", (e) => e.preventDefault());
   });
@@ -307,11 +307,10 @@ function updateAim(event: PointerEvent) {
   const dx = event.clientX - gesture.startX;
   const dy = event.clientY - gesture.startY;
   const length = Math.hypot(dx, dy);
-  if (length >= AIM_DRAG_THRESHOLD) gesture.aim = aimFromDrag(dx, dy, gesture.aim);
-  else gesture.aim = undefined;
   const cancel = aimCancelEl?.getBoundingClientRect();
   gesture.cancelled = !!cancel && event.clientX >= cancel.left && event.clientX <= cancel.right
     && event.clientY >= cancel.top && event.clientY <= cancel.bottom;
+  if (!gesture.cancelled && length >= AIM_DRAG_THRESHOLD) gesture.aim = aimFromDrag(dx, dy, gesture.aim);
   touchNavEl?.classList.toggle("is-cancelling", gesture.cancelled);
   const scale = length > 0 ? Math.min(1, AIM_GESTURE_RADIUS / length) : 1;
   if (aimThumbEl) aimThumbEl.style.transform =
@@ -432,7 +431,7 @@ export const isMobileUi = (): boolean => {
 export class PlayerControls implements Controls {
   private keys: Record<Action, Phaser.Input.Keyboard.Key[]>;
   private pending = new Map<Action, number>();
-  private readonly polledAims = new Map<AimSlot, SkillAim>();
+  private readonly polledAims = new Map<AimSlot, SkillAimInput>();
 
   constructor(scene: Phaser.Scene, private index: 0 | 1) {
     const kb = scene.input.keyboard!;

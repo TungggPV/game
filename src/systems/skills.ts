@@ -35,7 +35,7 @@ import { spawnPlasmaBeamImage, spawnVoidVortexImage } from "./shaders";
 import { skinUltimateFor } from "./SkinUltimateFx";
 import type { SpellRequest } from "./SpellFx";
 import { scheduleAerialFinisher, type AerialFinisherCast } from "./aerialFinishers";
-import { aimedSkillSpec, flightVector, planShadowStep, strikeAimX, type SkillAim } from "./skillAim";
+import { aimedSkillSpec, flightVector, planShadowStep, railbeamSpan, strikeAimX, type SkillAim } from "./skillAim";
 
 const spell = (scene: GameScene, hero: Hero, request: Omit<SpellRequest, "element" | "palette" | "facing">) => {
   scene.fx.spell({ skinId: hero.skinId, ...request, element: hero.def.element, palette: hero.activePal, facing: hero.facing });
@@ -78,10 +78,7 @@ const castProjectile = (scene: GameScene, hero: Hero, skill: ProjectileSkill, pa
 
 const castRailbeam = (scene: GameScene, hero: Hero, skill: RailbeamSkill, pal: Palette, dir: number, base: Hit) => {
   sfx.skillCast("plasma", "skill1");
-  const [minX, maxX] = scene.arenaBounds();
-  const startX = hero.x + dir * 48;
-  const endX = Phaser.Math.Clamp(startX + dir * skill.range, minX + 20, maxX - 20);
-  const len = Math.max(120, Math.abs(endX - startX));
+  const { start: startX, end: endX, left, width: len } = railbeamSpan(scene, hero.x, skill.range, dir);
   const midX = (startX + endX) / 2;
   const cy = hero.y - 88;
   spell(scene, hero, { phase: "release", kind: skill.kind, x: startX, y: cy, endX, radius: skill.width, duration: 440 });
@@ -116,7 +113,7 @@ const castRailbeam = (scene: GameScene, hero: Hero, skill: RailbeamSkill, pal: P
   scene.fx.heavyImpact(startX + dir * 180, cy, pal, 0.95);
   scene.fx.shake(0.011, 180);
 
-  const rect = new Phaser.Geom.Rectangle(Math.min(startX, endX), cy - skill.width / 2, len, skill.width);
+  const rect = new Phaser.Geom.Rectangle(left, cy - skill.width / 2, len, skill.width);
   const hits = scene.meleeHit(hero, rect, { ...base, ionMark: 4.0, heavy: true, knock: skill.knock ?? 180 });
   if (hits > 0) sfx.elementImpact("plasma", true);
 };

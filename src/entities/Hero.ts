@@ -22,7 +22,8 @@ import { HeroEquipmentEffects } from "../systems/HeroEquipmentEffects";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { castSkill } from "../systems/skills";
-import { isAimSlot, type AimSlot, type SkillAim } from "../systems/skillAim";
+import { isAimSlot, type AimSlot, type SkillAim, type SkillAimInput } from "../systems/skillAim";
+import { resolveSkillAim } from "../systems/skillAutoAim";
 import type { GameScene } from "../scenes/GameScene";
 import { Actor, type Hit } from "./Actor";
 import { Enemy } from "./Enemy";
@@ -109,7 +110,7 @@ export class Hero extends Actor {
   private airCredit = 0;
   private readonly baseHp: number;
   private buffer = new Map<Action, number>();
-  private readonly bufferedAims = new Map<AimSlot, SkillAim>();
+  private readonly bufferedAims = new Map<AimSlot, SkillAimInput>();
   private scaleFactor: number;
   private trailDistance = 0;
   private freeStep?: number;
@@ -1094,7 +1095,8 @@ export class Hero extends Actor {
     this.take(slot);
     this.spendSkill(slot, skill, skill.cost);
     this.airSkills.add(slot);
-    this.startAerial(move, false, technique, this.takeSkillAim(slot));
+    const aim = resolveSkillAim(this.scene, this, skill, this.takeSkillAim(slot), move);
+    this.startAerial(move, false, technique, aim);
     sfx.skillWindup(this.def.element, slot);
     this.scene.events.emit("skillCast", this, slot, { ...skill, name: move.name });
     return true;
@@ -1132,6 +1134,7 @@ export class Hero extends Actor {
     const speed = this.coreEffects.attackSpeed;
     this.setState("attack", strike.duration / speed);
     this.meleeAt = this.motionReleaseAt = strike.windup / speed;
+    if (technique && aim?.target) this.airTarget = aim.target;
     const target = this.airTarget;
     if (aim?.direction) this.facing = aim.direction;
     else if (technique && target && !target.dead && Math.abs(target.x - this.x) > 6) this.facing = target.x < this.x ? -1 : 1;
@@ -1226,7 +1229,6 @@ export class Hero extends Actor {
 
   private tryCast(slot: Exclude<SkillSlot, "basic">, link?: AerialLink) {
     const bufferedAim = this.takeSkillAim(slot);
-    const aim = link ? undefined : bufferedAim;
     const skill = this.skill(slot);
     const cost = Math.max(0, skill.cost - (link?.credit ?? 0));
     if (this.cooldowns[slot] > 0) return;
@@ -1234,6 +1236,7 @@ export class Hero extends Actor {
       this.scene.fx.label(this.x, this.y - 170, "Thiếu năng lượng", "#9fb3c8");
       return;
     }
+    const aim = link ? undefined : resolveSkillAim(this.scene, this, skill, bufferedAim);
     this.spendSkill(slot, skill, cost);
     if (aim?.direction) this.facing = aim.direction;
     if (link) {
