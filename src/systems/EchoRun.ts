@@ -93,6 +93,7 @@ export class EchoWarden extends CampaignBoss {
   }
   override get signatureWindup() { return this.shadowTrain.charging || super.signatureWindup; }
   override get castProgress() { return this.shadowTrain.running ? this.shadowTrain.progress : super.castProgress; }
+  override get cameraDanger() { return this.shadowTrain.cameraDanger ?? super.cameraDanger; }
 
   override getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
     if (!this.shadowTrain.charging) return super.getSetCounterWindup(set);

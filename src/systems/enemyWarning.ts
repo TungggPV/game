@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { DEPTH, FONT, GROUND_Y } from "../config/constants";
 import type { Hero } from "../entities/Hero";
+import type { BossCameraDanger } from "./BossCameraMotion";
 import type { EnemyMove } from "./enemyMotion";
 
 export const MELEE_REACH = { punch: 195, bash: 175, whip: 420 };
@@ -16,6 +17,28 @@ type WarningOwner = { x: number; y: number; cy: number; facing: number; bodyW: n
 const DANGER = 0xff846c;
 const DANGER_LIGHT = 0xffddbd;
 const SAFE = 0x93f4b9;
+const SLAM_WARNING_REACH = 340;
+
+const beamWarningStart = (x: number, dir: number, minX: number, maxX: number) =>
+  Phaser.Math.Clamp(x + dir * BOSS_BEAM.inset, minX, maxX);
+
+export function majorEnemyWarning(owner: WarningOwner, move: EnemyMove, minX: number, maxX: number, safeX?: number): BossCameraDanger | undefined {
+  const { x, facing } = owner;
+  switch (move) {
+    case "dimension_slash":
+      return safeX === undefined ? undefined : {
+        zones: [{ left: minX, right: maxX }], safe: { left: safeX - SAFE_HALF_WIDTH, right: safeX + SAFE_HALF_WIDTH },
+      };
+    case "beam": {
+      const source = beamWarningStart(x, facing, minX, maxX);
+      return { zones: [facing > 0 ? { left: source, right: maxX } : { left: minX, right: source }] };
+    }
+    case "slam":
+      return { zones: [{ left: Math.max(minX, x - SLAM_WARNING_REACH), right: Math.min(maxX, x + SLAM_WARNING_REACH) }] };
+    case "clone_cross":
+      return { zones: [{ left: Math.max(minX, x - CLONE_RADIUS), right: Math.min(maxX, x + CLONE_RADIUS) }] };
+  }
+}
 
 export class EnemyWarning {
   private readonly field: Phaser.GameObjects.Graphics;
@@ -54,8 +77,8 @@ export class EnemyWarning {
         break;
       }
       case "slam":
-        this.drawRail(x, Math.max(minX, x - 340), y, progress);
-        this.drawRail(x, Math.min(maxX, x + 340), y, progress);
+        this.drawRail(x, Math.max(minX, x - SLAM_WARNING_REACH), y, progress);
+        this.drawRail(x, Math.min(maxX, x + SLAM_WARNING_REACH), y, progress);
         g.lineStyle(2, DANGER_LIGHT, a * 0.8).strokeEllipse(x, y, 90 + progress * 66, 30);
         break;
       case "shoot": {
@@ -71,10 +94,9 @@ export class EnemyWarning {
       }
       case "beam":
       case "snipe": {
-        const inset = move === "beam" ? BOSS_BEAM.inset : 0;
         const beamY = move === "beam" ? BOSS_BEAM.y : owner.y - SNIPE.aboveY;
         const height = move === "beam" ? BOSS_BEAM.height : SNIPE.height;
-        const source = Phaser.Math.Clamp(x + dir * inset, minX, maxX);
+        const source = move === "beam" ? beamWarningStart(x, dir, minX, maxX) : Phaser.Math.Clamp(x, minX, maxX);
         this.drawLaser(source, dir > 0 ? maxX : minX, beamY, height, progress);
         break;
       }

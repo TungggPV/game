@@ -51,6 +51,11 @@ export class OperationBoss extends Enemy {
   }
   get castBeat() { return this.cast?.combo ? `${this.cast.combo.index + 1}/${this.comboMoves.length}` : undefined; }
   get safeLaneActive() { return this.state === "windup" && !!this.cast?.safe; }
+  override get cameraDanger() {
+    const cast = this.cast;
+    if (!this.attackIntent || !cast || (!cast.combo && !cast.safe)) return undefined;
+    return { zones: cast.zones, safe: cast.safe };
+  }
   get castHint() {
     if (this.state !== "windup" || !this.cast) return "";
     if (this.cast.safe) return "VÀO VÙNG XANH";

@@ -4,12 +4,14 @@ import { ECHO_DIFFICULTIES, ECHO_RELAYS } from "../config/echo";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
 import type { EchoWarden } from "./EchoRun";
+import type { BossCameraDanger } from "./BossCameraMotion";
 import { sfx } from "./sfx";
 
 type Signal = "low" | "column" | "high" | "collapse";
 type Beat = { signal: Signal; x: number; altX?: number; dir: number; windup: number; active: number; damage: number };
 const COLORS = { low: 0xffb775, column: 0xf493ec, high: 0x68eaff, collapse: 0xff627e };
 const HINT = { low: "NHẢY QUA TÀU BÓNG", column: "RỜI CỘT SÁNG", high: "Ở SÁT SÀN", collapse: "VÀO TRẠM XANH" };
+const SAFE_RAIL_HALF_WIDTH = 72;
 const BODY = {
   low: { top: 79, bottom: 0, half: 69 },
   column: { top: 480, bottom: 0, half: 104 },
@@ -39,6 +41,23 @@ export class WardenEcho {
   get charging() { return !!this.beat && this.elapsed < this.beat.windup; }
   get progress() { return this.beat ? Phaser.Math.Clamp(this.elapsed / this.beat.windup, 0, 1) : 0; }
   get windupDuration() { return this.beat?.windup ?? 0; }
+  get cameraDanger(): BossCameraDanger | undefined {
+    const beat = this.beat;
+    if (!beat) return undefined;
+    if (beat.signal === "low" || beat.signal === "high") {
+      return { zones: [{ left: this.scene.arenaMin, right: this.scene.arenaMax }] };
+    }
+    const { half } = BODY[beat.signal];
+    const zones = [{ left: beat.x - half, right: beat.x + half }];
+    if (beat.altX !== undefined) zones.push({ left: beat.altX - half, right: beat.altX + half });
+    const safe = this.safeRail(beat);
+    return { zones, safe: safe && { left: safe.x - SAFE_RAIL_HALF_WIDTH, right: safe.x + SAFE_RAIL_HALF_WIDTH } };
+  }
+
+  private safeRail(beat: Beat) {
+    return beat.altX === undefined ? undefined : ECHO_RELAYS.find((rail) => rail.x !== beat.x && rail.x !== beat.altX);
+  }
+
   get warning() {
     if (!this.beat) return "";
     const sequence = this.beats.length > 1 ? ` ${this.beatIndex + 1}/${this.beats.length}` : "";
@@ -148,9 +167,11 @@ export class WardenEcho {
     const width = column ? half * 2 : arenaMax - arenaMin;
     const g = this.hazard.clear();
     if (beat.altX !== undefined) {
-      const safe = ECHO_RELAYS.find((rail) => rail.x !== x && rail.x !== beat.altX)!;
-      g.fillStyle(0x60ffd2, 0.15).fillRect(safe.x - 72, groundY - 18, 144, 18);
-      g.lineStyle(2, 0x91ffdf, 0.87).strokeRect(safe.x - 72, groundY - 18, 144, 18);
+      const safe = this.safeRail(beat);
+      if (safe) {
+        g.fillStyle(0x60ffd2, 0.15).fillRect(safe.x - SAFE_RAIL_HALF_WIDTH, groundY - 18, SAFE_RAIL_HALF_WIDTH * 2, 18);
+        g.lineStyle(2, 0x91ffdf, 0.87).strokeRect(safe.x - SAFE_RAIL_HALF_WIDTH, groundY - 18, SAFE_RAIL_HALF_WIDTH * 2, 18);
+      }
       g.fillStyle(color, this.charging ? 0.10 + this.progress * 0.18 : 0.43).fillRect(beat.altX - half, y, half * 2, h);
       g.lineStyle(2, color, 0.84).strokeRect(beat.altX - half, y, half * 2, h);
       g.fillStyle(color, 0.92).fillRect(beat.altX - half, y + h - 6, half * 2 * this.progress, 5);

@@ -14,6 +14,7 @@ import { sfx } from "../systems/sfx";
 import type { Hit } from "./Actor";
 import { Enemy } from "./Enemy";
 import type { Hero } from "./Hero";
+import type { BossCameraDanger } from "../systems/BossCameraMotion";
 
 type Lane = { left: number; right: number; height: number; clearance?: number };
 type Attack = {
@@ -78,6 +79,11 @@ export class CampaignBoss extends Enemy {
   private get plateCount() { return this.profile.rule === "layered" && this.phase > 1 ? 2 : 1; }
   get signatureWindup() { return this.state === "windup" && this.attack?.beat !== undefined; }
   get interruptible() { return this.signatureWindup && this.attack?.beat === 0; }
+  override get cameraDanger(): BossCameraDanger | undefined {
+    const cast = this.attack;
+    if (!this.attackIntent || !cast || (cast.beat === undefined && cast.reprisal === undefined && !cast.safe)) return undefined;
+    return { zones: cast.lanes, safe: cast.safe };
+  }
   get castProgress() {
     return this.attack && this.state === "windup" ? Phaser.Math.Clamp(1 - this.timer / this.attack.move.warning, 0, 1) : 0;
   }

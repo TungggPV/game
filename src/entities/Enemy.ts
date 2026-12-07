@@ -6,7 +6,7 @@ import { anchorX, hasTex, setTex, textureHeight } from "../systems/assets";
 import { getDifficultyModifiers } from "../systems/difficulty";
 import { EnemyMotion, type EnemyMove as Move, type EnemyState as State } from "../systems/enemyMotion";
 import { EnemyRig } from "../systems/enemyRig";
-import { BLAST_RADIUS, BOSS_BEAM, CLONE_RADIUS, EnemyWarning, MELEE_REACH, SAFE_HALF_WIDTH, SNIPE, SUPPORT_RADIUS } from "../systems/enemyWarning";
+import { BLAST_RADIUS, BOSS_BEAM, CLONE_RADIUS, EnemyWarning, majorEnemyWarning, MELEE_REACH, SAFE_HALF_WIDTH, SNIPE, SUPPORT_RADIUS } from "../systems/enemyWarning";
 import { PALETTE } from "../systems/Fx";
 import { AfterimageRingBuffer, expDecay } from "../systems/motionSynth";
 import { sfx } from "../systems/sfx";
@@ -126,6 +126,13 @@ export class Enemy extends Actor {
 
   get attackIntent() {
     return this.state === "windup" || this.state === "active" ? this.move : null;
+  }
+
+  get cameraDanger() {
+    const move = this.attackIntent;
+    if (!this.isBoss || this.dead || !move) return undefined;
+    const [minX, maxX] = this.scene.arenaBounds();
+    return majorEnemyWarning(this, move, minX, maxX, this.dimensionSafeX);
   }
 
   makeElite(affixes?: EliteAffix[]) {

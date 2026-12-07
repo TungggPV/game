@@ -7,6 +7,34 @@ const WIDEN_DELAY = 0.12;
 const TIGHTEN_DELAY = 0.42;
 const PAN_STIFFNESS = 14;
 
+export type CameraLane = { left: number; right: number };
+export type BossCameraDanger = { zones: readonly CameraLane[]; safe?: CameraLane };
+
+export function dangerFrame(danger: BossCameraDanger, hero: CameraLane, actors: CameraLane, viewWidth: number) {
+  // Show the route to the safe lane first when danger stretches across the whole arena.
+  let left = hero.left;
+  let right = hero.right;
+  for (const lane of danger.safe ? [danger.safe] : danger.zones) {
+    left = Math.min(left, lane.left);
+    right = Math.max(right, lane.right);
+  }
+  const half = viewWidth / 2;
+  if (right - left > viewWidth) {
+    const center = Phaser.Math.Clamp((left + right) / 2, hero.right - half, hero.left + half);
+    return { left: center - half, right: center + half };
+  }
+  const withActors = { left: Math.min(left, actors.left), right: Math.max(right, actors.right) };
+  return withActors.right - withActors.left <= viewWidth ? withActors : { left, right };
+}
+
+export function trackFrame(center: number, left: number, right: number, halfView: number, minCenter: number, maxCenter: number) {
+  const span = right - left;
+  const room = Math.max(0, Math.min(56, halfView - span / 2, maxCenter + halfView - right, left + halfView - minCenter));
+  const overflow = span - 2 * halfView;
+  const midpoint = overflow > 0 ? (left + right) / 2 : Phaser.Math.Clamp(center, right - halfView + room, left + halfView - room);
+  return Phaser.Math.Linear(center, midpoint, 1 - Phaser.Math.SmoothStep(overflow, 0, halfView * 0.25));
+}
+
 export class BossCameraMotion {
   private target?: Enemy;
   private zoomTarget?: number;
