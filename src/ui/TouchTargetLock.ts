@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { DEPTH } from "../config/constants";
+import type { Actor } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
 import { isAimBoss } from "../systems/skillAutoAim";
@@ -7,7 +8,12 @@ import { isAimBoss } from "../systems/skillAutoAim";
 const TAP_SLOP = 12;
 const TAP_PADDING = 8;
 const BOSS_COLOR = 0xffcf76;
+const ARROW_LABELS = {
+  boss: "Lia camera về boss đang khóa",
+  hero: "Đưa camera về hero",
+};
 
+type ArrowDestination = keyof typeof ARROW_LABELS;
 type Tap = { pointerId: number; x: number; y: number };
 type BattleCamera = Phaser.Cameras.Scene2D.Camera & { matrix: Phaser.GameObjects.Components.TransformMatrix };
 
@@ -17,20 +23,21 @@ export class TouchTargetLock {
   private readonly camera: BattleCamera;
   private readonly point = new Phaser.Math.Vector2();
   private readonly arrow = document.createElement("button");
+  private arrowDestination: ArrowDestination = "boss";
   private selected?: Enemy;
   private peeking?: Enemy;
   private tap?: Tap & { stage: number; wave: number };
-  private arrowTap?: Tap & { boss: Enemy };
+  private arrowTap?: Tap & { boss: Enemy; destination: ArrowDestination };
 
   constructor(private readonly scene: GameScene, private readonly isCinematic: () => boolean) {
     this.marker = scene.add.graphics().setDepth(DEPTH.fx + 9).setVisible(false);
     this.canvas = scene.game.canvas;
     this.camera = scene.cameras.main as BattleCamera;
-    this.arrow.className = "touch-boss-arrow";
+    this.arrow.className = "touch-camera-arrow touch-boss-arrow";
     this.arrow.type = "button";
     this.arrow.textContent = "BOSS";
     this.arrow.hidden = true;
-    this.arrow.setAttribute("aria-label", "Lia camera về boss đang khóa");
+    this.arrow.setAttribute("aria-label", ARROW_LABELS.boss);
     this.arrow.addEventListener("pointerdown", this.beginArrowTap);
     this.arrow.addEventListener("pointermove", this.moveArrowTap);
     this.arrow.addEventListener("pointerup", this.endArrowTap);
@@ -71,6 +78,7 @@ export class TouchTargetLock {
   endPeek() {
     this.peeking = undefined;
     this.arrowTap = undefined;
+    if (this.arrowDestination === "hero") this.arrow.hidden = true;
   }
 
   private get canSelect() {
@@ -84,7 +92,13 @@ export class TouchTargetLock {
   }
 
   private get arrowBoss() {
-    return this.arrow.hidden || this.isCinematic() ? undefined : this.trackedBoss;
+    if (this.arrow.hidden || this.isCinematic()) return undefined;
+    return this.arrowDestination === "hero" ? this.peekBoss : this.trackedBoss;
+  }
+
+  private useArrow(boss: Enemy) {
+    if (this.arrowDestination === "hero") this.endPeek();
+    else this.peeking = boss;
   }
 
   private beginArrowTap = (event: PointerEvent) => {
@@ -92,7 +106,7 @@ export class TouchTargetLock {
     const boss = this.arrowBoss;
     if (!boss) return;
     event.preventDefault();
-    this.arrowTap = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, boss };
+    this.arrowTap = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, boss, destination: this.arrowDestination };
     try {
       this.arrow.setPointerCapture(event.pointerId);
     } catch {
@@ -113,12 +127,16 @@ export class TouchTargetLock {
     const tap = this.arrowTap;
     if (tap?.pointerId !== event.pointerId) return;
     this.arrowTap = undefined;
-    if (this.withinTap(event, tap) && this.arrowBoss === tap.boss) this.peeking = tap.boss;
+    if (this.withinTap(event, tap) && this.arrowDestination === tap.destination && this.arrowBoss === tap.boss) {
+      this.useArrow(tap.boss);
+    }
   };
 
   private activateArrow = (event: MouseEvent) => {
     // Pointer activation is already handled above, including non-primary touches.
-    if (event.detail === 0) this.peeking = this.arrowBoss;
+    if (event.detail !== 0) return;
+    const boss = this.arrowBoss;
+    if (boss) this.useArrow(boss);
   };
 
   private begin = (event: PointerEvent) => {
@@ -213,17 +231,30 @@ export class TouchTargetLock {
       return;
     }
 
+    if (this.peekBoss && this.showArrowFor(this.scene.heroes[0], "hero")) return;
+    if (!this.showArrowFor(boss, "boss")) this.arrow.hidden = true;
+  };
+
+  private showArrowFor(actor: Actor, destination: ArrowDestination) {
     const camera = this.camera;
     const { x: left, y: top, width, height, matrix } = camera;
-    const { x, y } = matrix.transformPoint(boss.cx - camera.scrollX, boss.cy - camera.scrollY, this.point);
+    const { x, y } = matrix.transformPoint(actor.cx - camera.scrollX, actor.cy - camera.scrollY, this.point);
     // Draw only once the projected body has left the view. A small entry margin filters shake at the edge.
-    const pad = this.arrow.hidden ? 8 : 0;
-    const rx = (Math.abs(matrix.a) * boss.bodyW + Math.abs(matrix.c) * boss.bodyH) / 2 + pad;
-    const ry = (Math.abs(matrix.b) * boss.bodyW + Math.abs(matrix.d) * boss.bodyH) / 2 + pad;
+    const pad = !this.arrow.hidden && this.arrowDestination === destination ? 0 : 8;
+    const rx = (Math.abs(matrix.a) * actor.bodyW + Math.abs(matrix.c) * actor.bodyH) / 2 + pad;
+    const ry = (Math.abs(matrix.b) * actor.bodyW + Math.abs(matrix.d) * actor.bodyH) / 2 + pad;
     const outsideX = x + rx < left || x - rx > left + width;
     const outsideY = y + ry < top || y - ry > top + height;
-    this.arrow.hidden = !outsideX && !outsideY;
-    if (this.arrow.hidden) return;
+    if (!outsideX && !outsideY) return false;
+
+    if (this.arrowDestination !== destination) {
+      this.arrowTap = undefined;
+      this.arrowDestination = destination;
+      this.arrow.className = `touch-camera-arrow touch-${destination}-arrow`;
+      this.arrow.textContent = destination.toUpperCase();
+      this.arrow.setAttribute("aria-label", ARROW_LABELS[destination]);
+    }
+    this.arrow.hidden = false;
 
     const u = Phaser.Math.Clamp((x - left) / width, 0, 1);
     const v = Phaser.Math.Clamp((y - top) / height, 0, 1);
@@ -234,7 +265,8 @@ export class TouchTargetLock {
     this.arrow.style.setProperty("--lock-x", `${(u * 100).toFixed(2)}%`);
     this.arrow.style.setProperty("--lock-y", `${(v * 100).toFixed(2)}%`);
     this.arrow.style.setProperty("--lock-angle", `${Math.atan2(dy, dx).toFixed(3)}rad`);
-  };
+    return true;
+  }
 
   private suspend = () => {
     this.tap = undefined;
