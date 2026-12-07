@@ -44,6 +44,7 @@ import { voice } from "../systems/voice";
 import { music } from "../systems/music";
 import { SpawnDirector } from "../systems/spawnDirector";
 import { getDailyDateString } from "../config/daily";
+import { TouchTargetLock } from "../ui/TouchTargetLock";
 
 export type GameData = {
   mode: GameMode;
@@ -102,6 +103,9 @@ export class GameScene extends Phaser.Scene {
   activeModifier: "none" | "fast" | "lava" | "no_heal" | "double_shot" = "none";
   framePacer = new FramePacer();
   viewportAspect = 1;
+  private touchTargetLock?: TouchTargetLock;
+
+  get lockedTarget() { return this.touchTargetLock?.target; }
 
   // Subsystems
   combatSys!: CombatSystem;
@@ -246,6 +250,7 @@ export class GameScene extends Phaser.Scene {
     this.hazardSys = new HazardSystem(this);
     this.pickupSys = new PickupSystem(this);
     this.callbacks = new EventCallbacks(this);
+    this.touchTargetLock = isMobileUi() && this.mode !== "pk" ? new TouchTargetLock(this) : undefined;
 
     if (this.mode === "pk" || this.mode === "training") this.buildWorld();
 
@@ -281,6 +286,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.bringToTop("ui");
 
     this.events.once("shutdown", () => {
+      this.touchTargetLock = undefined;
       music.stop();
       this.scene.stop("ui");
       this.expedition?.destroy();

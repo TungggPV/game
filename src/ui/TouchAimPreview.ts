@@ -53,8 +53,12 @@ export class TouchAimPreview {
     }
     if (aim?.target) {
       const t = aim.target;
-      this.graphics.lineStyle(3, color, 0.9).strokeCircle(t.cx, t.cy, Math.max(32, t.bodyW * 0.58));
-      note = isAimBoss(this.scene, t) ? "TỰ NGẮM BOSS" : "TỰ NGẮM";
+      if (t === this.scene.lockedTarget) {
+        note = "MỤC TIÊU ĐÃ KHÓA";
+      } else {
+        this.graphics.lineStyle(3, color, 0.9).strokeCircle(t.cx, t.cy, Math.max(32, t.bodyW * 0.58));
+        note = isAimBoss(this.scene, t) ? "TỰ NGẮM BOSS" : "TỰ NGẮM";
+      }
     }
     const label = !ready ? hero.cooldowns[slot] > 0.05 ? "ĐANG HỒI CHIÊU" : "THIẾU NĂNG LƯỢNG" : note;
     this.label.setVisible(!!label);

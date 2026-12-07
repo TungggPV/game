@@ -110,6 +110,11 @@ function aimAt(scene: GameScene, hero: Hero, skill: SkillDef, target: Actor, aer
 
 export function autoSkillAim(scene: GameScene, hero: Hero, skill: SkillDef, aerial?: AerialSkill) {
   const [min, max] = scene.arenaBounds();
+  const locked = scene.lockedTarget;
+  if (locked && locked.invuln <= 0 && locked.x >= min && locked.x <= max) {
+    const aimed = aimAt(scene, hero, skill, locked, aerial);
+    if (aimed) return aimed;
+  }
   let picked: SkillAim | undefined;
   let nearest = Infinity;
   let pickedBoss = false;
