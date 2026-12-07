@@ -197,6 +197,7 @@ export class FinisherShot {
     private readonly beat: Phaser.Time.TimerEvent,
     private readonly mobile: boolean,
     private readonly target?: Actor,
+    private readonly returnZoom = restingZoom,
   ) {
     this.followX = camera.scrollX;
     this.followY = camera.scrollY;
@@ -238,7 +239,7 @@ export class FinisherShot {
     const sideRoom = mobile ? 139 : 104;
     const maxZoom = camera.width * aspect / (Math.abs(hero.cx - aimX) + sideRoom * 2);
     const shotZoom = Math.min(this.restingZoom + read("zoom"), Math.max(this.restingZoom * 0.90, maxZoom));
-    const nextZoom = lerp(this.released ? this.restingZoom : this.startingZoom, shotZoom, framing);
+    const nextZoom = lerp(this.released ? this.returnZoom : this.startingZoom, shotZoom, framing);
     camera.setZoom(nextZoom / aspect, nextZoom);
     camera.setRotation(read("roll") * this.dir * framing * (mobile ? 0.82 : 1));
     const focus = read("focus");
@@ -256,6 +257,6 @@ export class FinisherShot {
   }
 
   restore() {
-    this.camera.setZoom(this.restingZoom / this.aspect(), this.restingZoom).setRotation(0).setScroll(this.followX, this.followY);
+    this.camera.setZoom(this.returnZoom / this.aspect(), this.returnZoom).setRotation(0).setScroll(this.followX, this.followY);
   }
 }

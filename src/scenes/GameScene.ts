@@ -151,6 +151,7 @@ export class GameScene extends Phaser.Scene {
   private camLookAhead = 0;
   private camAdvance = 0;
   private bossPeekRestY?: number;
+  private bossFollowZoom?: number;
   private stageTransitioning = false;
   private coreDraft?: CoreDraftOptions & { source: CoreDraftSource };
   private nextStageCore?: CoreLoadoutEntry;
@@ -222,6 +223,7 @@ export class GameScene extends Phaser.Scene {
     this.camLookAhead = 0;
     this.camAdvance = 0;
     this.bossPeekRestY = undefined;
+    this.bossFollowZoom = undefined;
     this.stageTransitioning = false;
     this.coreDraft = undefined;
     this.nextStageCore = undefined;
@@ -242,7 +244,7 @@ export class GameScene extends Phaser.Scene {
     registerVfxShaders(this);
     // Preserve the cheaper world-space flashes and trails when the phone fills its wide viewport.
     this.postFx = isMobileUi() ? undefined : installCombatPostFX(this);
-    this.fx = new Fx(this, this.restingZoom, () => this.viewportAspect);
+    this.fx = new Fx(this, () => this.followZoom, () => this.viewportAspect);
     this.resonance = new Resonance(this);
     this.combatSys = new CombatSystem(this);
     this.circuit = new CampaignCircuit(this);
@@ -384,12 +386,21 @@ export class GameScene extends Phaser.Scene {
     return isMobileUi() ? 1.17 : 1;
   }
 
+  private get followZoom() { return this.bossFollowZoom ?? this.restingZoom; }
+
+  private minimumFollowZoom(widthAtUnitZoom: number) {
+    // Keep the battlefield covered and limit how small both characters become.
+    return Math.min(this.restingZoom, Math.max(1, this.restingZoom * 0.86, widthAtUnitZoom / this.worldWidth));
+  }
+
   protected fitBattleCamera() {
     const cam = this.cameras.main;
     const bounds = this.scale.canvasBounds;
     this.viewportAspect = bounds.height > 0 && bounds.width > 0 ? bounds.width * GAME_HEIGHT / (bounds.height * cam.width) : 1;
-    if (!this.finisherShot) cam.setZoom(this.restingZoom / this.viewportAspect, this.restingZoom);
-    const visibleWidth = cam.width * this.viewportAspect / this.restingZoom;
+    if (!this.finisherShot) this.fx.applyCameraZoom();
+    const widthAtUnitZoom = cam.width * this.viewportAspect;
+    const minZoom = this.touchTargetLock ? Math.min(this.followZoom, this.minimumFollowZoom(widthAtUnitZoom)) : this.restingZoom;
+    const visibleWidth = widthAtUnitZoom / minZoom;
     const margin = Math.max(0, (visibleWidth - this.worldWidth) / 2);
     const shotMargin = this.finisherShot && isMobileUi() ? STAGE_BLEED * 0.65 : 0;
     cam.setBounds(-margin - shotMargin, 0, this.worldWidth + (margin + shotMargin) * 2, GAME_HEIGHT);
@@ -433,7 +444,7 @@ export class GameScene extends Phaser.Scene {
     this.fx.setFinisherCameraActive(true);
     const coop = this.mode === "coop";
     this.finisherShot = new FinisherShot(this.cameras.main, hero, id, aim, dir, this.restingZoom, coop ? 0.65 : 1,
-      () => this.viewportAspect, beat, isMobileUi(), target);
+      () => this.viewportAspect, beat, isMobileUi(), target, this.followZoom);
     this.fitBattleCamera();
   }
 
@@ -918,6 +929,7 @@ export class GameScene extends Phaser.Scene {
       this.camLookAhead = 0;
       this.camAdvance = 0;
       this.bossPeekRestY = undefined;
+      this.bossFollowZoom = undefined;
       music.start(this.mode === "bossrush" ? "boss" : "stage", this.stage.id);
       this.startStage();
       if (this.nextStageCore) {
@@ -1111,7 +1123,7 @@ export class GameScene extends Phaser.Scene {
       for (const h of this.heroes) h.applyHitstopShake(freeze);
       real -= freeze;
       if (real <= 0.0001) {
-        if (this.finisherShot || peekCamera) this.updateCamera(frame);
+        if (this.finisherShot || peekCamera) this.updateCamera(frame, false);
         return;
       }
     }
@@ -1328,7 +1340,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateCamera(dt: number) {
+  private updateCamera(dt: number, adaptZoom = true) {
     const shot = this.finisherShot;
     if (!shot && this.mode === "rift" && !isMobileUi()) return;
     const cam = this.cameras.main;
@@ -1340,18 +1352,44 @@ export class GameScene extends Phaser.Scene {
     this.camAdvance = expDecay(this.camAdvance, advancing ? 1 : 0, 6, dt);
 
     const avg = alive.length > 0 ? alive.reduce((s, h) => s + h.x, 0) / alive.length : this.arenaMin + ARENA_WIDTH * 0.5;
-    const halfView = cam.width * this.viewportAspect / (2 * this.restingZoom);
+    const boss = shot ? undefined : this.touchTargetLock?.trackedBoss;
+    let left = avg;
+    let right = avg;
+    if (boss) {
+      left = boss.cx - boss.bodyW / 2;
+      right = boss.cx + boss.bodyW / 2;
+      for (const hero of alive) {
+        left = Math.min(left, hero.cx - hero.bodyW / 2);
+        right = Math.max(right, hero.cx + hero.bodyW / 2);
+      }
+    }
+    const span = right - left;
+    const widthAtUnitZoom = cam.width * this.viewportAspect;
+    if (!shot && adaptZoom && (boss || this.bossFollowZoom !== undefined)) {
+      const desiredZoom = boss
+        ? Phaser.Math.Clamp(widthAtUnitZoom * 0.80 / span, this.minimumFollowZoom(widthAtUnitZoom), this.restingZoom)
+        : this.restingZoom;
+      const previous = this.followZoom;
+      const next = expDecay(previous, desiredZoom, desiredZoom < previous ? 5.8 : 4.3, dt);
+      this.bossFollowZoom = Math.abs(next - this.restingZoom) < 0.0005 ? undefined : next;
+      if (this.followZoom !== previous) this.fx.applyCameraZoom();
+    }
+
+    const halfView = widthAtUnitZoom / (2 * (boss ? cam.zoomY : this.followZoom));
     const end = advancing ? Math.min(this.worldWidth, this.arenaMax + ARENA_WIDTH) : this.arenaMax;
     const midpoint = (this.arenaMin + end) / 2;
     const minCenter = Math.min(midpoint, this.arenaMin + halfView);
     const maxCenter = Math.max(midpoint, end - halfView);
-    const boss = shot ? undefined : this.touchTargetLock?.trackedBoss;
     const maxBossLead = Math.min(118, halfView * 0.22);
     const bossLead = boss ? Phaser.Math.Clamp((boss.cx - avg) * 0.20, -maxBossLead, maxBossLead) : 0;
     const desiredCenter = avg + halfView * (0.04 + this.camAdvance * 0.30) + this.camLookAhead + bossLead;
     const peek = shot ? undefined : this.touchTargetLock?.peekBoss;
     const peekRoom = halfView * 0.60;
-    const center = peek ? Phaser.Math.Clamp(desiredCenter, peek.cx - peekRoom, peek.cx + peekRoom) : desiredCenter;
+    let center = peek ? Phaser.Math.Clamp(desiredCenter, peek.cx - peekRoom, peek.cx + peekRoom) : desiredCenter;
+    if (boss && span <= 2 * halfView) {
+      const room = Math.max(0, Math.min(56, halfView - span / 2, maxCenter + halfView - right, left + halfView - minCenter));
+      center = Phaser.Math.Clamp(center, right - halfView + room, left + halfView - room);
+    }
     const target = Phaser.Math.Clamp(center, minCenter, maxCenter) - cam.width / 2;
     if (!shot) {
       const chase = peek ? 5.5 : 7.6;
@@ -1360,7 +1398,7 @@ export class GameScene extends Phaser.Scene {
       if (this.bossPeekRestY !== undefined) {
         const halfHeight = cam.height / 2;
         const restCenterY = this.bossPeekRestY + halfHeight;
-        const peekRoomY = halfHeight / this.restingZoom * 0.70;
+        const peekRoomY = halfHeight / cam.zoomY * 0.70;
         const centerY = peek ? Phaser.Math.Clamp(restCenterY, peek.cy - peekRoomY, peek.cy + peekRoomY) : restCenterY;
         const scrollY = cam.clampY(centerY - halfHeight);
         cam.scrollY = expDecay(cam.scrollY, scrollY, chase, dt);

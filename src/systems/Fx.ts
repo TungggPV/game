@@ -42,7 +42,7 @@ export class Fx {
   private lastImpactFrameAt = -1000;
   private spellFx: SpellFx;
 
-  constructor(private scene: Phaser.Scene, private readonly restingZoom = 1, private readonly aspect = () => 1) {
+  constructor(private scene: Phaser.Scene, private readonly baseZoom = () => 1, private readonly aspect = () => 1) {
     this.spellFx = new SpellFx(scene);
     for (let i = 0; i < 40; i += 1) {
       const t = this.scene.add
@@ -758,23 +758,32 @@ export class Fx {
   }
 
   private finisherCameraActive = false;
+  private readonly zoomImpact = { amount: 0 };
 
   setFinisherCameraActive(active: boolean) {
     this.finisherCameraActive = active;
     if (active) {
-      this.scene.tweens.killTweensOf(this.scene.cameras.main);
+      this.scene.tweens.killTweensOf(this.zoomImpact);
+      this.zoomImpact.amount = 0;
       this.scene.cameras.main.shakeEffect.reset();
     }
   }
 
+  applyCameraZoom() {
+    if (this.finisherCameraActive) return;
+    const zoom = this.baseZoom() + this.zoomImpact.amount;
+    this.scene.cameras.main.setZoom(zoom / this.aspect(), zoom);
+  }
+
   zoomPunch(amount = 0.04, duration = 160) {
     if (this.finisherCameraActive) return;
-    const cam = this.scene.cameras.main;
-    this.scene.tweens.killTweensOf(cam);
-    const aspect = this.aspect();
-    const hitZoom = this.restingZoom + amount;
-    cam.setZoom(hitZoom / aspect, hitZoom);
-    this.scene.tweens.add({ targets: cam, zoomX: this.restingZoom / aspect, zoomY: this.restingZoom, duration, ease: "Cubic.easeOut" });
+    this.scene.tweens.killTweensOf(this.zoomImpact);
+    this.zoomImpact.amount = amount;
+    this.applyCameraZoom();
+    this.scene.tweens.add({
+      targets: this.zoomImpact, amount: 0, duration, ease: "Cubic.easeOut",
+      onUpdate: () => this.applyCameraZoom(),
+    });
   }
 
   /** Darken/tint the edges of the screen & trigger WebGL cinema grade while an ultimate plays. */
