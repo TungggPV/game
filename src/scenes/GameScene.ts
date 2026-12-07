@@ -18,7 +18,7 @@ import { EnvironmentProp, type PropType } from "../entities/EnvironmentProp";
 import type { AerialFinisher } from "../systems/aerialFinishers";
 import { FINISHER_CINEMATICS, FinisherShot } from "../systems/finisherCinematics";
 import { STAGE_BLEED } from "../systems/stageArt";
-import { BossCameraMotion, dangerFrame, trackFrame } from "../systems/BossCameraMotion";
+import { BossCameraMotion, dangerFrame, focusSafeLane, trackFrame } from "../systems/BossCameraMotion";
 import { EventCallbacks } from "../systems/callbacks";
 import { CombatSystem } from "../systems/combat";
 import { CampaignCircuit } from "../systems/CampaignCircuit";
@@ -1121,11 +1121,11 @@ export class GameScene extends Phaser.Scene {
       if (this.phase !== "over" && this.phase !== "upgrade" && this.phase !== "route") this.events.emit("pause");
       return;
     }
+    const peekCamera = this.bossPeekRestY !== undefined || !!this.touchTargetLock?.isPeeking;
     this.heroes.forEach((hero, index) => {
       const movementPressed = hero.readInput();
       if (index === 0 && this.touchTargetLock && (movementPressed || hero.controls.axisX() !== 0)) this.touchTargetLock.endPeek();
     });
-    const peekCamera = this.bossPeekRestY !== undefined || !!this.touchTargetLock?.peekBoss;
     if (this.hitstop > 0) {
       const freeze = Math.min(this.hitstop, real);
       this.hitstop -= freeze;
@@ -1412,10 +1412,13 @@ export class GameScene extends Phaser.Scene {
     const bossLead = boss ? Phaser.Math.Clamp((boss.cx - avg) * 0.20, -maxBossLead, maxBossLead) : 0;
     const desiredCenter = avg + halfView * (0.04 + this.camAdvance * 0.30) + this.camLookAhead + bossLead;
     const peek = shot ? undefined : this.touchTargetLock?.peekBoss;
+    const safePeek = shot ? undefined : this.touchTargetLock?.peekSafeLane;
+    const isPeeking = !!(peek || safePeek);
     const peekRoom = halfView * 0.60;
     let center = peek ? Phaser.Math.Clamp(desiredCenter, peek.cx - peekRoom, peek.cx + peekRoom) : desiredCenter;
     if (boss) center = trackFrame(center, left, right, halfView, minCenter, maxCenter);
-    if (warning && !peek) {
+    if (safePeek) center = focusSafeLane(center, safePeek, { left: heroLeft, right: heroRight }, halfView);
+    else if (warning && !peek) {
       const warningHalf = Math.max(halfView, widthAtUnitZoom / (2 * warningZoom));
       center = trackFrame(center, warning.left, warning.right, warningHalf, minCenter, maxCenter);
       center = Phaser.Math.Clamp(center, heroRight - halfView + 26, heroLeft + halfView - 26);
@@ -1424,9 +1427,9 @@ export class GameScene extends Phaser.Scene {
     if (!shot) {
       const chase = peek ? 5.5 : 7.6;
       cam.scrollX = boss
-        ? this.bossCameraMotion.pan(cam.scrollX, target, 2 * halfView, !!peek, dt)
+        ? this.bossCameraMotion.pan(cam.scrollX, target, 2 * halfView, isPeeking, dt)
         : expDecay(cam.scrollX, target, chase, dt);
-      if (peek) this.bossPeekRestY ??= cam.scrollY;
+      if (isPeeking) this.bossPeekRestY ??= cam.scrollY;
       if (this.bossPeekRestY !== undefined) {
         const halfHeight = cam.height / 2;
         const restCenterY = this.bossPeekRestY + halfHeight;
@@ -1434,7 +1437,7 @@ export class GameScene extends Phaser.Scene {
         const centerY = peek ? Phaser.Math.Clamp(restCenterY, peek.cy - peekRoomY, peek.cy + peekRoomY) : restCenterY;
         const scrollY = cam.clampY(centerY - halfHeight);
         cam.scrollY = expDecay(cam.scrollY, scrollY, chase, dt);
-        if (!peek && Math.abs(cam.scrollY - scrollY) < 0.2 && Math.abs(cam.scrollX - target) < 0.6) {
+        if (!isPeeking && Math.abs(cam.scrollY - scrollY) < 0.2 && Math.abs(cam.scrollX - target) < 0.6) {
           cam.scrollY = scrollY;
           this.bossPeekRestY = undefined;
         }

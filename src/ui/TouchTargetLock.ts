@@ -3,6 +3,7 @@ import { DEPTH } from "../config/constants";
 import type { Actor } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
+import type { CameraLane } from "../systems/BossCameraMotion";
 import { isAimBoss } from "../systems/skillAutoAim";
 
 const TAP_SLOP = 12;
@@ -14,8 +15,12 @@ const ARROW_LABELS = {
 };
 
 type ArrowDestination = keyof typeof ARROW_LABELS;
+type CameraPeek = { boss: Enemy; lane?: CameraLane };
+type ArrowAction = CameraPeek & { destination: ArrowDestination | "safe" };
 type Tap = { pointerId: number; x: number; y: number };
 type BattleCamera = Phaser.Cameras.Scene2D.Camera & { matrix: Phaser.GameObjects.Components.TransformMatrix };
+
+const sameLane = (a?: CameraLane, b?: CameraLane) => a?.left === b?.left && a?.right === b?.right;
 
 export class TouchTargetLock {
   private readonly marker: Phaser.GameObjects.Graphics;
@@ -23,12 +28,12 @@ export class TouchTargetLock {
   private readonly camera: BattleCamera;
   private readonly point = new Phaser.Math.Vector2();
   private readonly arrow = document.createElement("button");
-  private readonly safeArrow = document.createElement("span");
+  private readonly safeArrow = document.createElement("button");
   private arrowDestination: ArrowDestination = "boss";
   private selected?: Enemy;
-  private peeking?: Enemy;
+  private peeking?: CameraPeek;
   private tap?: Tap & { stage: number; wave: number };
-  private arrowTap?: Tap & { boss: Enemy; destination: ArrowDestination };
+  private arrowTap?: Tap & ArrowAction;
 
   constructor(private readonly scene: GameScene, private readonly isCinematic: () => boolean) {
     this.marker = scene.add.graphics().setDepth(DEPTH.fx + 9).setVisible(false);
@@ -39,16 +44,21 @@ export class TouchTargetLock {
     this.arrow.textContent = "BOSS";
     this.arrow.hidden = true;
     this.arrow.setAttribute("aria-label", ARROW_LABELS.boss);
-    this.arrow.addEventListener("pointerdown", this.beginArrowTap);
-    this.arrow.addEventListener("pointermove", this.moveArrowTap);
-    this.arrow.addEventListener("pointerup", this.endArrowTap);
-    this.arrow.addEventListener("pointercancel", this.cancelArrowTap);
-    this.arrow.addEventListener("lostpointercapture", this.cancelArrowTap);
-    this.arrow.addEventListener("click", this.activateArrow);
     this.safeArrow.className = "touch-safe-arrow";
+    this.safeArrow.type = "button";
     this.safeArrow.textContent = "VÙNG AN TOÀN";
     this.safeArrow.hidden = true;
-    this.safeArrow.setAttribute("aria-hidden", "true");
+    this.safeArrow.setAttribute("aria-label", "Lia camera tới vùng an toàn");
+    this.safeArrow.addEventListener("keydown", this.isolateArrowKey);
+    this.safeArrow.addEventListener("keyup", this.isolateArrowKey);
+    for (const button of [this.arrow, this.safeArrow]) {
+      button.addEventListener("pointerdown", this.beginArrowTap);
+      button.addEventListener("pointermove", this.moveArrowTap);
+      button.addEventListener("pointerup", this.endArrowTap);
+      button.addEventListener("pointercancel", this.cancelArrowTap);
+      button.addEventListener("lostpointercapture", this.cancelArrowTap);
+      button.addEventListener("click", this.activateArrow);
+    }
     document.querySelector(".touch-controls")?.append(this.arrow, this.safeArrow);
     this.camera.on(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.canvas.addEventListener("pointerdown", this.begin);
@@ -76,7 +86,17 @@ export class TouchTargetLock {
   }
 
   get peekBoss() {
-    if (this.peeking && (this.trackedBoss !== this.peeking || this.isCinematic())) this.endPeek();
+    const peek = this.activePeek;
+    return peek?.lane ? undefined : peek?.boss;
+  }
+
+  get peekSafeLane() { return this.activePeek?.lane; }
+  get isPeeking() { return !!this.activePeek; }
+
+  private get activePeek() {
+    const peek = this.peeking;
+    if (peek && (this.trackedBoss !== peek.boss || this.isCinematic()
+      || (peek.lane && !sameLane(peek.lane, this.safeLane(peek.boss))))) this.endPeek();
     return this.peeking;
   }
 
@@ -96,24 +116,35 @@ export class TouchTargetLock {
     return Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= TAP_SLOP;
   }
 
-  private get arrowBoss() {
-    if (this.arrow.hidden || this.isCinematic()) return undefined;
-    return this.arrowDestination === "hero" ? this.peekBoss : this.trackedBoss;
+  private safeLane(boss: Enemy) {
+    return boss.state === "windup" ? boss.cameraDanger?.safe : undefined;
   }
 
-  private useArrow(boss: Enemy) {
-    if (this.arrowDestination === "hero") this.endPeek();
-    else this.peeking = boss;
+  private arrowAction(button: EventTarget | null): ArrowAction | undefined {
+    const boss = this.trackedBoss;
+    if (!boss || this.isCinematic()) return undefined;
+    if (button === this.safeArrow) {
+      const lane = this.safeLane(boss);
+      return !this.safeArrow.hidden && lane ? { boss, destination: "safe", lane } : undefined;
+    }
+    if (this.arrow.hidden || (this.arrowDestination === "hero" && !this.activePeek)) return undefined;
+    return { boss, destination: this.arrowDestination };
+  }
+
+  private useArrow(action: ArrowAction) {
+    if (action.destination === "hero") this.endPeek();
+    else this.peeking = { boss: action.boss, lane: action.lane };
   }
 
   private beginArrowTap = (event: PointerEvent) => {
     if (this.arrowTap || event.button !== 0) return;
-    const boss = this.arrowBoss;
-    if (!boss) return;
+    const button = event.currentTarget as HTMLButtonElement;
+    const action = this.arrowAction(button);
+    if (!action) return;
     event.preventDefault();
-    this.arrowTap = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, boss, destination: this.arrowDestination };
+    this.arrowTap = { ...action, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     try {
-      this.arrow.setPointerCapture(event.pointerId);
+      button.setPointerCapture(event.pointerId);
     } catch {
       // A simulated or already cancelled pointer cannot be captured.
     }
@@ -132,16 +163,22 @@ export class TouchTargetLock {
     const tap = this.arrowTap;
     if (tap?.pointerId !== event.pointerId) return;
     this.arrowTap = undefined;
-    if (this.withinTap(event, tap) && this.arrowDestination === tap.destination && this.arrowBoss === tap.boss) {
-      this.useArrow(tap.boss);
+    const action = this.arrowAction(event.currentTarget);
+    if (action && action.boss === tap.boss && action.destination === tap.destination
+      && sameLane(action.lane, tap.lane) && this.withinTap(event, tap)) {
+      this.useArrow(action);
     }
   };
 
   private activateArrow = (event: MouseEvent) => {
     // Pointer activation is already handled above, including non-primary touches.
     if (event.detail !== 0) return;
-    const boss = this.arrowBoss;
-    if (boss) this.useArrow(boss);
+    const action = this.arrowAction(event.currentTarget);
+    if (action) this.useArrow(action);
+  };
+
+  private isolateArrowKey = (event: KeyboardEvent) => {
+    if (event.code === "Space" || event.code === "Enter") event.stopPropagation();
   };
 
   private begin = (event: PointerEvent) => {
@@ -238,16 +275,23 @@ export class TouchTargetLock {
     }
 
     this.drawSafeArrow(boss);
-    if (this.peekBoss && this.showArrowFor(this.scene.heroes[0], "hero")) return;
+    if (this.activePeek && this.showArrowFor(this.scene.heroes[0], "hero")) return;
     if (!this.showArrowFor(boss, "boss")) this.arrow.hidden = true;
   };
 
   private drawSafeArrow(boss: Enemy) {
-    const safe = boss.state === "windup" ? boss.cameraDanger?.safe : undefined;
+    const safe = this.safeLane(boss);
     const heroX = this.scene.heroes[0].cx;
     if (!safe || (heroX >= safe.left && heroX <= safe.right)) {
+      if (this.arrowTap?.destination === "safe") this.arrowTap = undefined;
       this.safeArrow.hidden = true;
       return;
+    }
+    // Keep the pressed button under its pointer if automatic framing reveals the lane mid-tap.
+    const tap = this.arrowTap;
+    if (tap?.destination === "safe") {
+      if (tap.boss === boss && sameLane(tap.lane, safe)) return;
+      this.arrowTap = undefined;
     }
 
     const camera = this.camera;
@@ -277,7 +321,7 @@ export class TouchTargetLock {
     if (!outsideX && !outsideY) return false;
 
     if (this.arrowDestination !== destination) {
-      this.arrowTap = undefined;
+      if (this.arrowTap?.destination !== "safe") this.arrowTap = undefined;
       this.arrowDestination = destination;
       this.arrow.className = `touch-camera-arrow touch-${destination}-arrow`;
       this.arrow.textContent = destination.toUpperCase();

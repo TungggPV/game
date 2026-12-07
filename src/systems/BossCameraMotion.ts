@@ -35,6 +35,15 @@ export function trackFrame(center: number, left: number, right: number, halfView
   return Phaser.Math.Linear(center, midpoint, 1 - Phaser.Math.SmoothStep(overflow, 0, halfView * 0.25));
 }
 
+export function focusSafeLane(center: number, lane: CameraLane, hero: CameraLane, halfView: number) {
+  const midpoint = (lane.left + lane.right) / 2;
+  const room = Math.max(0, halfView * 0.72 - (lane.right - lane.left) / 2);
+  const focused = Phaser.Math.Clamp(center, midpoint - room, midpoint + room);
+  const left = Math.max(lane.right, hero.right) - halfView + 26;
+  const right = Math.min(lane.left, hero.left) + halfView - 26;
+  return left <= right ? Phaser.Math.Clamp(focused, left, right) : focused;
+}
+
 export class BossCameraMotion {
   private target?: Enemy;
   private zoomTarget?: number;

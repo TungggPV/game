@@ -1104,7 +1104,7 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
+  height: 44px;
   padding: 0 9px;
   border: 1px solid #a3ffa4;
   border-radius: 8px;
@@ -1114,7 +1114,9 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   font-size: 10px;
   font-weight: 900;
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
 }
 
 .touch-safe-arrow::before {
@@ -1127,15 +1129,21 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
 
 .touch-safe-arrow[data-edge="left"] { left: var(--touch-left); }
 .touch-safe-arrow[data-edge="left"]::before { transform: rotate(180deg); }
-.touch-safe-arrow[data-edge="right"] { right: var(--touch-right); }
+.touch-safe-arrow[data-edge="right"] { right: var(--safe-arrow-right, var(--touch-right)); }
 .touch-safe-arrow[data-edge="right"]::before { order: 1; }
+
+@media (max-height: 305px) {
+  .touch-controls:has(.act-set-ultimate:not([hidden])) {
+    --safe-arrow-right: calc(var(--touch-right) + 55px);
+  }
+}
 
 .touch-camera-arrow:not([hidden])[data-edge="left"] ~ .touch-safe-arrow[data-edge="left"] {
   left: calc(max(27px, calc(var(--safe-left) + 22px)) + 29px);
 }
 
 .touch-camera-arrow:not([hidden])[data-edge="right"] ~ .touch-safe-arrow[data-edge="right"] {
-  right: calc(max(27px, calc(var(--safe-right) + 22px)) + 29px);
+  right: max(var(--safe-arrow-right, var(--touch-right)), calc(max(27px, calc(var(--safe-right) + 22px)) + 29px));
 }
 
 .touch-controls.is-aiming .touch-safe-arrow[data-edge="right"] {
@@ -1144,6 +1152,11 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
 
 .touch-controls.is-aiming .touch-camera-arrow:not([hidden])[data-edge="right"] ~ .touch-safe-arrow[data-edge="right"] {
   right: calc(var(--touch-right) + 136px);
+}
+
+.touch-safe-arrow:is(:active, :focus-visible) {
+  outline: 2px solid #dbffda;
+  outline-offset: 2px;
 }
 
 .touch-stick {
