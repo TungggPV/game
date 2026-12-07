@@ -23,6 +23,7 @@ export class TouchTargetLock {
   private readonly camera: BattleCamera;
   private readonly point = new Phaser.Math.Vector2();
   private readonly arrow = document.createElement("button");
+  private readonly safeArrow = document.createElement("span");
   private arrowDestination: ArrowDestination = "boss";
   private selected?: Enemy;
   private peeking?: Enemy;
@@ -44,7 +45,11 @@ export class TouchTargetLock {
     this.arrow.addEventListener("pointercancel", this.cancelArrowTap);
     this.arrow.addEventListener("lostpointercapture", this.cancelArrowTap);
     this.arrow.addEventListener("click", this.activateArrow);
-    document.querySelector(".touch-controls")?.append(this.arrow);
+    this.safeArrow.className = "touch-safe-arrow";
+    this.safeArrow.textContent = "VÙNG AN TOÀN";
+    this.safeArrow.hidden = true;
+    this.safeArrow.setAttribute("aria-hidden", "true");
+    document.querySelector(".touch-controls")?.append(this.arrow, this.safeArrow);
     this.camera.on(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.canvas.addEventListener("pointerdown", this.begin);
     this.canvas.addEventListener("pointermove", this.move);
@@ -228,12 +233,36 @@ export class TouchTargetLock {
     if (!boss || this.isCinematic()) {
       this.endPeek();
       this.arrow.hidden = true;
+      this.safeArrow.hidden = true;
       return;
     }
 
+    this.drawSafeArrow(boss);
     if (this.peekBoss && this.showArrowFor(this.scene.heroes[0], "hero")) return;
     if (!this.showArrowFor(boss, "boss")) this.arrow.hidden = true;
   };
+
+  private drawSafeArrow(boss: Enemy) {
+    const safe = boss.state === "windup" ? boss.cameraDanger?.safe : undefined;
+    const heroX = this.scene.heroes[0].cx;
+    if (!safe || (heroX >= safe.left && heroX <= safe.right)) {
+      this.safeArrow.hidden = true;
+      return;
+    }
+
+    const camera = this.camera;
+    // Safety is decided by X. Project the whole lane across the floor where the hero moves.
+    const center = (safe.left + safe.right) / 2 - camera.scrollX;
+    const ground = this.scene.groundY - 12 - camera.scrollY;
+    const { x } = camera.matrix.transformPoint(center, ground, this.point);
+    const margin = this.safeArrow.hidden ? 8 : 0;
+    const halfWidth = Math.abs(camera.matrix.a) * (safe.right - safe.left) / 2 + margin;
+    const edge = x + halfWidth < camera.x ? "left" : x - halfWidth > camera.x + camera.width ? "right" : undefined;
+    // In a manual boss peek, the edge can point away from the hero's route to safety.
+    const direction = heroX < safe.left ? "right" : "left";
+    if (edge === direction && this.safeArrow.dataset.edge !== edge) this.safeArrow.dataset.edge = edge;
+    this.safeArrow.hidden = edge !== direction;
+  }
 
   private showArrowFor(actor: Actor, destination: ArrowDestination) {
     const camera = this.camera;
@@ -273,6 +302,7 @@ export class TouchTargetLock {
     this.endPeek();
     this.marker.setVisible(false);
     this.arrow.hidden = true;
+    this.safeArrow.hidden = true;
   };
 
   private destroy = () => {
@@ -291,6 +321,7 @@ export class TouchTargetLock {
     this.scene.events.off(Phaser.Scenes.Events.POST_UPDATE, this.draw);
     this.camera.off(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.arrow.remove();
+    this.safeArrow.remove();
     this.marker.destroy();
   };
 }

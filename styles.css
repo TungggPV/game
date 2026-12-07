@@ -1098,6 +1098,54 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   --camera-arrow-text: #d5fff5;
 }
 
+.touch-safe-arrow:not([hidden]) {
+  position: absolute;
+  top: max(66px, calc(var(--safe-top) + 60px));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid #a3ffa4;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #285438, #091c17 78%);
+  box-shadow: inset 0 0 0 2px #11271b, 0 0 13px #6bf37955, 0 3px 8px #03101a;
+  color: #dbffda;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.touch-safe-arrow::before {
+  content: "";
+  width: 13px;
+  height: 14px;
+  background: #a3ffa4;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+}
+
+.touch-safe-arrow[data-edge="left"] { left: var(--touch-left); }
+.touch-safe-arrow[data-edge="left"]::before { transform: rotate(180deg); }
+.touch-safe-arrow[data-edge="right"] { right: var(--touch-right); }
+.touch-safe-arrow[data-edge="right"]::before { order: 1; }
+
+.touch-camera-arrow:not([hidden])[data-edge="left"] ~ .touch-safe-arrow[data-edge="left"] {
+  left: calc(max(27px, calc(var(--safe-left) + 22px)) + 29px);
+}
+
+.touch-camera-arrow:not([hidden])[data-edge="right"] ~ .touch-safe-arrow[data-edge="right"] {
+  right: calc(max(27px, calc(var(--safe-right) + 22px)) + 29px);
+}
+
+.touch-controls.is-aiming .touch-safe-arrow[data-edge="right"] {
+  right: calc(var(--touch-right) + 82px);
+}
+
+.touch-controls.is-aiming .touch-camera-arrow:not([hidden])[data-edge="right"] ~ .touch-safe-arrow[data-edge="right"] {
+  right: calc(var(--touch-right) + 136px);
+}
+
 .touch-stick {
   position: absolute;
   left: var(--touch-left);
