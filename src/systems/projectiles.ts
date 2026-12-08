@@ -475,7 +475,7 @@ export class ProjectileSystem {
     this.scene.fx.lightning(origin.cx, origin.cy, next.cx, next.cy, color, 1.45, 2, 220);
     this.scene.fx.impactBurst(next.cx, next.cy, PALETTE.volt, 0.72);
     sfx.elementImpact("volt", false);
-    this.scene.dealDamage(attacker, next, { ...hit, damage: hit.damage * 0.75, knock: 80 });
+    this.scene.dealDamage(attacker, next, { ...hit, damage: hit.damage * 0.75, knock: 80, laneCounterToken: undefined });
     if (remaining > 1) {
       this.scene.time.delayedCall(90, () => this.chainFrom(attacker, next, remaining - 1, hit, color));
     }

@@ -63,7 +63,14 @@ export class OperationBoss extends Enemy {
     return this.cast.move.kind === "pillars" ? "RỜI VÙNG SÁNG" : "NHẢY QUA";
   }
   get transforming() { return this.transition > 0; }
+  override get canLaneCounter() { return super.canLaneCounter && !this.transforming; }
   private get rules() { return OPERATION_DIFFICULTIES[this.difficulty]; }
+
+  override onLaneCounter(hero: Hero) {
+    const report = super.onLaneCounter(hero);
+    if (report) this.cancelCast();
+    return report;
+  }
 
   getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
     if (this.dead || this.transforming || this.isBroken() || this.state !== "windup" || !this.cast) return;

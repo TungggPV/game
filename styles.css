@@ -1205,11 +1205,20 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   .touch-boss-countdown:not([hidden]) { top: max(116px, calc(var(--safe-top) + 108px)); }
 }
 
-.touch-perfect-dodge:not([hidden]) {
+.touch-dodge-feedback {
   position: absolute;
   top: max(128px, calc(24dvh + 36px), calc(var(--safe-top) + 120px));
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.touch-perfect-dodge:not([hidden]),
+.touch-dodge-counter:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1222,14 +1231,23 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   font-size: 12px;
   font-weight: 900;
   white-space: nowrap;
-  pointer-events: none;
 }
 
 .touch-perfect-dodge-energy { color: #ffe1a8; }
 .touch-perfect-dodge-energy:empty { display: none; }
 
+.touch-dodge-counter:not([hidden]),
+.touch-perfect-dodge.is-break {
+  border-color: #ffcb85;
+  background: #231b16fa;
+  color: #ffe1a8;
+  box-shadow: 0 0 14px #fca25f4d, 0 3px 12px #030710a6;
+}
+
+.touch-dodge-counter-time { font-variant-numeric: tabular-nums; }
+
 @media (max-width: 560px) {
-  .touch-perfect-dodge:not([hidden]) { top: max(152px, calc(var(--safe-top) + 144px)); }
+  .touch-dodge-feedback { top: max(152px, calc(var(--safe-top) + 144px)); }
 }
 
 .touch-stick {

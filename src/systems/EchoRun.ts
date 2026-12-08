@@ -116,6 +116,13 @@ export class EchoWarden extends CampaignBoss {
     return report;
   }
 
+  override onLaneCounter(hero: Hero) {
+    if (!this.canLaneCounter) return;
+    this.shadowTrain.clear();
+    this.relayMarks.clear();
+    return super.onLaneCounter(hero);
+  }
+
   hasRelayMark(index: number) { return this.phase === this.markedPhase && this.relayMarks.has(index); }
 
   override get meter() { return this.isBroken() ? super.meter : this.relayLinks / this.relayGoal; }

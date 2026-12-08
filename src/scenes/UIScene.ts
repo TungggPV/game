@@ -518,8 +518,10 @@ export class UIScene extends Phaser.Scene {
         if (isMobileUi() && (this.bossBar || game.mode === "training") && !airLabel && !report && ready === 0) {
           flow.root.setVisible(false);
         }
-        this.setTextFast(flow.label, airLabel || (ready > 0 ? readyLabel : report || guide),
-          canBreak ? "#9dffe0" : airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
+        const opening = !isMobileUi() ? game.combatSys.laneCounterFor(hero) : undefined;
+        const laneHint = opening ? `PHẢN CÔNG · K / L · ${(Math.ceil(opening.remaining * 10) / 10).toFixed(1)} s` : "";
+        this.setTextFast(flow.label, laneHint || airLabel || (ready > 0 ? readyLabel : report || guide),
+          laneHint ? "#ffe1a8" : canBreak ? "#9dffe0" : airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
         flow.seals.forEach((seal, i) => {
           const ratio = ready > 0 ? ready / RESONANCE_READY : charge?.seals.has(RESONANCE_PAIRS[i]) ? charge.window / RESONANCE_WINDOW : 0;
           seal.width = 100 * ratio;

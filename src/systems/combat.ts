@@ -13,6 +13,9 @@ import { unlockEntry } from "./progress";
 import { sfx } from "./sfx";
 import { voice } from "./voice";
 
+const LANE_COUNTER_DURATION = 1.4;
+type LaneCounter = { boss: Enemy; phase: number; remaining: number; token: number };
+
 export type StyleRankInfo = {
   rank: "D" | "C" | "B" | "A" | "S" | "SS" | "SSS";
   title: string;
@@ -41,6 +44,8 @@ export class CombatSystem {
   styleMeter = 0;
   styleIdle = 0;
   lastStyleTag = "";
+  private readonly laneCounters = new Map<Hero, LaneCounter>();
+  private laneCounterSerial = 0;
 
   constructor(private scene: GameScene) {
     this.flow = new CombatFlow(scene);
@@ -48,6 +53,10 @@ export class CombatSystem {
 
   update(dt: number) {
     this.flow.update(dt);
+    for (const [hero, opening] of this.laneCounters) {
+      opening.remaining -= dt;
+      if (!this.laneCounterFor(hero)) this.laneCounters.delete(hero);
+    }
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
@@ -68,12 +77,36 @@ export class CombatSystem {
 
   clear() {
     this.flow.clear();
+    this.laneCounters.clear();
     this.combo = 0;
     this.comboTimer = 0;
     this.hitstop = 0;
     this.styleMeter = 0;
     this.styleIdle = 0;
     this.lastStyleTag = "";
+  }
+
+  armLaneCounter(hero: Hero, boss: Enemy) {
+    if (!boss.canLaneCounter) return;
+    this.laneCounters.set(hero, { boss, phase: boss.phase, remaining: LANE_COUNTER_DURATION, token: ++this.laneCounterSerial });
+  }
+
+  laneCounterFor(hero: Hero): LaneCounter | undefined {
+    const opening = this.laneCounters.get(hero);
+    if (opening && opening.remaining > 0 && this.scene.phase === "fight" && !hero.dead
+      && opening.boss.canLaneCounter && opening.boss.phase === opening.phase && this.scene.enemies.includes(opening.boss)) return opening;
+  }
+
+  private resolveLaneCounter(hero: Hero, boss: Enemy, token: number) {
+    const opening = this.laneCounterFor(hero);
+    if (!opening || opening.boss !== boss || opening.token !== token) return;
+    this.laneCounters.delete(hero);
+    const interrupted = boss.state === "windup";
+    const report = boss.onLaneCounter(hero);
+    if (report) {
+      this.flow.reportBossFinisher(hero, report);
+      this.scene.onLaneCounterHit(hero, boss, interrupted);
+    }
   }
 
   addStyle(points: number, tag = "") {
@@ -223,6 +256,9 @@ export class CombatSystem {
       this.scene.onPerfectDodge(target, attacker);
     }
     if (target.dead || target.invuln > 0) return 0;
+    if (hit.laneCounterToken !== undefined && hit.damage > 0 && attacker instanceof Hero && target instanceof Enemy) {
+      this.resolveLaneCounter(attacker, target, hit.laneCounterToken);
+    }
     const counter = hit.campaignFinisher;
     if (counter && target === counter.target && attacker instanceof Hero && this.scene.phase === "fight") {
       const report = counter.target.onAerialFinisher(attacker, counter);

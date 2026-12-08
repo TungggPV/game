@@ -350,9 +350,26 @@ export class Enemy extends Actor {
     const arrivals = this.observeSafeLane(lane, 0);
     this.laneDodge = undefined;
     for (const hero of this.scene.heroes) {
-      if (arrivals.get(hero) === "late") this.scene.onPerfectLaneDodge(hero);
+      if (arrivals.get(hero) === "late") this.scene.onPerfectLaneDodge(hero, this);
     }
     return arrivals;
+  }
+
+  get canLaneCounter(): boolean { return this.isBoss && !this.dead && this.invuln <= 0 && !this.isBroken(); }
+
+  onLaneCounter(_hero: Hero): string | undefined {
+    if (!this.canLaneCounter) return;
+    const interrupted = this.state === "windup";
+    this.clearTelegraph();
+    this.move = null;
+    this.vx = this.vy = 0;
+    this.posture = 0;
+    this.brokenTimer = 2;
+    this.setState("recover", 2.15);
+    if (interrupted) this.scene.bossInterrupts += 1;
+    const label = interrupted ? "BẺ MẠCH · NGẮT CHIÊU" : "BẺ MẠCH · VỠ THẾ THỦ";
+    this.scene.fx.label(this.cx, this.y - this.bodyH - 58, label, "#ffe1a8");
+    return label;
   }
 
   private face(target: Hero, dt: number) {

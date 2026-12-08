@@ -16,11 +16,16 @@ export class SafeLaneGuide {
   private readonly countdown = document.createElement("div");
   private readonly label = document.createElement("span");
   private readonly time = document.createElement("span");
+  private readonly feedback = document.createElement("div");
   private readonly perfectDodge = document.createElement("div");
+  private readonly perfectTitle = document.createElement("span");
   private readonly reward = document.createElement("span");
+  private readonly counter = document.createElement("div");
+  private readonly counterTime = document.createElement("span");
   private perfectDodgeTimer?: Phaser.Time.TimerEvent;
   private readonly warnedWindups = new WeakMap<Enemy, number>();
   private tenths = 0;
+  private counterTenths = 0;
   private inside = false;
   private enteredAt = 0;
 
@@ -38,11 +43,18 @@ export class SafeLaneGuide {
     this.perfectDodge.className = "touch-perfect-dodge";
     this.perfectDodge.setAttribute("role", "status");
     this.perfectDodge.hidden = true;
-    const title = document.createElement("span");
-    title.textContent = "NÉ HOÀN HẢO";
     this.reward.className = "touch-perfect-dodge-energy";
-    this.perfectDodge.append(title, this.reward);
-    document.querySelector(".touch-controls")?.append(this.countdown, this.perfectDodge);
+    this.perfectDodge.append(this.perfectTitle, this.reward);
+    this.counter.className = "touch-dodge-counter";
+    this.counter.hidden = true;
+    this.counter.setAttribute("role", "timer");
+    const prompt = document.createElement("span");
+    prompt.textContent = "PHẢN CÔNG · CHIÊU 1 / 2";
+    this.counterTime.className = "touch-dodge-counter-time";
+    this.counter.append(prompt, this.counterTime);
+    this.feedback.className = "touch-dodge-feedback";
+    this.feedback.append(this.perfectDodge, this.counter);
+    document.querySelector(".touch-controls")?.append(this.countdown, this.feedback);
   }
 
   update(hero: Actor, boss: Enemy) {
@@ -83,8 +95,27 @@ export class SafeLaneGuide {
   }
 
   showPerfectDodge(energy: number) {
+    this.showDodgeFeedback("NÉ HOÀN HẢO", energy > 0 ? `+${energy} NL` : "", false);
+  }
+
+  showLaneCounterBreak(interrupted: boolean) {
+    this.updateCounter(0);
+    this.showDodgeFeedback("BẺ MẠCH", interrupted ? "NGẮT CHIÊU" : "PHẢN CÔNG TRÚNG", true);
+  }
+
+  updateCounter(remaining: number) {
+    const tenths = Math.ceil(remaining * 10);
+    if (tenths === this.counterTenths) return;
+    this.counterTenths = tenths;
+    this.counter.hidden = tenths <= 0;
+    if (tenths > 0) this.counterTime.textContent = `${(tenths / 10).toFixed(1)} s`;
+  }
+
+  private showDodgeFeedback(title: string, detail: string, broke: boolean) {
     this.perfectDodgeTimer?.remove();
-    this.reward.textContent = energy > 0 ? `+${energy} NL` : "";
+    this.perfectTitle.textContent = title;
+    this.reward.textContent = detail;
+    this.perfectDodge.classList.toggle("is-break", broke);
     this.perfectDodge.hidden = false;
     this.perfectDodgeTimer = this.scene.time.delayedCall(1250, () => {
       this.perfectDodgeTimer = undefined;
@@ -100,7 +131,7 @@ export class SafeLaneGuide {
 
   destroy() {
     this.hidePerfectDodge();
-    this.perfectDodge.remove();
+    this.feedback.remove();
     this.countdown.remove();
     this.route.destroy();
     this.laneHighlight.destroy();

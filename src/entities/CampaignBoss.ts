@@ -154,6 +154,14 @@ export class CampaignBoss extends Enemy {
     if (this.interruptible) return this.openCore(hero, true, "XUNG NGƯỢC · NGẮT TUYỆT KỸ", 2.8);
   }
 
+  override get canLaneCounter() { return super.canLaneCounter && !this.transforming; }
+
+  override onLaneCounter(hero: Hero) {
+    if (!this.canLaneCounter) return;
+    const interrupted = this.state === "windup";
+    return this.openCore(hero, interrupted, interrupted ? "BẺ MẠCH · NGẮT CHIÊU" : "BẺ MẠCH · LỘ LÕI", 2);
+  }
+
   onSetArmorStrike(hero: Hero) {
     if (!this.armored || this.dead || this.transforming || this.isBroken() || this.reprisalGuard) return false;
     this.chipArmor(hero, 1, "NUNG GIÁP · BONG MỘT LỚP", "NUNG GIÁP · LỘ LÕI");

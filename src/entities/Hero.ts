@@ -48,7 +48,7 @@ const HERO_BODY_BY_ID: Record<string, { w: number; h: number }> = {
   volt_sentinel: { w: 78, h: 156 },
 };
 
-type AerialTechnique = { move: AerialSkill; skill: SkillDef; slot: AerialSkillSlot };
+type AerialTechnique = { move: AerialSkill; skill: SkillDef; slot: AerialSkillSlot; laneCounterToken?: number };
 const BUFFER = 0.22;
 const COMBO_BUFFER = 0.48;
 const ULTIMATE_BUFFER = 0.76;
@@ -85,7 +85,9 @@ export class Hero extends Actor {
   private castAnim: "blast" | "ult" = "blast";
   private castUltimate = false;
   private castSlot: Exclude<SkillSlot, "basic"> = "skill1";
-  private pendingCast?: { slot: AimSlot; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast; aim?: SkillAim };
+  private pendingCast?: {
+    slot: AimSlot; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast; aim?: SkillAim; laneCounterToken?: number;
+  };
   private finisherPose?: { id: AerialFinisher["id"]; dir: number; beat: Phaser.Time.TimerEvent; afterHit?: number };
   private comboStep = 0;
   private comboWindow = 0;
@@ -578,13 +580,13 @@ export class Hero extends Actor {
         return;
       case "cast":
         if (this.pendingCast && this.stateTime >= this.pendingCast.at) {
-          const { slot, skill, link, finisher, aim } = this.pendingCast;
+          const { slot, skill, link, finisher, aim, laneCounterToken } = this.pendingCast;
           this.pendingCast = undefined;
           this.impulse(slot === "ultimate" ? 1.13 : 1.07, slot === "ultimate" ? 0.91 : 0.96);
           if (finisher?.counter) this.scene.combatSys.flow.commitBossFinisher(this, finisher.counter.target);
           const boost = slot === "ultimate" && this.scene.resonance.spend(this, "ultimate");
           if (link) aerialUltimate(this.scene, this, link, skill.damage, finisher?.counter);
-          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher, aim);
+          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher, aim, laneCounterToken);
           this.coreEffects.releaseSkill(slot);
         }
         const nextSkill = this.castSlot === "skill1" ? "skill2" : "skill1";
@@ -1099,7 +1101,7 @@ export class Hero extends Actor {
     this.spendSkill(slot, skill, skill.cost);
     this.airSkills.add(slot);
     const aim = resolveSkillAim(this.scene, this, skill, this.takeSkillAim(slot), move);
-    this.startAerial(move, false, technique, aim);
+    this.startAerial(move, false, { ...technique, laneCounterToken: this.scene.combatSys.laneCounterFor(this)?.token }, aim);
     sfx.skillWindup(this.def.element, slot);
     this.scene.events.emit("skillCast", this, slot, { ...skill, name: move.name });
     return true;
@@ -1194,6 +1196,7 @@ export class Hero extends Actor {
       postureMult: this.skinId === "tideforge" ? 1.35 : 1,
       ionMark: shape === "rail" ? 4 : undefined,
       flow: this.scene.combatSys.flow.action(key, aerialFollowup),
+      laneCounterToken: technique?.laneCounterToken,
       dashStrike: this.dashCut && key === "J",
     }, (target) => {
       if (!this.basicTarget || target === this.airTarget ||
@@ -1269,7 +1272,11 @@ export class Hero extends Actor {
       this.superArmor = Math.max(this.superArmor, 0.24);
     }
     const finisher = slot === "ultimate" ? aerialFinisherFor(this.skinId, link?.route) : undefined;
-    this.pendingCast = { slot, skill, at: windup, link, aim, finisher: link && finisher ? prepareAerialFinisher(this.scene, this, link, finisher) : undefined };
+    this.pendingCast = {
+      slot, skill, at: windup, link, aim,
+      finisher: link && finisher ? prepareAerialFinisher(this.scene, this, link, finisher) : undefined,
+      laneCounterToken: slot === "ultimate" ? undefined : this.scene.combatSys.laneCounterFor(this)?.token,
+    };
     this.setState("cast", windup + (slot === "ultimate" ? 0.35 : 0.24));
     this.motionReleaseAt = windup;
     if (link || this.airChain && slot !== "ultimate") this.skinRig?.blendIntoStrike();

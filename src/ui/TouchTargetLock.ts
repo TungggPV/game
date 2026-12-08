@@ -97,6 +97,7 @@ export class TouchTargetLock {
   get isPeeking() { return !!this.activePeek; }
 
   showPerfectDodge(energy: number) { this.safeGuide.showPerfectDodge(energy); }
+  showLaneCounterBreak(interrupted: boolean) { this.safeGuide.showLaneCounterBreak(interrupted); }
 
   private get activePeek() {
     const peek = this.peeking;
@@ -245,13 +246,16 @@ export class TouchTargetLock {
 
   private draw = () => {
     const target = this.target;
-    this.marker.setVisible(!!target && this.canSelect);
+    const canSelect = this.canSelect;
+    const opening = canSelect && !this.isCinematic() ? this.scene.combatSys.laneCounterFor(this.scene.heroes[0]) : undefined;
+    this.safeGuide.updateCounter(opening?.remaining ?? 0);
+    this.marker.setVisible(!!target && canSelect);
     const boss = target && this.marker.visible && isAimBoss(this.scene, target) ? target : undefined;
     if (boss && !this.isCinematic()) this.safeGuide.update(this.scene.heroes[0], boss);
     else this.safeGuide.hide();
     if (!target || !this.marker.visible) return;
     this.marker.clear();
-    const color = boss ? BOSS_COLOR : 0x8efde9;
+    const color = target === opening?.boss ? 0xffaf65 : boss ? BOSS_COLOR : 0x8efde9;
     const rx = target.bodyW / 2 + 13;
     const ry = target.bodyH / 2 + 10;
     const x = target.cx;
@@ -355,6 +359,7 @@ export class TouchTargetLock {
     this.marker.setVisible(false);
     this.safeGuide.hide();
     this.safeGuide.hidePerfectDodge();
+    this.safeGuide.updateCounter(0);
     this.arrow.hidden = true;
     this.safeArrow.hidden = true;
   };

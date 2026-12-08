@@ -1485,7 +1485,8 @@ export class GameScene extends Phaser.Scene {
   onBossEnrage(boss: Enemy) { this.callbacks.onBossEnrage(boss); }
   onPerfectDodge(hero: Hero, attacker?: Enemy) { this.callbacks.onPerfectDodge(hero, attacker); }
 
-  onPerfectLaneDodge(hero: Hero) {
+  onPerfectLaneDodge(hero: Hero, boss: Enemy) {
+    this.combatSys.armLaneCounter(hero, boss);
     const before = hero.energy;
     hero.gainEnergy(8);
     const gain = Math.round((hero.energy - before) * 10) / 10;
@@ -1497,6 +1498,16 @@ export class GameScene extends Phaser.Scene {
       this.fx.label(hero.cx, hero.y - hero.bodyH - 38, label, "#a4ffcc");
     }
     sfx.pickup("energy");
+  }
+
+  onLaneCounterHit(hero: Hero, boss: Enemy, interrupted: boolean) {
+    const { light, main } = hero.activePal;
+    this.fx.shockRing(boss.cx, boss.cy, 244, light, 370);
+    this.fx.shards(boss.cx, boss.cy, hero.activePal, 13, 430);
+    this.fx.lightning(hero.cx, hero.cy, boss.cx, boss.cy, main, 1.15, 2, 180);
+    this.fx.shake(0.009, 165);
+    sfx.break();
+    if (hero === this.heroes[0]) this.touchTargetLock?.showLaneCounterBreak(interrupted);
   }
 
   ultimateIntro(hero: Hero, skill: SkillDef, linked = false, finisher?: AerialFinisher) {

@@ -1043,14 +1043,18 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
   castEclipse(scene, hero, { ...skill, kind: "eclipse", heal: 12 }, pal, dir, base);
 };
 
-export const castSkill = (scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef, finisher?: AerialFinisherCast, aim?: SkillAim) => {
+export const castSkill = (
+  scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef, finisher?: AerialFinisherCast, aim?: SkillAim, laneCounterToken?: number,
+) => {
   const pal = hero.activePal;
   const dir = aim?.direction ?? hero.facing;
   const directed = aimedSkillSpec(skill, aim);
   const col = hero.skinId !== "default" ? pal.main : skill.color;
   const activeSkill = col === skill.color ? directed : { ...directed, color: col };
   const flow = slot === "skill1" || slot === "skill2" ? scene.combatSys.flow.action(slot === "skill1" ? "K" : "L") : undefined;
-  const base: Hit = { damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1", flow };
+  const base: Hit = {
+    damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1", flow, laneCounterToken,
+  };
 
   // A predicted interrupt opening goes straight to the signature pose instead of playing the full ultimate prelude.
   if (finisher?.counter?.signature !== undefined) return scheduleAerialFinisher(scene, hero, finisher, base, 0);
