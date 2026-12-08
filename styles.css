@@ -1205,6 +1205,33 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   .touch-boss-countdown:not([hidden]) { top: max(116px, calc(var(--safe-top) + 108px)); }
 }
 
+.touch-perfect-dodge:not([hidden]) {
+  position: absolute;
+  top: max(128px, calc(24dvh + 36px), calc(var(--safe-top) + 120px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid #a4ffcc;
+  border-radius: 8px;
+  background: #0a261ffa;
+  color: #caffdc;
+  box-shadow: 0 0 16px #47ff9a60, 0 3px 12px #030710a6;
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.touch-perfect-dodge-energy { color: #ffe1a8; }
+.touch-perfect-dodge-energy:empty { display: none; }
+
+@media (max-width: 560px) {
+  .touch-perfect-dodge:not([hidden]) { top: max(152px, calc(var(--safe-top) + 144px)); }
+}
+
 .touch-stick {
   position: absolute;
   left: var(--touch-left);

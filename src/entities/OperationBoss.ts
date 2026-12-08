@@ -241,6 +241,7 @@ export class OperationBoss extends Enemy {
     const { move, zones, direction } = cast;
     const { fx, groundY: ground } = this.scene;
     const palette = this.profile.palette;
+    this.resolveSafeLaneDodge(cast.safe);
     this.setState("active", move.kind === "dash" ? DASH_TIME : 0.35);
     this.impulse(1.11, 0.88);
     sfx.operationBoss(this.profile.id, "strike");

@@ -526,6 +526,7 @@ export class CampaignBoss extends Enemy {
     const { fx, groundY: ground } = this.scene;
     const nightmare = this.nightmareStrike(cast);
     const palette = nightmare ? { ...this.profile.palette, light: 0xffedbf } : this.profile.palette;
+    this.resolveSafeLaneDodge(cast.safe);
     this.setState("active", move.shape === "rush" ? RUSH : IMPACT);
     this.impulse(1.18, 0.85);
     sfx.campaignBoss(this.profile.note, "strike");

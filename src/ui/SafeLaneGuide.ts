@@ -16,6 +16,9 @@ export class SafeLaneGuide {
   private readonly countdown = document.createElement("div");
   private readonly label = document.createElement("span");
   private readonly time = document.createElement("span");
+  private readonly perfectDodge = document.createElement("div");
+  private readonly reward = document.createElement("span");
+  private perfectDodgeTimer?: Phaser.Time.TimerEvent;
   private readonly warnedWindups = new WeakMap<Enemy, number>();
   private tenths = 0;
   private inside = false;
@@ -32,7 +35,14 @@ export class SafeLaneGuide {
     this.label.textContent = "BOSS RA ĐÒN";
     this.time.className = "touch-boss-countdown-time";
     this.countdown.append(this.label, this.time);
-    document.querySelector(".touch-controls")?.append(this.countdown);
+    this.perfectDodge.className = "touch-perfect-dodge";
+    this.perfectDodge.setAttribute("role", "status");
+    this.perfectDodge.hidden = true;
+    const title = document.createElement("span");
+    title.textContent = "NÉ HOÀN HẢO";
+    this.reward.className = "touch-perfect-dodge-energy";
+    this.perfectDodge.append(title, this.reward);
+    document.querySelector(".touch-controls")?.append(this.countdown, this.perfectDodge);
   }
 
   update(hero: Actor, boss: Enemy) {
@@ -72,7 +82,25 @@ export class SafeLaneGuide {
     this.laneHighlight.setVisible(false);
   }
 
+  showPerfectDodge(energy: number) {
+    this.perfectDodgeTimer?.remove();
+    this.reward.textContent = energy > 0 ? `+${energy} NL` : "";
+    this.perfectDodge.hidden = false;
+    this.perfectDodgeTimer = this.scene.time.delayedCall(1250, () => {
+      this.perfectDodgeTimer = undefined;
+      this.perfectDodge.hidden = true;
+    });
+  }
+
+  hidePerfectDodge() {
+    this.perfectDodgeTimer?.remove();
+    this.perfectDodgeTimer = undefined;
+    this.perfectDodge.hidden = true;
+  }
+
   destroy() {
+    this.hidePerfectDodge();
+    this.perfectDodge.remove();
     this.countdown.remove();
     this.route.destroy();
     this.laneHighlight.destroy();

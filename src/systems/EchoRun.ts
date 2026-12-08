@@ -77,6 +77,7 @@ export class EchoWarden extends CampaignBoss {
   constructor(scene: GameScene, x: number, scale: number) {
     super(scene, ECHO_BOSS, x, scale * ECHO_DIFFICULTIES[scene.echoDifficulty].hp);
     this.shadowTrain = new WardenEcho(scene, this, (state, time, signal) => {
+      if (state === "active" && signal === "collapse") this.resolveSafeLaneDodge(this.cameraDanger?.safe);
       this.setState(state, time);
       this.move = signal === "column" || signal === "collapse" ? "beam" : signal ? "charge" : null;
     });

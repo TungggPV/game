@@ -1485,6 +1485,20 @@ export class GameScene extends Phaser.Scene {
   onBossEnrage(boss: Enemy) { this.callbacks.onBossEnrage(boss); }
   onPerfectDodge(hero: Hero, attacker?: Enemy) { this.callbacks.onPerfectDodge(hero, attacker); }
 
+  onPerfectLaneDodge(hero: Hero) {
+    const before = hero.energy;
+    hero.gainEnergy(8);
+    const gain = Math.round((hero.energy - before) * 10) / 10;
+    this.fx.ring(hero.cx, this.groundY - 8, 0xa4ffcc, 96, 420, 0.52);
+    if (this.touchTargetLock && hero === this.heroes[0]) {
+      this.touchTargetLock.showPerfectDodge(gain);
+    } else {
+      const label = gain > 0 ? `NÉ HOÀN HẢO · +${gain} NL` : "NÉ HOÀN HẢO";
+      this.fx.label(hero.cx, hero.y - hero.bodyH - 38, label, "#a4ffcc");
+    }
+    sfx.pickup("energy");
+  }
+
   ultimateIntro(hero: Hero, skill: SkillDef, linked = false, finisher?: AerialFinisher) {
     const pal = hero.activePal;
     const signature = getHeroSkinDisplay(hero.def, hero.skinId).signature;

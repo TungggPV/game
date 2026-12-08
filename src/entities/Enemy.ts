@@ -10,6 +10,7 @@ import { BLAST_RADIUS, BOSS_BEAM, CLONE_RADIUS, EnemyWarning, majorEnemyWarning,
 import { PALETTE } from "../systems/Fx";
 import { AfterimageRingBuffer, expDecay } from "../systems/motionSynth";
 import { sfx } from "../systems/sfx";
+import { isInsideLane, type CameraLane } from "../systems/BossCameraMotion";
 import type { GameScene } from "../scenes/GameScene";
 import { Actor, type Hit } from "./Actor";
 import type { Hero } from "./Hero";
@@ -26,6 +27,8 @@ function enemyArmor(scene: GameScene, type: EnemyType, pose: string) {
 }
 
 export type EliteAffix = "vampiric" | "orbit_shield" | "teleporter" | "molten_trail";
+type LaneArrival = "outside" | "early" | "late";
+const PERFECT_LANE_WINDOW = 0.30;
 
 export class Enemy extends Actor {
   readonly team = "enemy" as const;
@@ -33,6 +36,7 @@ export class Enemy extends Actor {
   state: State = "idle";
   protected timer = 0.6 + Math.random() * 0.5;
   private windupSerial = 0;
+  private laneDodge?: { lane: CameraLane; arrivals: Map<Hero, LaneArrival> };
   private stateDuration = 0.6;
   private fadeAlpha = 0;
   protected move: Move | null = null;
@@ -232,6 +236,12 @@ export class Enemy extends Actor {
       this.ai(target, dt, speedMul);
     }
 
+    if (this.isBoss && this.state === "windup" && this.scene.phase === "fight") {
+      const safe = this.cameraDanger?.safe;
+      if (safe) this.observeSafeLane(safe, this.windupRemaining);
+      else this.laneDodge = undefined;
+    }
+
     if (this.flying) {
       const hoverY = GROUND_Y - 270 + Math.sin(this.scene.time.now / 500 + this.hoverSeed) * 30;
       if (this.state !== "active") this.y += (hoverY - this.y) * Math.min(1, dt * 3);
@@ -309,9 +319,40 @@ export class Enemy extends Actor {
 
   protected setState(state: State, time: number) {
     if (state === "windup") this.windupSerial += 1;
+    this.laneDodge = undefined;
     this.state = state;
     this.timer = time;
     this.stateDuration = Math.max(0.08, time);
+  }
+
+  private observeSafeLane(lane: CameraLane, remaining: number) {
+    if (!this.laneDodge || this.laneDodge.lane.left !== lane.left || this.laneDodge.lane.right !== lane.right) {
+      this.laneDodge = { lane, arrivals: new Map() };
+    }
+    const { arrivals } = this.laneDodge;
+    for (const hero of this.scene.heroes) {
+      if (hero.dead) {
+        arrivals.delete(hero);
+      } else if (!isInsideLane(hero.cx, lane)) {
+        arrivals.set(hero, "outside");
+      } else {
+        const previous = arrivals.get(hero);
+        if (previous === "outside") arrivals.set(hero, remaining <= PERFECT_LANE_WINDOW ? "late" : "early");
+        else if (previous === undefined) arrivals.set(hero, "early");
+      }
+    }
+    return arrivals;
+  }
+
+  protected resolveSafeLaneDodge(lane?: CameraLane) {
+    if (!lane || !this.laneDodge || this.state !== "windup" || this.scene.phase !== "fight") return;
+    // The hero has already moved on the frame that releases the attack.
+    const arrivals = this.observeSafeLane(lane, 0);
+    this.laneDodge = undefined;
+    for (const hero of this.scene.heroes) {
+      if (arrivals.get(hero) === "late") this.scene.onPerfectLaneDodge(hero);
+    }
+    return arrivals;
   }
 
   private face(target: Hero, dt: number) {
@@ -584,9 +625,11 @@ export class Enemy extends Actor {
         this.scene.fx.shockRing(this.x, this.cy, 450, 0xd946ef);
 
         const safeX = this.dimensionSafeX ?? this.x;
+        const safe = { left: safeX - SAFE_HALF_WIDTH, right: safeX + SAFE_HALF_WIDTH };
+        const arrivals = this.resolveSafeLaneDodge(safe);
         for (const h of this.scene.heroes) {
           if (h.dead) continue;
-          if (Math.abs(h.x - safeX) > SAFE_HALF_WIDTH) {
+          if (!isInsideLane(h.x, safe)) {
             this.scene.dealDamage(this, h, {
               damage: Math.round(d * 1.4),
               dir: Math.sign(h.x - this.x) || 1,
@@ -596,7 +639,7 @@ export class Enemy extends Actor {
             });
             this.scene.fx.slash(h.x, h.cy, 1, PALETTE.boss, { scale: 2.5, duration: 250 });
           } else {
-            this.scene.fx.label(h.x, h.y - h.bodyH - 30, "NÉ THÀNH CÔNG!", "#7dffb0");
+            if (arrivals?.get(h) !== "late") this.scene.fx.label(h.x, h.y - h.bodyH - 30, "NÉ THÀNH CÔNG!", "#7dffb0");
             h.gainEnergy(30);
           }
         }

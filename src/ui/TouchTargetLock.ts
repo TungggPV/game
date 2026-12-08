@@ -96,6 +96,8 @@ export class TouchTargetLock {
   get peekSafeLane() { return this.activePeek?.lane; }
   get isPeeking() { return !!this.activePeek; }
 
+  showPerfectDodge(energy: number) { this.safeGuide.showPerfectDodge(energy); }
+
   private get activePeek() {
     const peek = this.peeking;
     if (peek && (this.trackedBoss !== peek.boss || this.isCinematic()
@@ -352,6 +354,7 @@ export class TouchTargetLock {
     this.endPeek();
     this.marker.setVisible(false);
     this.safeGuide.hide();
+    this.safeGuide.hidePerfectDodge();
     this.arrow.hidden = true;
     this.safeArrow.hidden = true;
   };
