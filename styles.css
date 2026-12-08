@@ -1546,6 +1546,12 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
   outline-offset: 2px;
 }
 
+.touch-action-pad .act-ultimate.is-aiming.is-core-aligned {
+  border-color: #eafff5;
+  outline-color: #8fffe0;
+  box-shadow: 0 0 18px #79ffd9ab, inset 0 0 11px #82ffb541;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .touch-action-pad .touch-btn { transition: none; }
 }

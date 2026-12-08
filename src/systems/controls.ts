@@ -67,7 +67,7 @@ export function activeTouchAim() {
 
 export function cancelTouchSkillAim() {
   if (!aimGesture) return;
-  aimGesture.button.classList.remove("is-aiming", "is-pressed");
+  aimGesture.button.classList.remove("is-aiming", "is-pressed", "is-core-aligned");
   touchNavEl?.classList.remove("is-aiming", "is-cancelling");
   aimGesture = undefined;
 }

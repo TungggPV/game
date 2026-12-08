@@ -1,22 +1,26 @@
 import type Phaser from "phaser";
 import { DEPTH, FONT, GROUND_Y } from "../config/constants";
 import type { SkillDef } from "../config/heroes";
+import type { Actor } from "../entities/Actor";
 import type { Hero } from "../entities/Hero";
 import type { GameScene } from "../scenes/GameScene";
 import { activeTouchAim } from "../systems/controls";
 import {
   aimedSkillSpec, aimPointX, clamp, planShadowStep, railbeamSpan, skillFlightPaths, strikeAimX, type SkillAim,
 } from "../systems/skillAim";
-import { isAimBoss, resolveSkillAim } from "../systems/skillAutoAim";
+import { isAimBoss } from "../systems/skillAutoAim";
 
 const drawDepth = DEPTH.hero + 1;
+const CORE_COLOR = 0x8fffe0;
 
 export class TouchAimPreview {
   private readonly graphics: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
+  private readonly coreGlow: Phaser.GameObjects.Graphics;
 
   constructor(private readonly scene: GameScene) {
     this.graphics = scene.add.graphics().setDepth(drawDepth).setVisible(false);
+    this.coreGlow = scene.add.graphics().setDepth(DEPTH.fx + 13).setVisible(false);
     this.label = scene.add.text(0, 0, "", {
       fontFamily: FONT, fontSize: "20px", fontStyle: "bold", color: "#f0fbff", stroke: "#071320", strokeThickness: 5,
     }).setOrigin(0.5, 1).setDepth(drawDepth + 1).setVisible(false);
@@ -24,20 +28,21 @@ export class TouchAimPreview {
 
   update(hero: Hero) {
     const input = activeTouchAim();
+    this.coreGlow.setVisible(false);
     if (!input || input.cancelled || hero.locked || hero.dead || hero.isStunned()) {
+      input?.button.classList.remove("is-core-aligned");
       this.graphics.setVisible(false);
       this.label.setVisible(false);
       return;
     }
     this.graphics.clear().setVisible(true);
     const { slot } = input;
-    const base = hero.skill(slot);
-    const { aerial, lock } = hero.aimPreview(slot);
-    const aim = lock ? undefined : resolveSkillAim(this.scene, hero, base, input.aim ?? "auto", aerial);
+    const { skill: base, aerial, lock, aim, ready, core } = hero.aimPreview(slot, input.aim ?? "auto");
     const skill = aimedSkillSpec(base, aim);
     const dir = aim?.direction ?? hero.facing;
-    const ready = hero.canUse(slot);
-    const color = ready ? hero.activePal.light : 0xffba94;
+    const aligned = ready && input.aim?.direction ? core : undefined;
+    input.button.classList.toggle("is-core-aligned", !!aligned);
+    const color = aligned ? CORE_COLOR : ready ? hero.activePal.light : 0xffba94;
     const [min, max] = this.scene.arenaBounds();
     let note = "";
     if (lock) {
@@ -60,13 +65,36 @@ export class TouchAimPreview {
         note = isAimBoss(this.scene, t) ? "TỰ NGẮM BOSS" : "TỰ NGẮM";
       }
     }
+    if (aligned) {
+      this.highlightCore(hero, aligned);
+      note = "THẢ ĐỂ ĐÁNH LÕI";
+    }
     const label = !ready ? hero.cooldowns[slot] > 0.05 ? "ĐANG HỒI CHIÊU" : "THIẾU NĂNG LƯỢNG" : note;
     this.label.setVisible(!!label);
     if (label) {
-      if (this.label.text !== label) this.label.setText(label);
+      if (this.label.text !== label) this.label.setText(label).setColor(aligned ? "#d6ffec" : "#f0fbff");
       this.label.setPosition(clamp(hero.x, this.scene.cameras.main.worldView.left + 110,
         this.scene.cameras.main.worldView.right - 110), Math.max(85, hero.y - hero.bodyH - 18));
     }
+  }
+
+  private highlightCore(hero: Hero, core: Actor) {
+    const x = core.cx;
+    const y = core.cy;
+    this.graphics.lineStyle(14, CORE_COLOR, 0.26).lineBetween(hero.cx, hero.cy, x, y);
+    this.graphics.lineStyle(5, CORE_COLOR, 0.94).lineBetween(hero.cx, hero.cy, x, y);
+    this.graphics.lineStyle(2, 0xf2fff8, 0.95).lineBetween(hero.cx, hero.cy, x, y);
+
+    const shimmer = 1 + 0.09 * Math.sin(this.scene.time.now * 0.011);
+    const r = 26 * shimmer;
+    const glow = this.coreGlow.clear().setVisible(true);
+    glow.fillStyle(CORE_COLOR, 0.16).fillCircle(x, y, r + 10);
+    glow.lineStyle(10, CORE_COLOR, 0.25).strokeCircle(x, y, r);
+    glow.lineStyle(3, CORE_COLOR, 0.95).strokeCircle(x, y, r);
+    glow.lineStyle(2, 0xf2fff8, 0.95).strokeCircle(x, y, r - 7);
+    glow.fillStyle(0xf2fff8, 0.98).fillCircle(x, y, 5);
+    glow.lineBetween(x - r - 7, y, x - r + 4, y).lineBetween(x + r - 4, y, x + r + 7, y);
+    glow.lineBetween(x, y - r - 7, x, y - r + 4).lineBetween(x, y + r - 4, x, y + r + 7);
   }
 
   private drawSkill(hero: Hero, skill: SkillDef, dir: number, color: number, min: number, max: number, aim?: SkillAim) {
@@ -188,7 +216,9 @@ export class TouchAimPreview {
   }
 
   destroy() {
+    activeTouchAim()?.button.classList.remove("is-core-aligned");
     this.graphics.destroy();
+    this.coreGlow.destroy();
     this.label.destroy();
   }
 }

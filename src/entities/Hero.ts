@@ -329,11 +329,26 @@ export class Hero extends Actor {
     return campaignFinisherTarget(this.scene, this.aerialLink) === target && !!aerialFinisherFor(this.skinId, this.aerialLink?.route);
   }
 
-  aimPreview(slot: AimSlot) {
-    const aerial = slot !== "ultimate" && this.airChain && this.airStep < 3 && !this.airSkills.has(slot)
+  aimPreview(slot: AimSlot, input: SkillAimInput) {
+    const skill = this.skill(slot);
+    if (slot === "ultimate") {
+      const link = this.state === "hurt" || this.aerialLink?.target.dead ? undefined : this.aerialLink;
+      const plan = this.planCast(slot, skill, input, link);
+      return {
+        skill,
+        aerial: undefined,
+        lock: plan.link?.target,
+        aim: plan.aim,
+        core: plan.weakPointStrike?.boss,
+        ready: this.cooldowns[slot] <= 0 && this.energy >= plan.cost,
+      };
+    }
+    const aerial = this.airChain && this.airStep < 3 && !this.airSkills.has(slot)
       && (!this.onGround || this.dashLift) ? aerialSkill(this.skinId, slot) : undefined;
-    const lock = slot === "ultimate" && this.aerialLink && !this.aerialLink.target.dead ? this.aerialLink.target : undefined;
-    return { aerial, lock };
+    return {
+      skill, aerial, aim: resolveSkillAim(this.scene, this, skill, input, aerial),
+      ready: this.cooldowns[slot] <= 0 && this.energy >= skill.cost, lock: undefined, core: undefined,
+    };
   }
 
   private takeSkillAim(slot: AimSlot) {
@@ -1238,10 +1253,7 @@ export class Hero extends Actor {
     else this.coreEffects.basic(hits, finisher, true);
   }
 
-  private tryCast(slot: Exclude<SkillSlot, "basic">, link?: AerialLink) {
-    const bufferedAim = this.takeSkillAim(slot);
-    const skill = this.skill(slot);
-    if (this.cooldowns[slot] > 0) return;
+  private planCast(slot: AimSlot, skill: SkillDef, bufferedAim?: SkillAimInput, link?: AerialLink) {
     const weakPoints = this.scene.combatSys.weakPoints;
     const manual = bufferedAim === "auto" ? undefined : bufferedAim;
     if (link && manual?.direction && link.target === weakPoints.forHero(this)?.boss
@@ -1250,12 +1262,20 @@ export class Hero extends Actor {
     const weakPointStrike = slot === "ultimate" ? weakPoints.prepare(this, skill, link ? manual : aim, link?.target) : undefined;
     const credit = Math.max(link?.credit ?? 0, weakPointStrike ? WEAK_POINT_CREDIT : 0);
     const cost = Math.max(0, skill.cost - credit);
+    return { link, aim, weakPointStrike, cost };
+  }
+
+  private tryCast(slot: AimSlot, aerialLink?: AerialLink) {
+    const bufferedAim = this.takeSkillAim(slot);
+    const skill = this.skill(slot);
+    if (this.cooldowns[slot] > 0) return;
+    const { link, aim, weakPointStrike, cost } = this.planCast(slot, skill, bufferedAim, aerialLink);
     if (this.energy < cost) {
       this.scene.fx.label(this.x, this.y - 170, "Thiếu năng lượng", "#9fb3c8");
       return;
     }
     this.spendSkill(slot, skill, cost);
-    if (weakPointStrike) weakPoints.reserve(this, weakPointStrike);
+    if (weakPointStrike) this.scene.combatSys.weakPoints.reserve(this, weakPointStrike);
     if (aim?.direction) this.facing = aim.direction;
     if (link) {
       this.aerialLink = undefined;
