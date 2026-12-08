@@ -95,7 +95,10 @@ export class EchoWarden extends CampaignBoss {
   override get castProgress() { return this.shadowTrain.running ? this.shadowTrain.progress : super.castProgress; }
   override get cameraDanger() { return this.shadowTrain.cameraDanger ?? super.cameraDanger; }
   // The train strikes on its own clock, even when a slow modifies the boss timer.
-  override get windupRemaining() { return this.shadowTrain.running ? this.shadowTrain.windupRemaining : super.windupRemaining; }
+  override get windupRemaining() {
+    if (this.state !== "windup") return 0;
+    return this.shadowTrain.running ? this.shadowTrain.windupRemaining : super.windupRemaining;
+  }
 
   override getSetCounterWindup(set: EquipmentSet): SetCounterWindup | undefined {
     if (!this.shadowTrain.charging) return super.getSetCounterWindup(set);

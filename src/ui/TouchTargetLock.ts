@@ -3,7 +3,7 @@ import { DEPTH } from "../config/constants";
 import type { Actor } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
-import type { CameraLane } from "../systems/BossCameraMotion";
+import { isInsideLane, type CameraLane } from "../systems/BossCameraMotion";
 import { isAimBoss } from "../systems/skillAutoAim";
 import { SafeLaneGuide } from "./SafeLaneGuide";
 
@@ -288,7 +288,7 @@ export class TouchTargetLock {
   private drawSafeArrow(boss: Enemy) {
     const safe = this.safeLane(boss);
     const heroX = this.scene.heroes[0].cx;
-    if (!safe || (heroX >= safe.left && heroX <= safe.right)) {
+    if (!safe || isInsideLane(heroX, safe)) {
       if (this.arrowTap?.destination === "safe") this.arrowTap = undefined;
       this.safeArrow.hidden = true;
       return;

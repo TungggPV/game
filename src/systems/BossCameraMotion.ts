@@ -10,6 +10,10 @@ const PAN_STIFFNESS = 14;
 export type CameraLane = { left: number; right: number };
 export type BossCameraDanger = { zones: readonly CameraLane[]; safe?: CameraLane };
 
+export function isInsideLane(x: number, { left, right }: CameraLane) {
+  return x >= left && x <= right;
+}
+
 export function dangerFrame(danger: BossCameraDanger, hero: CameraLane, actors: CameraLane, viewWidth: number) {
   // Show the route to the safe lane first when danger stretches across the whole arena.
   let left = hero.left;

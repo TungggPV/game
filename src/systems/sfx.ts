@@ -784,6 +784,12 @@ export const sfx = {
     tone(profile.ring, profile.rise, 0.28, { vol: 0.23, attack: 0.030, delay: 0.15, pan: -0.24, panTo: 0.24, wet: true, priority: true });
   },
 
+  safeLaneWarning: () => {
+    if (document.hidden || audio()?.state !== "running" || !track("safeLaneWarning", 0, true)) return;
+    tone(880, 863, 0.067, { wave: "triangle", vol: 0.29, attack: 0.005, priority: true });
+    tone(1244, 1208, 0.103, { wave: "triangle", vol: 0.33, delay: 0.086, attack: 0.004, priority: true });
+  },
+
   warn: () => {
     if (!track("warn", 430)) return;
     for (let i = 0; i < 2; i += 1) {

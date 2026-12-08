@@ -32,6 +32,7 @@ export class Enemy extends Actor {
   readonly def: EnemyDef;
   state: State = "idle";
   protected timer = 0.6 + Math.random() * 0.5;
+  private windupSerial = 0;
   private stateDuration = 0.6;
   private fadeAlpha = 0;
   protected move: Move | null = null;
@@ -129,6 +130,7 @@ export class Enemy extends Actor {
   }
 
   get windupRemaining() { return this.state === "windup" ? Math.max(0, this.timer) : 0; }
+  get windupSequence() { return this.windupSerial; }
 
   get cameraDanger() {
     const move = this.attackIntent;
@@ -306,6 +308,7 @@ export class Enemy extends Actor {
   }
 
   protected setState(state: State, time: number) {
+    if (state === "windup") this.windupSerial += 1;
     this.state = state;
     this.timer = time;
     this.stateDuration = Math.max(0.08, time);

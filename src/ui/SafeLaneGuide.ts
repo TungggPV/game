@@ -3,25 +3,35 @@ import { DEPTH } from "../config/constants";
 import type { Actor } from "../entities/Actor";
 import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
+import { isInsideLane, type CameraLane } from "../systems/BossCameraMotion";
+import { sfx } from "../systems/sfx";
 
 const MINT = 0x9effca;
 const INK = 0x081d20;
+const WARNING_LEAD = 0.5;
 
 export class SafeLaneGuide {
   private readonly route: Phaser.GameObjects.Graphics;
+  private readonly laneHighlight: Phaser.GameObjects.Graphics;
   private readonly countdown = document.createElement("div");
+  private readonly label = document.createElement("span");
   private readonly time = document.createElement("span");
+  private readonly warnedWindups = new WeakMap<Enemy, number>();
   private tenths = 0;
+  private inside = false;
+  private enteredAt = 0;
 
   constructor(private readonly scene: GameScene) {
     this.route = scene.add.graphics().setDepth(DEPTH.enemy - 0.5).setVisible(false);
+    this.laneHighlight = scene.add.graphics().setDepth(DEPTH.enemy - 0.25).setVisible(false);
     this.countdown.className = "touch-boss-countdown";
     this.countdown.hidden = true;
     this.countdown.setAttribute("role", "timer");
-    const label = document.createElement("span");
-    label.textContent = "BOSS RA ĐÒN";
+    this.label.className = "touch-boss-countdown-label";
+    this.label.setAttribute("aria-live", "polite");
+    this.label.textContent = "BOSS RA ĐÒN";
     this.time.className = "touch-boss-countdown-time";
-    this.countdown.append(label, this.time);
+    this.countdown.append(this.label, this.time);
     document.querySelector(".touch-controls")?.append(this.countdown);
   }
 
@@ -33,31 +43,60 @@ export class SafeLaneGuide {
       return;
     }
 
+    const urgent = remaining <= WARNING_LEAD;
     const tenths = Math.ceil(remaining * 10);
     if (tenths !== this.tenths) {
       this.tenths = tenths;
       this.time.textContent = `${(tenths / 10).toFixed(1)} s`;
-      this.countdown.classList.toggle("is-urgent", tenths <= 5);
+      this.countdown.classList.toggle("is-urgent", urgent);
+    }
+    if (urgent && this.warnedWindups.get(boss) !== boss.windupSequence) {
+      this.warnedWindups.set(boss, boss.windupSequence);
+      sfx.safeLaneWarning();
     }
     this.countdown.hidden = false;
 
     const { safe } = danger;
-    if (!safe || (hero.cx >= safe.left && hero.cx <= safe.right)) {
-      this.route.setVisible(false);
-      return;
-    }
-
-    this.drawRoute(hero, (safe.left + safe.right) / 2, remaining);
+    const occupied = safe && isInsideLane(hero.cx, safe) ? safe : undefined;
+    this.setInside(!!occupied);
+    if (occupied) this.drawLaneHighlight(occupied);
+    else this.laneHighlight.setVisible(false);
+    if (safe && !occupied) this.drawRoute(hero, (safe.left + safe.right) / 2, remaining);
+    else this.route.setVisible(false);
   }
 
   hide() {
     this.countdown.hidden = true;
+    this.setInside(false);
     this.route.setVisible(false);
+    this.laneHighlight.setVisible(false);
   }
 
   destroy() {
     this.countdown.remove();
     this.route.destroy();
+    this.laneHighlight.destroy();
+  }
+
+  private setInside(inside: boolean) {
+    if (this.inside === inside) return;
+    this.inside = inside;
+    if (inside) this.enteredAt = this.scene.time.now;
+    this.label.textContent = inside ? "ĐÃ AN TOÀN" : "BOSS RA ĐÒN";
+    this.countdown.classList.toggle("is-safe", inside);
+  }
+
+  private drawLaneHighlight({ left, right }: CameraLane) {
+    const floor = this.scene.groundY;
+    const width = right - left;
+    const flare = Math.max(0, 1 - (this.scene.time.now - this.enteredAt) / 300);
+    const g = this.laneHighlight.clear().setVisible(true);
+    g.fillStyle(MINT, 0.08 + 0.10 * flare).fillRect(left, floor - 94, width, 94);
+    g.fillStyle(MINT, 0.11 + 0.10 * flare).fillRect(left, floor - 54, width, 54);
+    g.fillStyle(0x43fca3, 0.26 + 0.27 * flare).fillRect(left, floor - 21, width, 21);
+    g.lineStyle(3, MINT, 0.94).strokeRect(left, floor - 21, width, 21);
+    g.lineStyle(3, MINT, 0.62 + 0.33 * flare)
+      .lineBetween(left, floor - 72, left, floor).lineBetween(right, floor - 72, right, floor);
   }
 
   private drawRoute(hero: Actor, end: number, remaining: number) {

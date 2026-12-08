@@ -1182,6 +1182,19 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
 
 .touch-boss-countdown.is-urgent { --warning-accent: #ff9f90; }
 
+.touch-boss-countdown.is-safe {
+  --warning-accent: #a4ffcc;
+  background: #0a261ffa;
+  box-shadow: 0 0 14px #47ff9a50, 0 3px 12px #030710a6;
+}
+
+.touch-boss-countdown.is-safe .touch-boss-countdown-label::before {
+  content: "✓";
+  margin-right: 4px;
+}
+
+.touch-boss-countdown.is-safe.is-urgent .touch-boss-countdown-time { color: #ffe1a8; }
+
 .touch-boss-countdown-time {
   font-size: 19px;
   font-variant-numeric: tabular-nums;
