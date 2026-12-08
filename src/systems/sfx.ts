@@ -7,6 +7,7 @@ import { FINISHER_SAMPLE_RATE, renderFinisherSound, type FinisherId, type Finish
 import { FINISHER_CINEMATICS, finisherImpactMs } from "./finisherCinematics";
 import { getGameAudioContext, music } from "./music";
 import { loadSettings, saveSettings } from "./settings";
+import type { CoreShatterStyle } from "./bossCoreImpact";
 
 type SkillSlot = "skill1" | "skill2" | "ultimate";
 
@@ -788,6 +789,37 @@ export const sfx = {
     if (document.hidden || audio()?.state !== "running" || !track("safeLaneWarning", 0, true)) return;
     tone(880, 863, 0.067, { wave: "triangle", vol: 0.29, attack: 0.005, priority: true });
     tone(1244, 1208, 0.103, { wave: "triangle", vol: 0.33, delay: 0.086, attack: 0.004, priority: true });
+  },
+
+  bossCoreImpact: (style: CoreShatterStyle, dir: number) => {
+    if (document.hidden || audio()?.state !== "running" || !track(`bossCoreImpact:${style}`, 0, true)) return;
+    const pan = dir * 0.23;
+    const voice = { pan, priority: true, attack: 0.003, wet: true };
+    switch (style) {
+      case "plasma":
+        noise(0.049, 0.33, 6350, 0, "bandpass", 1920, 1.6, false, pan, voice);
+        tone(1460, 810, 0.132, { ...voice, wave: "triangle", vol: 0.25 });
+        tone(2210, 1575, 0.146, { ...voice, vol: 0.11, delay: 0.029 });
+        tone(176, 67, 0.149, { ...voice, vol: 0.22 });
+        break;
+      case "fire":
+        tone(158, 43, 0.235, { ...voice, vol: 0.36, drive: true });
+        noise(0.16, 0.31, 3450, 0, "lowpass", 320, 0.86, false, pan, voice);
+        noise(0.17, 0.15, 1220, 0.042, "bandpass", 240, 1.2, true, pan, voice);
+        tone(416, 145, 0.197, { ...voice, wave: "triangle", vol: 0.16, delay: 0.021 });
+        break;
+      case "void":
+        noise(0.084, 0.24, 720, 0, "bandpass", 3800, 2.2, true, -pan, { ...voice, attack: 0.025, panTo: pan });
+        tone(512, 96, 0.182, { ...voice, wave: "triangle", vol: 0.25, delay: 0.02 });
+        tone(123, 38, 0.21, { ...voice, vol: 0.28, delay: 0.024 });
+        noise(0.132, 0.25, 4050, 0.06, "bandpass", 610, 1.5, true, pan, voice);
+        break;
+      case "standard":
+        noise(0.073, 0.29, 3900, 0, "bandpass", 720, 1.4, true, pan, voice);
+        tone(630, 190, 0.151, { ...voice, wave: "triangle", vol: 0.24 });
+        tone(163, 61, 0.16, { ...voice, vol: 0.22 });
+        break;
+    }
   },
 
   warn: () => {

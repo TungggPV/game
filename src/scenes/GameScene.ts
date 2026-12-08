@@ -46,6 +46,7 @@ import { music } from "../systems/music";
 import { SpawnDirector } from "../systems/spawnDirector";
 import { getDailyDateString } from "../config/daily";
 import { TouchTargetLock } from "../ui/TouchTargetLock";
+import { coreShatterStyle, playCoreShatter, type CoreImpactPoint } from "../systems/bossCoreImpact";
 
 export type GameData = {
   mode: GameMode;
@@ -93,6 +94,7 @@ export class GameScene extends Phaser.Scene {
   private timeScaleTimer = 0;
   private finisherShot?: FinisherShot;
   private finisherSlow?: { rate: number; remaining: number };
+  private coreImpactSlow?: { rate: number; remaining: number };
   pendingCoins = 0;
   gameStartTime = 0;
   bossStartTime = 0;
@@ -217,6 +219,7 @@ export class GameScene extends Phaser.Scene {
     this.timeScaleTimer = 0;
     this.finisherShot = undefined;
     this.finisherSlow = undefined;
+    this.coreImpactSlow = undefined;
     this.pauseRequested = false;
     this.perfectDodges = 0;
     this.bossInterrupts = 0;
@@ -1109,10 +1112,10 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, deltaMs: number) {
     this.framePacer.record(deltaMs);
     const frame = Math.min(deltaMs / 1000, 0.05);
-    let real = frame;
+    const baseRate = this.timeScaleTimer > 0 ? this.timeScale : 1;
+    let real = frame * baseRate;
     if (this.timeScaleTimer > 0) {
-      this.timeScaleTimer -= real;
-      real *= this.timeScale;
+      this.timeScaleTimer -= frame;
       if (this.timeScaleTimer <= 0) this.timeScale = 1;
     }
     this.postFx?.step(real, this.framePacer.particleBudgetScale === 1);
@@ -1138,13 +1141,23 @@ export class GameScene extends Phaser.Scene {
         return;
       }
     }
+    let impactRate = 1;
     if (this.finisherSlow) {
       const slow = this.finisherSlow;
       const fade = Phaser.Math.Clamp(slow.remaining / 0.11, 0, 1);
-      real *= Phaser.Math.Linear(1, slow.rate, fade * fade);
+      impactRate = Phaser.Math.Linear(1, slow.rate, fade * fade);
       slow.remaining -= frame;
       if (slow.remaining <= 0) this.finisherSlow = undefined;
     }
+    if (this.coreImpactSlow) {
+      const slow = this.coreImpactSlow;
+      const fade = Phaser.Math.Clamp(slow.remaining / 0.09, 0, 1);
+      const rate = Phaser.Math.Linear(1, slow.rate, fade * fade);
+      impactRate = Math.min(impactRate, rate / baseRate);
+      slow.remaining -= frame;
+      if (slow.remaining <= 0) this.coreImpactSlow = undefined;
+    }
+    real *= impactRate;
     this.dt = real;
 
     this.updatePhase(real);
@@ -1512,13 +1525,11 @@ export class GameScene extends Phaser.Scene {
     if (hero === this.heroes[0]) this.touchTargetLock?.showLaneCounterBreak(interrupted);
   }
 
-  onWeakPointHit(hero: Hero, boss: Enemy) {
-    const pal = hero.activePal;
-    this.fx.flashCore(boss.cx, boss.cy, 1.7, 175);
-    this.fx.shockRing(boss.cx, boss.cy, 280, 0xb7ffde, 430);
-    this.fx.shards(boss.cx, boss.cy, pal, 20, 560);
-    this.fx.label(boss.cx, boss.y - boss.bodyH - 55, "TRÚNG ĐIỂM YẾU", "#b7ffde");
-    sfx.break();
+  onWeakPointHit(hero: Hero, boss: Enemy, impact: CoreImpactPoint) {
+    const style = coreShatterStyle(hero.def.element);
+    this.coreImpactSlow = playCoreShatter(this, hero, impact, style);
+    this.fx.label(impact.x, impact.y - boss.bodyH / 2 - 55, "VỠ LÕI", "#b7ffde");
+    sfx.bossCoreImpact(style, impact.dir);
     if (hero === this.heroes[0]) this.touchTargetLock?.showWeakPointHit();
   }
 

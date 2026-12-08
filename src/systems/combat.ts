@@ -325,6 +325,7 @@ export class CombatSystem {
     }
 
     const bossWasBroken = target instanceof Enemy && target.isBoss && target.isBroken();
+    const coreImpact = weakStrike ? { x: target.cx, y: target.cy, dir: Math.sign(hit.dir) || 1 } : undefined;
     const dealt = target.takeHit({ ...hit, damage, knock, source: attacker });
     if (this.scene.echo && attacker instanceof Hero && target instanceof Enemy && (hit.flow || hit.echoImprint) &&
       (dealt > 0 || (target instanceof EchoWarden && target.railShielded))) {
@@ -333,9 +334,9 @@ export class CombatSystem {
     if (dealt <= 0) return 0;
 
     if (attacker instanceof Hero && target instanceof Enemy) {
-      if (weakStrike) {
+      if (coreImpact) {
         this.weakPoints.consume(attacker);
-        this.scene.onWeakPointHit(attacker, target);
+        this.scene.onWeakPointHit(attacker, target, coreImpact);
       } else if (hit.flow && !hit.equipmentEffect) this.weakPoints.noteHit(attacker, target, hit.flow.serial);
     }
 
@@ -377,7 +378,7 @@ export class CombatSystem {
       this.scene.fx.hit(hx, hy, hit.dir, this.paletteFor(attacker), heavy);
     }
     if (target instanceof Enemy || this.scene.mode === "pk") this.scene.fx.number(target.cx, target.y - target.bodyH - 10, dealt, 0xffffff, crit);
-    if (!hit.suppressImpactSound) {
+    if (!hit.suppressImpactSound && !coreImpact) {
       if (crit) sfx.crit();
       else if (attacker instanceof Hero && heavy) sfx.elementImpact(attacker.def.element, true);
       else sfx.hit();

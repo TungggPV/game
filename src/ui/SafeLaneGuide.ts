@@ -116,7 +116,7 @@ export class SafeLaneGuide {
 
   showWeakPointHit() {
     this.updateWeakPoint(0);
-    this.showDodgeFeedback("TRÚNG ĐIỂM YẾU", "TUYỆT KỸ CƯỜNG HÓA", true);
+    this.showDodgeFeedback("VỠ LÕI", "TUYỆT KỸ CƯỜNG HÓA", true);
   }
 
   updateWeakPoint(remaining: number, steps = 0, reserved = false) {
