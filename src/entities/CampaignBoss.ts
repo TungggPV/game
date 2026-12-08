@@ -12,7 +12,7 @@ import { playCampaignCounterFx } from "../systems/campaignCounterFx";
 import { drawBossExposure, showBossExposure } from "../systems/campaignBossResponseFx";
 import { sfx } from "../systems/sfx";
 import type { Hit } from "./Actor";
-import { Enemy } from "./Enemy";
+import { Enemy, LANE_BREAK_DURATION } from "./Enemy";
 import type { Hero } from "./Hero";
 import type { BossCameraDanger } from "../systems/BossCameraMotion";
 
@@ -159,7 +159,7 @@ export class CampaignBoss extends Enemy {
   override onLaneCounter(hero: Hero) {
     if (!this.canLaneCounter) return;
     const interrupted = this.state === "windup";
-    return this.openCore(hero, interrupted, interrupted ? "BẺ MẠCH · NGẮT CHIÊU" : "BẺ MẠCH · LỘ LÕI", 2);
+    return this.openCore(hero, interrupted, interrupted ? "BẺ MẠCH · NGẮT CHIÊU" : "BẺ MẠCH · LỘ LÕI", LANE_BREAK_DURATION);
   }
 
   onSetArmorStrike(hero: Hero) {

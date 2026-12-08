@@ -98,6 +98,7 @@ export class TouchTargetLock {
 
   showPerfectDodge(energy: number) { this.safeGuide.showPerfectDodge(energy); }
   showLaneCounterBreak(interrupted: boolean) { this.safeGuide.showLaneCounterBreak(interrupted); }
+  showWeakPointHit() { this.safeGuide.showWeakPointHit(); }
 
   private get activePeek() {
     const peek = this.peeking;
@@ -248,7 +249,9 @@ export class TouchTargetLock {
     const target = this.target;
     const canSelect = this.canSelect;
     const opening = canSelect && !this.isCinematic() ? this.scene.combatSys.laneCounterFor(this.scene.heroes[0]) : undefined;
+    const spot = canSelect ? this.scene.combatSys.weakPoints.forHero(this.scene.heroes[0]) : undefined;
     this.safeGuide.updateCounter(opening?.remaining ?? 0);
+    this.safeGuide.updateWeakPoint(spot?.remaining ?? 0, spot?.steps, spot?.reserved);
     this.marker.setVisible(!!target && canSelect);
     const boss = target && this.marker.visible && isAimBoss(this.scene, target) ? target : undefined;
     if (boss && !this.isCinematic()) this.safeGuide.update(this.scene.heroes[0], boss);
@@ -360,6 +363,7 @@ export class TouchTargetLock {
     this.safeGuide.hide();
     this.safeGuide.hidePerfectDodge();
     this.safeGuide.updateCounter(0);
+    this.safeGuide.updateWeakPoint(0);
     this.arrow.hidden = true;
     this.safeArrow.hidden = true;
   };

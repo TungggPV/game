@@ -519,7 +519,10 @@ export class UIScene extends Phaser.Scene {
           flow.root.setVisible(false);
         }
         const opening = !isMobileUi() ? game.combatSys.laneCounterFor(hero) : undefined;
-        const laneHint = opening ? `PHẢN CÔNG · K / L · ${(Math.ceil(opening.remaining * 10) / 10).toFixed(1)} s` : "";
+        const spot = !isMobileUi() ? game.combatSys.weakPoints.forHero(hero) : undefined;
+        const spotHint = spot?.reserved ? "ĐIỂM YẾU · ĐANG KẾT LIỄU" : game.combatSys.weakPoints.credit(hero) && spot
+          ? "NHẮM LÕI · U −24 NL" : spot ? `ĐIỂM YẾU · COMBO ${spot.steps}/2` : "";
+        const laneHint = opening ? `PHẢN CÔNG · K / L · ${(Math.ceil(opening.remaining * 10) / 10).toFixed(1)} s` : spotHint;
         this.setTextFast(flow.label, laneHint || airLabel || (ready > 0 ? readyLabel : report || guide),
           laneHint ? "#ffe1a8" : canBreak ? "#9dffe0" : airLabel ? hex(hero.activePal.light) : ready > 0 || report ? "#fff1c9" : "#c6d7e3");
         flow.seals.forEach((seal, i) => {

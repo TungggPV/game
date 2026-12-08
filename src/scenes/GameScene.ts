@@ -303,6 +303,7 @@ export class GameScene extends Phaser.Scene {
       this.circuit.destroy();
       this.resonance.destroy();
       this.combatSys.flow.destroy();
+      this.combatSys.weakPoints.destroy();
       this.clearWorldFX();
     });
     if (this.mode === "pk") this.startPkRound();
@@ -1167,6 +1168,7 @@ export class GameScene extends Phaser.Scene {
     this.expedition?.update(real);
     this.forge?.update(real);
     this.combatSys.flow.draw();
+    this.combatSys.weakPoints.draw();
     this.resonance.update(real);
 
     this.updateCamera(this.finisherShot || peekCamera ? frame : real);
@@ -1508,6 +1510,16 @@ export class GameScene extends Phaser.Scene {
     this.fx.shake(0.009, 165);
     sfx.break();
     if (hero === this.heroes[0]) this.touchTargetLock?.showLaneCounterBreak(interrupted);
+  }
+
+  onWeakPointHit(hero: Hero, boss: Enemy) {
+    const pal = hero.activePal;
+    this.fx.flashCore(boss.cx, boss.cy, 1.7, 175);
+    this.fx.shockRing(boss.cx, boss.cy, 280, 0xb7ffde, 430);
+    this.fx.shards(boss.cx, boss.cy, pal, 20, 560);
+    this.fx.label(boss.cx, boss.y - boss.bodyH - 55, "TRÚNG ĐIỂM YẾU", "#b7ffde");
+    sfx.break();
+    if (hero === this.heroes[0]) this.touchTargetLock?.showWeakPointHit();
   }
 
   ultimateIntro(hero: Hero, skill: SkillDef, linked = false, finisher?: AerialFinisher) {

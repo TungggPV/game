@@ -12,6 +12,7 @@ import { PALETTE, type Palette } from "./Fx";
 import { unlockEntry } from "./progress";
 import { sfx } from "./sfx";
 import { voice } from "./voice";
+import { BossWeakPoints, weakPointBounds } from "./BossWeakPoints";
 
 const LANE_COUNTER_DURATION = 1.4;
 type LaneCounter = { boss: Enemy; phase: number; remaining: number; token: number };
@@ -37,6 +38,7 @@ const STYLE_TIERS = [
 
 export class CombatSystem {
   readonly flow: CombatFlow;
+  readonly weakPoints: BossWeakPoints;
   combo = 0;
   peakCombo = 0;
   comboTimer = 0;
@@ -49,10 +51,12 @@ export class CombatSystem {
 
   constructor(private scene: GameScene) {
     this.flow = new CombatFlow(scene);
+    this.weakPoints = new BossWeakPoints(scene);
   }
 
   update(dt: number) {
     this.flow.update(dt);
+    this.weakPoints.update(dt);
     for (const [hero, opening] of this.laneCounters) {
       opening.remaining -= dt;
       if (!this.laneCounterFor(hero)) this.laneCounters.delete(hero);
@@ -77,6 +81,7 @@ export class CombatSystem {
 
   clear() {
     this.flow.clear();
+    this.weakPoints.clear();
     this.laneCounters.clear();
     this.combo = 0;
     this.comboTimer = 0;
@@ -104,6 +109,7 @@ export class CombatSystem {
     const interrupted = boss.state === "windup";
     const report = boss.onLaneCounter(hero);
     if (report) {
+      this.weakPoints.open(hero, boss, this.flow.lastActionSerial);
       this.flow.reportBossFinisher(hero, report);
       this.scene.onLaneCounterHit(hero, boss, interrupted);
     }
@@ -264,7 +270,9 @@ export class CombatSystem {
       const report = counter.target.onAerialFinisher(attacker, counter);
       if (report) this.flow.reportBossFinisher(attacker, report);
     }
-    let damage = hit.damage;
+    const weakStrike = hit.weakPointStrike && hit.damage > 0 && attacker instanceof Hero && target instanceof Enemy
+      && this.weakPoints.canImpact(attacker, target, hit.weakPointStrike) ? hit.weakPointStrike : undefined;
+    let damage = hit.damage + (weakStrike?.bonus ?? 0);
     let crit = false;
     if (attacker instanceof Hero) {
       damage *= attacker.def.power * attacker.mods.damage;
@@ -323,6 +331,13 @@ export class CombatSystem {
       this.scene.echo.onContact(attacker, target, hit.flow?.key ?? "U");
     }
     if (dealt <= 0) return 0;
+
+    if (attacker instanceof Hero && target instanceof Enemy) {
+      if (weakStrike) {
+        this.weakPoints.consume(attacker);
+        this.scene.onWeakPointHit(attacker, target);
+      } else if (hit.flow && !hit.equipmentEffect) this.weakPoints.noteHit(attacker, target, hit.flow.serial);
+    }
 
     // Posture reduction & bespoke combat markers
     if (attacker instanceof Hero) {
@@ -411,7 +426,11 @@ export class CombatSystem {
     let count = 0;
     for (const t of this.targetsFor(attacker)) {
       if (t.dead) continue;
-      if (Phaser.Geom.Intersects.RectangleToRectangle(rect, t.bounds()) && this.scene.dealDamage(attacker, t, hit) > 0) {
+      if (!Phaser.Geom.Intersects.RectangleToRectangle(rect, t.bounds())) continue;
+      const strike = hit.weakPointStrike;
+      const actual = strike && !Phaser.Geom.Intersects.RectangleToRectangle(rect, weakPointBounds(t))
+        ? { ...hit, weakPointStrike: undefined } : hit;
+      if (this.scene.dealDamage(attacker, t, actual) > 0) {
         count += 1;
         onContact?.(t);
       }
@@ -426,7 +445,9 @@ export class CombatSystem {
       if (t.dead) continue;
       if (everywhere || Phaser.Geom.Intersects.CircleToRectangle(circle, t.bounds())) {
         const dir = Math.sign(t.x - attacker.x) || attacker.facing;
-        if (this.scene.dealDamage(attacker, t, { ...hit, dir }) > 0) count += 1;
+        const weakPointStrike = hit.weakPointStrike && (everywhere || Phaser.Geom.Intersects.CircleToRectangle(circle, weakPointBounds(t)))
+          ? hit.weakPointStrike : undefined;
+        if (this.scene.dealDamage(attacker, t, { ...hit, dir, weakPointStrike }) > 0) count += 1;
       }
     }
     return count;

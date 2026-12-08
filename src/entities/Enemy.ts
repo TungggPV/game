@@ -29,6 +29,7 @@ function enemyArmor(scene: GameScene, type: EnemyType, pose: string) {
 export type EliteAffix = "vampiric" | "orbit_shield" | "teleporter" | "molten_trail";
 type LaneArrival = "outside" | "early" | "late";
 const PERFECT_LANE_WINDOW = 0.30;
+export const LANE_BREAK_DURATION = 3.2;
 
 export class Enemy extends Actor {
   readonly team = "enemy" as const;
@@ -364,8 +365,8 @@ export class Enemy extends Actor {
     this.move = null;
     this.vx = this.vy = 0;
     this.posture = 0;
-    this.brokenTimer = 2;
-    this.setState("recover", 2.15);
+    this.brokenTimer = LANE_BREAK_DURATION;
+    this.setState("recover", this.brokenTimer + 0.15);
     if (interrupted) this.scene.bossInterrupts += 1;
     const label = interrupted ? "BẺ MẠCH · NGẮT CHIÊU" : "BẺ MẠCH · VỠ THẾ THỦ";
     this.scene.fx.label(this.cx, this.y - this.bodyH - 58, label, "#ffe1a8");

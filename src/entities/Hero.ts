@@ -22,6 +22,7 @@ import { HeroEquipmentEffects } from "../systems/HeroEquipmentEffects";
 import { sfx } from "../systems/sfx";
 import { voice } from "../systems/voice";
 import { castSkill } from "../systems/skills";
+import { WEAK_POINT_CREDIT, type WeakPointStrike } from "../systems/BossWeakPoints";
 import { isAimSlot, type AimSlot, type SkillAim, type SkillAimInput } from "../systems/skillAim";
 import { resolveSkillAim } from "../systems/skillAutoAim";
 import type { GameScene } from "../scenes/GameScene";
@@ -87,6 +88,7 @@ export class Hero extends Actor {
   private castSlot: Exclude<SkillSlot, "basic"> = "skill1";
   private pendingCast?: {
     slot: AimSlot; skill: SkillDef; at: number; link?: AerialLink; finisher?: AerialFinisherCast; aim?: SkillAim; laneCounterToken?: number;
+    weakPointStrike?: WeakPointStrike;
   };
   private finisherPose?: { id: AerialFinisher["id"]; dir: number; beat: Phaser.Time.TimerEvent; afterHit?: number };
   private comboStep = 0;
@@ -303,7 +305,10 @@ export class Hero extends Actor {
     return this.cooldowns[slot] <= 0 && this.energy >= cost;
   }
 
-  get ultimateCost() { return Math.max(0, this.skill("ultimate").cost - (this.aerialLink?.credit ?? 0)); }
+  get ultimateCost() {
+    const credit = Math.max(this.aerialLink?.credit ?? 0, this.scene.combatSys.weakPoints.credit(this));
+    return Math.max(0, this.skill("ultimate").cost - credit);
+  }
 
   private get airChain() { return this.scene.mode !== "pk" ? aerialChain(this.skinId) : undefined; }
 
@@ -580,13 +585,13 @@ export class Hero extends Actor {
         return;
       case "cast":
         if (this.pendingCast && this.stateTime >= this.pendingCast.at) {
-          const { slot, skill, link, finisher, aim, laneCounterToken } = this.pendingCast;
+          const { slot, skill, link, finisher, aim, laneCounterToken, weakPointStrike } = this.pendingCast;
           this.pendingCast = undefined;
           this.impulse(slot === "ultimate" ? 1.13 : 1.07, slot === "ultimate" ? 0.91 : 0.96);
           if (finisher?.counter) this.scene.combatSys.flow.commitBossFinisher(this, finisher.counter.target);
           const boost = slot === "ultimate" && this.scene.resonance.spend(this, "ultimate");
           if (link) aerialUltimate(this.scene, this, link, skill.damage, finisher?.counter);
-          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher, aim, laneCounterToken);
+          castSkill(this.scene, this, slot, boost ? { ...skill, damage: skill.damage * 1.22 } : skill, finisher, aim, laneCounterToken, weakPointStrike);
           this.coreEffects.releaseSkill(slot);
         }
         const nextSkill = this.castSlot === "skill1" ? "skill2" : "skill1";
@@ -1236,14 +1241,21 @@ export class Hero extends Actor {
   private tryCast(slot: Exclude<SkillSlot, "basic">, link?: AerialLink) {
     const bufferedAim = this.takeSkillAim(slot);
     const skill = this.skill(slot);
-    const cost = Math.max(0, skill.cost - (link?.credit ?? 0));
     if (this.cooldowns[slot] > 0) return;
+    const weakPoints = this.scene.combatSys.weakPoints;
+    const manual = bufferedAim === "auto" ? undefined : bufferedAim;
+    if (link && manual?.direction && link.target === weakPoints.forHero(this)?.boss
+      && (link.target.cx - this.cx) * manual.direction < -24) link = undefined;
+    const aim = link ? undefined : resolveSkillAim(this.scene, this, skill, bufferedAim);
+    const weakPointStrike = slot === "ultimate" ? weakPoints.prepare(this, skill, link ? manual : aim, link?.target) : undefined;
+    const credit = Math.max(link?.credit ?? 0, weakPointStrike ? WEAK_POINT_CREDIT : 0);
+    const cost = Math.max(0, skill.cost - credit);
     if (this.energy < cost) {
       this.scene.fx.label(this.x, this.y - 170, "Thiếu năng lượng", "#9fb3c8");
       return;
     }
-    const aim = link ? undefined : resolveSkillAim(this.scene, this, skill, bufferedAim);
     this.spendSkill(slot, skill, cost);
+    if (weakPointStrike) weakPoints.reserve(this, weakPointStrike);
     if (aim?.direction) this.facing = aim.direction;
     if (link) {
       this.aerialLink = undefined;
@@ -1276,6 +1288,7 @@ export class Hero extends Actor {
       slot, skill, at: windup, link, aim,
       finisher: link && finisher ? prepareAerialFinisher(this.scene, this, link, finisher) : undefined,
       laneCounterToken: slot === "ultimate" ? undefined : this.scene.combatSys.laneCounterFor(this)?.token,
+      weakPointStrike,
     };
     this.setState("cast", windup + (slot === "ultimate" ? 0.35 : 0.24));
     this.motionReleaseAt = windup;

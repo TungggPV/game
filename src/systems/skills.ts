@@ -36,6 +36,7 @@ import { skinUltimateFor } from "./SkinUltimateFx";
 import type { SpellRequest } from "./SpellFx";
 import { scheduleAerialFinisher, type AerialFinisherCast } from "./aerialFinishers";
 import { aimedSkillSpec, flightVector, planShadowStep, railbeamSpan, strikeAimX, type SkillAim } from "./skillAim";
+import type { WeakPointStrike } from "./BossWeakPoints";
 
 const spell = (scene: GameScene, hero: Hero, request: Omit<SpellRequest, "element" | "palette" | "facing">) => {
   scene.fx.spell({ skinId: hero.skinId, ...request, element: hero.def.element, palette: hero.activePal, facing: hero.facing });
@@ -1045,6 +1046,7 @@ const castSweep = (scene: GameScene, hero: Hero, skill: SweepSkill, pal: Palette
 
 export const castSkill = (
   scene: GameScene, hero: Hero, slot: SkillSlot, skill: SkillDef, finisher?: AerialFinisherCast, aim?: SkillAim, laneCounterToken?: number,
+  weakPointStrike?: WeakPointStrike,
 ) => {
   const pal = hero.activePal;
   const dir = aim?.direction ?? hero.facing;
@@ -1052,8 +1054,10 @@ export const castSkill = (
   const col = hero.skinId !== "default" ? pal.main : skill.color;
   const activeSkill = col === skill.color ? directed : { ...directed, color: col };
   const flow = slot === "skill1" || slot === "skill2" ? scene.combatSys.flow.action(slot === "skill1" ? "K" : "L") : undefined;
+  if (finisher && weakPointStrike) finisher = { ...finisher, weakPointStrike };
   const base: Hit = {
     damage: activeSkill.damage, dir, color: col, status: activeSkill.status, source: hero, heavy: slot !== "skill1", flow, laneCounterToken,
+    weakPointStrike: finisher ? undefined : weakPointStrike,
   };
 
   // A predicted interrupt opening goes straight to the signature pose instead of playing the full ultimate prelude.

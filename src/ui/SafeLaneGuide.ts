@@ -5,6 +5,7 @@ import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
 import { isInsideLane, type CameraLane } from "../systems/BossCameraMotion";
 import { sfx } from "../systems/sfx";
+import { WEAK_POINT_ACTIONS } from "../systems/BossWeakPoints";
 
 const MINT = 0x9effca;
 const INK = 0x081d20;
@@ -22,10 +23,15 @@ export class SafeLaneGuide {
   private readonly reward = document.createElement("span");
   private readonly counter = document.createElement("div");
   private readonly counterTime = document.createElement("span");
+  private readonly weakPoint = document.createElement("div");
+  private readonly weakPointLabel = document.createElement("span");
+  private readonly weakPointTime = document.createElement("span");
   private perfectDodgeTimer?: Phaser.Time.TimerEvent;
   private readonly warnedWindups = new WeakMap<Enemy, number>();
   private tenths = 0;
   private counterTenths = 0;
+  private weakPointText = "";
+  private weakPointTenths = 0;
   private inside = false;
   private enteredAt = 0;
 
@@ -52,8 +58,13 @@ export class SafeLaneGuide {
     prompt.textContent = "PHẢN CÔNG · CHIÊU 1 / 2";
     this.counterTime.className = "touch-dodge-counter-time";
     this.counter.append(prompt, this.counterTime);
+    this.weakPoint.className = "touch-weak-point";
+    this.weakPoint.hidden = true;
+    this.weakPoint.setAttribute("role", "timer");
+    this.weakPointTime.className = "touch-weak-point-time";
+    this.weakPoint.append(this.weakPointLabel, this.weakPointTime);
     this.feedback.className = "touch-dodge-feedback";
-    this.feedback.append(this.perfectDodge, this.counter);
+    this.feedback.append(this.perfectDodge, this.counter, this.weakPoint);
     document.querySelector(".touch-controls")?.append(this.countdown, this.feedback);
   }
 
@@ -101,6 +112,27 @@ export class SafeLaneGuide {
   showLaneCounterBreak(interrupted: boolean) {
     this.updateCounter(0);
     this.showDodgeFeedback("BẺ MẠCH", interrupted ? "NGẮT CHIÊU" : "PHẢN CÔNG TRÚNG", true);
+  }
+
+  showWeakPointHit() {
+    this.updateWeakPoint(0);
+    this.showDodgeFeedback("TRÚNG ĐIỂM YẾU", "TUYỆT KỸ CƯỜNG HÓA", true);
+  }
+
+  updateWeakPoint(remaining: number, steps = 0, reserved = false) {
+    const ready = steps === WEAK_POINT_ACTIONS;
+    const tenths = Math.ceil(remaining * 10);
+    const label = reserved ? "ĐIỂM YẾU · ĐANG KẾT LIỄU" : ready ? "NHẮM LÕI · TUYỆT KỸ −24 NL" : `ĐIỂM YẾU · COMBO ${steps}/${WEAK_POINT_ACTIONS}`;
+    if (label !== this.weakPointText) {
+      this.weakPointText = label;
+      this.weakPointLabel.textContent = label;
+      this.weakPoint.classList.toggle("is-ready", ready);
+      this.weakPoint.classList.toggle("is-reserved", reserved);
+    }
+    if (tenths === this.weakPointTenths) return;
+    this.weakPointTenths = tenths;
+    this.weakPoint.hidden = tenths <= 0;
+    if (tenths > 0) this.weakPointTime.textContent = `${(tenths / 10).toFixed(1)} s`;
   }
 
   updateCounter(remaining: number) {

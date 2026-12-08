@@ -5,6 +5,7 @@ import { addImg } from "../systems/assets";
 import type { GameScene } from "../scenes/GameScene";
 import type { FlowAction } from "../systems/CombatFlow";
 import type { CampaignFinisherHit } from "../systems/aerialFinishers";
+import type { WeakPointStrike } from "../systems/BossWeakPoints";
 
 export type Hit = {
   damage: number;
@@ -32,6 +33,7 @@ export type Hit = {
   element?: "pyro" | "cryo" | "electro" | "geo" | "void";
   flow?: FlowAction;
   laneCounterToken?: number;
+  weakPointStrike?: WeakPointStrike;
   dashStrike?: boolean;
   campaignFinisher?: CampaignFinisherHit;
   campaignPrelude?: CampaignFinisherHit;

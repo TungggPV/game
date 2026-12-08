@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { weakPointBounds, type WeakPointStrike } from "./BossWeakPoints";
 import { DEPTH, GROUND_Y } from "../config/constants";
 import type { ArmorSkinId } from "../config/heroes";
 import type { Hit } from "../entities/Actor";
@@ -35,7 +36,7 @@ export type CampaignFinisherHit = {
   id: AerialFinisher["id"]; target: CampaignBoss; phase: number; rear: boolean;
   signature?: number; sound?: CampaignCounterSound;
 };
-export type AerialFinisherCast = { link: AerialLink; finisher: AerialFinisher; counter?: CampaignFinisherHit };
+export type AerialFinisherCast = { link: AerialLink; finisher: AerialFinisher; counter?: CampaignFinisherHit; weakPointStrike?: WeakPointStrike };
 
 export function aerialFinisherFor(skin: ArmorSkinId, route?: readonly AerialKey[]): AerialFinisher | undefined {
   if (skin === "default" || skin === "legendary" || route?.length !== 3 || route[0] !== "J") return;
@@ -181,7 +182,8 @@ function strike(scene: GameScene, hero: Hero, hit: Hit, overlaps: (bounds: Rect)
   let hits = 0;
   for (const target of scene.targetsFor(hero)) {
     if (target.dead || !overlaps(target.bounds())) continue;
-    if (scene.dealDamage(hero, target, { ...hit, dir: direction?.(target.cx) ?? hit.dir }) > 0) hits += 1;
+    const weakPointStrike = hit.weakPointStrike?.boss === target && overlaps(weakPointBounds(target)) ? hit.weakPointStrike : undefined;
+    if (scene.dealDamage(hero, target, { ...hit, dir: direction?.(target.cx) ?? hit.dir, weakPointStrike }) > 0) hits += 1;
   }
   return hits;
 }
@@ -243,7 +245,7 @@ export function scheduleAerialFinisher(scene: GameScene, hero: Hero, cast: Aeria
       if (hero.dead || hero.locked) return;
       release?.();
       hero.releaseFinisherPose(id);
-      const hit = { ...base, suppressImpactSound: true, campaignFinisher: cast.counter, echoImprint: true };
+      const hit = { ...base, suppressImpactSound: true, campaignFinisher: cast.counter, echoImprint: true, weakPointStrike: cast.weakPointStrike };
       if (forge) forgeImpact(scene, hero, cast.finisher, hit, forge);
       else playAerialFinisher(scene, hero, cast, hit, focus(scene, hero, cast.link));
     });

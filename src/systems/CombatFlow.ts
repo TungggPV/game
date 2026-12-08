@@ -44,6 +44,7 @@ export class CombatFlow {
   }
 
   get enabled() { return this.scene.mode !== "pk"; }
+  get lastActionSerial() { return this.serial; }
 
   action(key: FlowKey, aerialFollowup = false): FlowAction | undefined {
     return this.enabled ? { key, serial: ++this.serial, aerialFollowup } : undefined;

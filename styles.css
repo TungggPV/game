@@ -1218,7 +1218,8 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
 }
 
 .touch-perfect-dodge:not([hidden]),
-.touch-dodge-counter:not([hidden]) {
+.touch-dodge-counter:not([hidden]),
+.touch-weak-point:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1237,14 +1238,18 @@ body[data-scene="training"] .touch-camera-arrow[data-edge="vertical"] {
 .touch-perfect-dodge-energy:empty { display: none; }
 
 .touch-dodge-counter:not([hidden]),
-.touch-perfect-dodge.is-break {
+.touch-perfect-dodge.is-break,
+.touch-weak-point:not([hidden]):not(.is-ready) {
   border-color: #ffcb85;
   background: #231b16fa;
   color: #ffe1a8;
   box-shadow: 0 0 14px #fca25f4d, 0 3px 12px #030710a6;
 }
 
-.touch-dodge-counter-time { font-variant-numeric: tabular-nums; }
+.touch-dodge-counter-time,
+.touch-weak-point-time { font-variant-numeric: tabular-nums; }
+
+.touch-weak-point.is-reserved { box-shadow: 0 0 16px #daffdb85, 0 3px 12px #030710a6; }
 
 @media (max-width: 560px) {
   .touch-dodge-feedback { top: max(152px, calc(var(--safe-top) + 144px)); }
