@@ -5,6 +5,7 @@ import type { Enemy } from "../entities/Enemy";
 import type { GameScene } from "../scenes/GameScene";
 import type { CameraLane } from "../systems/BossCameraMotion";
 import { isAimBoss } from "../systems/skillAutoAim";
+import { SafeLaneGuide } from "./SafeLaneGuide";
 
 const TAP_SLOP = 12;
 const TAP_PADDING = 8;
@@ -24,6 +25,7 @@ const sameLane = (a?: CameraLane, b?: CameraLane) => a?.left === b?.left && a?.r
 
 export class TouchTargetLock {
   private readonly marker: Phaser.GameObjects.Graphics;
+  private readonly safeGuide: SafeLaneGuide;
   private readonly canvas: HTMLCanvasElement;
   private readonly camera: BattleCamera;
   private readonly point = new Phaser.Math.Vector2();
@@ -60,6 +62,7 @@ export class TouchTargetLock {
       button.addEventListener("click", this.activateArrow);
     }
     document.querySelector(".touch-controls")?.append(this.arrow, this.safeArrow);
+    this.safeGuide = new SafeLaneGuide(scene);
     this.camera.on(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.canvas.addEventListener("pointerdown", this.begin);
     this.canvas.addEventListener("pointermove", this.move);
@@ -241,9 +244,12 @@ export class TouchTargetLock {
   private draw = () => {
     const target = this.target;
     this.marker.setVisible(!!target && this.canSelect);
+    const boss = target && this.marker.visible && isAimBoss(this.scene, target) ? target : undefined;
+    if (boss && !this.isCinematic()) this.safeGuide.update(this.scene.heroes[0], boss);
+    else this.safeGuide.hide();
     if (!target || !this.marker.visible) return;
     this.marker.clear();
-    const color = isAimBoss(this.scene, target) ? BOSS_COLOR : 0x8efde9;
+    const color = boss ? BOSS_COLOR : 0x8efde9;
     const rx = target.bodyW / 2 + 13;
     const ry = target.bodyH / 2 + 10;
     const x = target.cx;
@@ -345,6 +351,7 @@ export class TouchTargetLock {
     this.tap = undefined;
     this.endPeek();
     this.marker.setVisible(false);
+    this.safeGuide.hide();
     this.arrow.hidden = true;
     this.safeArrow.hidden = true;
   };
@@ -366,6 +373,7 @@ export class TouchTargetLock {
     this.camera.off(Phaser.Cameras.Scene2D.Events.PRE_RENDER, this.drawArrow);
     this.arrow.remove();
     this.safeArrow.remove();
+    this.safeGuide.destroy();
     this.marker.destroy();
   };
 }

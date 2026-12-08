@@ -39,6 +39,7 @@ export class WardenEcho {
   private get beat() { return this.beats[this.beatIndex]; }
   get running() { return !!this.beat; }
   get charging() { return !!this.beat && this.elapsed < this.beat.windup; }
+  get windupRemaining() { return Math.max(0, this.windupDuration - this.elapsed); }
   get progress() { return this.beat ? Phaser.Math.Clamp(this.elapsed / this.beat.windup, 0, 1) : 0; }
   get windupDuration() { return this.beat?.windup ?? 0; }
   get cameraDanger(): BossCameraDanger | undefined {

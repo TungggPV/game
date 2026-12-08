@@ -128,6 +128,8 @@ export class Enemy extends Actor {
     return this.state === "windup" || this.state === "active" ? this.move : null;
   }
 
+  get windupRemaining() { return this.state === "windup" ? Math.max(0, this.timer) : 0; }
+
   get cameraDanger() {
     const move = this.attackIntent;
     if (!this.isBoss || this.dead || !move) return undefined;
